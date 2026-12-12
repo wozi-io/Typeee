@@ -1,8 +1,8 @@
 // All examples are local. No text entry or network requests are needed.
 const examples = [
-  ["Hey Maya, did you ", ["recieve", "receive"], " ", ["teh", "the"], " photos from our trip?"],
-  ["I’ll ", ["definately", "definitely"], " be there ", ["tommorow", "tomorrow"], " morning."],
-  ["The new ", ["desgin", "design"], " ", ["look", "looks"], " great. Thanks for sending it over!"],
+  ["Hey Maya, did you ", ["recieve", "receive"], " the photos?\n\nI found a few more from ", ["teh", "the"], " lake.\n\nWant those too?"],
+  ["I’ll ", ["definately", "definitely"], " be there ", ["tommorow", "tomorrow"], ".\n\nMeet you by the train station at 9.\n\nSee you then!"],
+  ["The new ", ["desgin", "design"], " ", ["look", "looks"], " great!\n\nThanks for sending it over.\n\nCan we try it on the home page?"],
 ];
 
 const demo = document.querySelector(".demo");
