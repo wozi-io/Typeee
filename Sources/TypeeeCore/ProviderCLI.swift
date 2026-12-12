@@ -5,19 +5,18 @@ public enum ProviderCLI: String, Sendable {
 
     public var name: String { self == .codex ? "Codex CLI" : "Claude Code" }
     public var loginCommand: String { self == .codex ? "codex login" : "claude auth login" }
-    public var executable: URL? { find(in: Self.paths) }
 
-    // LaunchServices often gives menu bar apps a much shorter PATH than Terminal.
+    /// Runs the login shell the first time and after a miss, so never call this for other providers.
+    public func locate() async -> URL? { await CLILocator.shared.find(self)?.executable }
+
+    // The defaults cover a shell that fails to start, and installs reached through an alias
+    // instead of PATH, such as ~/.claude/local.
     static func searchPaths(path: String, home: String) -> [String] {
-        let inherited = path.split(separator: ":").filter { $0.hasPrefix("/") }.map(String.init)
-        let defaults = [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        let listed = path.split(separator: ":").filter { $0.hasPrefix("/") }.map(String.init)
+        let personal = ["/.local/bin", "/.claude/local", "/.npm-global/bin", "/.bun/bin", "/.volta/bin"]
+        let defaults = personal.map { home + $0 } + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
         var seen = Set<String>()
-        return (inherited + defaults).filter { seen.insert($0).inserted }
-    }
-
-    static var paths: [String] {
-        searchPaths(path: ProcessInfo.processInfo.environment["PATH"] ?? "",
-                    home: FileManager.default.homeDirectoryForCurrentUser.path)
+        return (listed + defaults).filter { seen.insert($0).inserted }
     }
 
     func find(in paths: [String]) -> URL? {
@@ -129,7 +128,7 @@ public enum ProviderCLI: String, Sendable {
 }
 
 struct CLIProofreader: Sendable {
-    var paths = ProviderCLI.paths
+    var paths: [String]?
     var timeout: Duration = .seconds(15)
 
     func correct(_ input: ProofreadingInput, with cli: ProviderCLI, model: String) async throws -> String {

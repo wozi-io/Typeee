@@ -14,7 +14,10 @@ struct ProviderCLITests {
 
     @Test func lookupUsesAbsolutePathsThenCommonInstallLocations() throws {
         let paths = ProviderCLI.searchPaths(path: ":.:/usr/bin:local/bin:/usr/bin", home: "/Users/example")
-        #expect(paths == ["/usr/bin", "/Users/example/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/bin"])
+        #expect(paths.first == "/usr/bin")
+        #expect(paths.count == Set(paths).count)
+        #expect(paths.allSatisfy { $0.hasPrefix("/") })
+        #expect(paths.contains("/Users/example/.local/bin") && paths.contains("/Users/example/.claude/local"))
         let directory = try fixture(.codex, "exit 0")
         defer { try? FileManager.default.removeItem(at: directory) }
         let linkDirectory = directory.appending(component: "linked")
@@ -27,6 +30,65 @@ struct ProviderCLITests {
         #expect(ProviderCLI.codex.find(in: [directory.path]) == nil)
         try FileManager.default.createDirectory(at: directory.appending(component: "claude"), withIntermediateDirectories: false)
         #expect(ProviderCLI.claude.find(in: [directory.path]) == nil)
+    }
+
+    /// Stands in for a login shell whose startup file adds a directory no default covers.
+    private func shell(_ startup: String) throws -> (shell: URL, home: URL) {
+        let home = FileManager.default.temporaryDirectory.appending(component: "CLI home " + UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        let shell = home.appending(component: "shell")
+        try ("#!/bin/sh\n" + startup + "\nfor command; do :; done\neval \"$command\"\n")
+            .write(to: shell, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shell.path)
+        return (shell, home)
+    }
+
+    @Test func shellPathFindsInstallsOutsideTheDefaults() async throws {
+        let directory = try fixture(.codex, "exit 0")
+        // A noisy startup file and a helper that keeps stdout open must not hide or delay the answer.
+        let (shell, home) = try shell("echo 'PATH=/wrong'; echo welcome >&2; /bin/sleep 4 &\nexport PATH=\"\(directory.path):$PATH\"")
+        defer { for url in [directory, home] { try? FileManager.default.removeItem(at: url) } }
+        let locator = CLILocator(shell: shell, inherited: "/usr/bin:/bin", home: home.path)
+        let start = ContinuousClock.now
+        let found = try #require(await locator.find(.codex))
+        #expect(start.duration(to: .now) < .seconds(3))
+        #expect(found.executable.path == directory.appending(component: "codex").path)
+        // Script-based CLIs need the same PATH to find their runtime.
+        #expect(Array(found.paths.prefix(3)) == [directory.path, "/usr/bin", "/bin"])
+    }
+
+    @Test func missingCLIIsFoundAfterItIsInstalled() async throws {
+        let directory = try fixture(.codex, "exit 0")
+        let (shell, home) = try shell(". \"$(/usr/bin/dirname \"$0\")/rc\"")
+        defer { for url in [directory, home] { try? FileManager.default.removeItem(at: url) } }
+        let rc = home.appending(component: "rc")
+        try "".write(to: rc, atomically: true, encoding: .utf8)
+        let locator = CLILocator(shell: shell, inherited: "/usr/bin:/bin", home: home.path)
+        await locator.warm()
+        let renamed = directory.appending(component: "claude")
+        try FileManager.default.moveItem(at: directory.appending(component: "codex"), to: renamed)
+        #expect(await locator.find(.claude) == nil)
+        try "export PATH=\"\(directory.path):$PATH\"".write(to: rc, atomically: true, encoding: .utf8)
+        #expect(await locator.find(.claude)?.executable.path == renamed.path)
+    }
+
+    @Test(arguments: ["exit 1", "exec /bin/sleep 10"])
+    func brokenShellFallsBackToUsualFolders(_ startup: String) async throws {
+        let (shell, home) = try shell(startup)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let local = home.appending(path: ".claude/local")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: shell, to: local.appending(component: "claude"))
+        let locator = CLILocator(shell: shell, inherited: "", home: home.path, timeout: .milliseconds(300))
+        let start = ContinuousClock.now
+        #expect(await locator.find(.claude)?.executable.path == local.appending(component: "claude").path)
+        #expect(start.duration(to: .now) < .seconds(3))
+    }
+
+    @Test(arguments: ["/bin/zsh", "/bin/bash", "/bin/sh", "/bin/tcsh", "/bin/ksh"])
+    func realShellsReportTheirPath(_ shell: String) async throws {
+        let path = await CLILocator.shellPath(URL(filePath: shell), inherited: "/usr/bin:/bin", timeout: .seconds(10))
+        #expect(try #require(path).split(separator: ":").contains("/usr/bin"))
     }
 
     @Test func pickerOnlySuggestsVisibleModelIDsOnce() {

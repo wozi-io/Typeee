@@ -32,7 +32,7 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .redirect: "The provider redirected the request. Check the base URL."
         case .network: "Couldn’t reach the provider. Check your connection and settings."
         case .onDevice(let issue): issue.rawValue
-        case .cliMissing(let cli): "Install \(cli.name) and run \(cli.loginCommand) in Terminal."
+        case .cliMissing(let cli): "Couldn’t find \(cli.name) on your shell’s PATH. Install it, then run \(cli.loginCommand) in Terminal."
         case .cliSignIn(let cli): "Sign in with \(cli.loginCommand) in Terminal, then try again."
         case .cliFailed(let cli): "\(cli.name) failed. Check the model, sign-in and CLI version in Terminal."
         }

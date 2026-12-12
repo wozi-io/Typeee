@@ -33,7 +33,7 @@ Use **Test again** to check a slow result, or change the model or provider and t
 
 ## Codex CLI and Claude Code
 
-Install [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup). If you haven’t already signed in, run `codex login` or `claude auth login` in Terminal. Under **Settings → AI provider**, choose the corresponding CLI. Check the **Command** path before testing. Typeee checks absolute directories on the app’s `PATH`, then `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`. A Mac app opened in Finder may have a shorter search path than your shell.
+Install [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup). If you haven’t already signed in, run `codex login` or `claude auth login` in Terminal. Under **Settings → AI provider**, choose the corresponding CLI. Check the **Command** path before testing. Typeee asks your login shell for its `PATH`, so a CLI that runs in Terminal is found wherever it’s installed, including through nvm or a custom npm prefix. If the shell doesn’t answer within five seconds, Typeee checks common install folders such as `~/.local/bin`, `~/.claude/local` and `/opt/homebrew/bin`.
 
 Leave **Model** at **CLI default**, pick a suggestion, or type a model ID. Typeee reads the catalog bundled with Codex when available and offers [Claude Code aliases](https://code.claude.com/docs/en/model-config#model-aliases). These suggestions can include models your account can’t use. **Test** sends a sample with the selected settings. Choose **Connect** to save them.
 
