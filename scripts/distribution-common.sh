@@ -23,10 +23,12 @@ configure_channel() {
     automatic=true
     feed="$FEED_BASE/appcast.xml"
     update_channel=stable
-    image_name=Typeee.dmg
+    tag="v$VERSION"
+    image_name=
     case "$channel" in
         stable) ;;
         test|rehearse)
+            tag="$tag-beta.$BUILD"
             update_channel=test
             feed="$FEED_BASE/test/appcast.xml"
             if [[ "$channel" == rehearse ]]; then
@@ -36,6 +38,8 @@ configure_channel() {
             fi ;;
         *) fail "Unknown channel" ;;
     esac
+    # The download's file name tells people which release they have.
+    image_name=${image_name:-Typeee-${tag#v}.dmg}
 }
 
 # Limit signing to a valid Developer ID Application identity on v1's team.

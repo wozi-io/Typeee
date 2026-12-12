@@ -17,12 +17,16 @@ FEEDS = {"test": "v2/test/appcast.xml", "stable": "v2/appcast.xml"}
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?")
 MARKER = re.compile(r"(?:^|\n)<!-- typeee ([0-9a-f]{40}) (\d+) ([0-9a-f]{64}) ([0-9a-f]{64}) -->\s*\Z")
 INFO = Path("Resources/Info.plist")
-FILES = ("Typeee.dmg", "appcast.xml")
 
 
 def require(ok, message):
     if not ok:
         raise SystemExit(message)
+
+
+def files(tag):
+    # Matches image_name in distribution-common.sh, which every build and check enforces.
+    return f"Typeee-{tag[1:]}.dmg", "appcast.xml"
 
 
 def api(path, method="GET", data=None, paginate=False):
@@ -103,7 +107,7 @@ def check_target(entry, tag, commit, beta, existing_tag):
         if entry["draft"] and not entry["assets"] and not existing_tag:
             require(entry["target_commitish"] == commit, "Draft target changed")
             return "build"
-        require({a["name"] for a in entry["assets"]} == set(FILES),
+        require({a["name"] for a in entry["assets"]} == set(files(tag)),
                 "Incomplete release assets. Review the draft before retrying.")
         return "resume"
     # The initial approved draft predates automation. Preserve its reviewed notes.
@@ -146,7 +150,7 @@ def prepare(root, lane, commit):
     (root / "plan.json").write_text(json.dumps(dict(tag=tag, build=build, name=name, mode=mode,
                                                    draft_id=entry["id"] if entry else None)))
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        print(f"mode={mode}\nprevious={previous}\ntag={tag}", file=output)
+        print(f"mode={mode}\nprevious={previous}\ntag={tag}\nimage={files(tag)[0]}", file=output)
     print(f"{mode}: {name} ({build}) at {commit}")
 
 
@@ -154,8 +158,8 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def hashes(root):
-    return [hashlib.sha256((root / name).read_bytes()).hexdigest() for name in FILES]
+def hashes(root, tag):
+    return [hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files(tag)]
 
 
 def publish_release(root, lane, commit, info):
@@ -166,9 +170,9 @@ def publish_release(root, lane, commit, info):
     if info["mode"] == "resume":
         require(check_target(entry, tag, commit, beta, None) == "resume", "Release changed")
         run("gh", "release", "download", tag, "--repo", REPO, "--dir", str(root),
-            "--pattern", FILES[0], "--pattern", FILES[1])
+            *(arg for name in files(tag) for arg in ("--pattern", name)))
         record = MARKER.search(entry["body"])
-        require(hashes(root) == [record[3], record[4]], "Release asset hash mismatch")
+        require(hashes(root, tag) == [record[3], record[4]], "Release asset hash mismatch")
     # Reverify the precise image and EdDSA feed even on retry.
     run("bash", "scripts/ci/validate-assets.sh", lane, str(root))
     if info["mode"] == "build":
@@ -181,23 +185,23 @@ def publish_release(root, lane, commit, info):
         else:
             body = api("releases/generate-notes", "POST", {
                 "tag_name": tag, "target_commitish": commit})["body"]
-        digest, xml = hashes(root)
+        digest, xml = hashes(root, tag)
         marker = f"<!-- typeee {commit} {info['build']} {digest} {xml} -->"
         payload = dict(tag_name=tag, name=info["name"], target_commitish=commit, draft=True,
                        prerelease=beta, body=body.rstrip() + "\n\n" + marker)
         entry = (api(f"releases/{draft_id}", "PATCH", payload) if entry else
                  api("releases", "POST", payload))
-        run("gh", "release", "upload", tag, *(str(root / f) for f in FILES), "--repo", REPO)
+        run("gh", "release", "upload", tag, *(str(root / f) for f in files(tag)), "--repo", REPO)
         entry = api("releases/" + str(entry["id"]))
     require(entry["tag_name"] == tag and entry["target_commitish"] == commit, "Unexpected release target")
-    expected = {k: "sha256:" + v for k, v in zip(FILES, hashes(root))}
+    expected = {k: "sha256:" + v for k, v in zip(files(tag), hashes(root, tag))}
     for delay in (1, 3, 6):
         actual = {a["name"]: a.get("digest") for a in entry["assets"] if a["state"] == "uploaded"}
-        if actual == expected and len(entry["assets"]) == len(FILES):
+        if actual == expected and len(entry["assets"]) == len(expected):
             break
         time.sleep(delay)
         entry = api("releases/" + str(entry["id"]))
-    require(len(entry["assets"]) == len(FILES) and
+    require(len(entry["assets"]) == len(expected) and
             {a["name"]: a.get("digest") for a in entry["assets"] if a["state"] == "uploaded"} == expected,
             "Uploaded bytes differ")
     require(entry["target_commitish"] == commit and entry["tag_name"] == tag, "Release changed")
@@ -223,10 +227,11 @@ def update_feed(lane, build, xml):
     api("contents/" + FEEDS[lane], "PUT", change)
 
 
-def verify_public(root, lane, include_feed):
-    args = ["bash", "scripts/verify-download.sh", lane, str(root / FILES[0])]
+def verify_public(root, lane, tag, include_feed):
+    image, feed = files(tag)
+    args = ["bash", "scripts/verify-download.sh", lane, str(root / image)]
     if include_feed:
-        args.append(str(root / FILES[1]))
+        args.append(str(root / feed))
     for delay in (0, 10, 30, 60, 90, 120):
         time.sleep(delay)
         if subprocess.run(args).returncode == 0:
@@ -244,9 +249,9 @@ def main():
     elif sys.argv[1] == "publish":
         info = json.loads((root / "plan.json").read_bytes())
         publish_release(root, lane, commit, info)
-        verify_public(root, lane, False)
+        verify_public(root, lane, info["tag"], False)
         update_feed(lane, info["build"], (root / "appcast.xml").read_bytes())
-        verify_public(root, lane, True)
+        verify_public(root, lane, info["tag"], True)
     else:
         raise SystemExit("Expected plan or publish")
 

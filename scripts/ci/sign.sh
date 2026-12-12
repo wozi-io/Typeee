@@ -2,6 +2,7 @@
 # The signing key is imported only on the short-lived GitHub-hosted runner.
 set -euo pipefail
 umask 077
+: "${IMAGE:?Set IMAGE to the planned disk image name}"
 [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 ]] || exit 1
 : "${DEVELOPER_ID_P12_BASE64:?Set DEVELOPER_ID_P12_BASE64 in macos-release}"
 : "${DEVELOPER_ID_PASSWORD:?Set DEVELOPER_ID_PASSWORD in macos-release}"
@@ -28,5 +29,5 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password
 security list-keychains -d user -s "$kc" "${original[@]}"
 unset password
 image=$(bash scripts/build-distribution.sh "$CHANNEL")
-[[ -f "$image" && "$image" == "$PWD"/.build/distribution/*/Typeee.dmg ]]
-cp "$image" "$RUNNER_TEMP/Typeee.dmg"
+[[ -f "$image" && "$image" == "$PWD"/.build/distribution/*/"$IMAGE" ]]
+cp "$image" "$RUNNER_TEMP/$IMAGE"

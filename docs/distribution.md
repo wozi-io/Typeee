@@ -80,7 +80,7 @@ export TYPEEE_PREVIOUS_BUILD=18
 rtk bash scripts/build-distribution.sh "$channel"
 ```
 
-Set `image` to the printed absolute path to `Typeee.dmg`. Set `notes` to the absolute path of a reviewed, self-contained HTML release note. The next command **uploads the signed image to Apple**. Inspect the submission and log saved next to the DMG. The script checks the job ID, status, hash and issues before stapling. Gatekeeper must accept the stapled disk image and mounted app.
+Set `image` to the printed absolute path. The file name carries the release version, such as `Typeee-2.0.0-beta.19.dmg` or `Typeee-2.0.0.dmg`. Keep that name because the later checks require it. Set `notes` to the absolute path of a reviewed, self-contained HTML release note. The next command **uploads the signed image to Apple**. Inspect the submission and log saved next to the DMG. The script checks the job ID, status, hash and issues before stapling. Gatekeeper must accept the stapled disk image and mounted app.
 
 ```sh
 rtk bash scripts/notarize.sh "$channel" "$image"
@@ -94,7 +94,7 @@ Each run uses the final stapled bytes. Keep the signed image, SHA-256, feed, rel
 
 ## Verify publication in order
 
-1. Upload exactly `Typeee.dmg` to the `wozi-io/Typeee` GitHub Release. For test use a prerelease tag such as `v2.0.0-beta.19`. For stable use a tag such as `v2.0.0` and mark it Latest. The enclosure uses the immutable tag URL.
+1. Upload the DMG under its versioned name to the `wozi-io/Typeee` GitHub Release. For test use a prerelease tag such as `v2.0.0-beta.19`. For stable use a tag such as `v2.0.0` and mark it Latest. The enclosure uses the immutable tag URL.
 2. Run `rtk bash scripts/verify-download.sh "$channel" "$image"`. This downloads anonymously and compares all bytes. Stable also checks the website's Latest link.
 3. Only after that succeeds, publish the generated XML to `v2/appcast.xml` for stable or `v2/test/appcast.xml` for test on the latest `gh-pages` branch. Preserve the existing website, CNAME, .nojekyll, other channel and v1 files. Never place the v2 feed at the site root.
 4. Run `rtk bash scripts/verify-download.sh "$channel" "$image" "$out/appcast.xml"` to verify the live XML as well.

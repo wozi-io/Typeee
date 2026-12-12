@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import plistlib
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -23,7 +25,7 @@ def pr(head, base, repo=REPO, merged=True):
 def published(tag, build, commit=SHA):
     return {"tag_name": tag, "draft": False, "id": build, "prerelease": "-beta." in tag,
             "body": f"<!-- typeee {commit} {build} {'1'*64} {'2'*64} -->",
-            "assets": [{"name": f} for f in release.FILES]}
+            "assets": [{"name": f} for f in release.files(tag)]}
 
 
 class PromotionTests(unittest.TestCase):
@@ -58,11 +60,23 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             release.plan("test", SHA, "2.0.0", releases, {"test": (21,)})
 
+    def test_image_name_carries_the_version(self):
+        self.assertEqual(release.files("v2.0.0")[0], "Typeee-2.0.0.dmg")
+        self.assertEqual(release.files("v2.0.1-beta.21")[0], "Typeee-2.0.1-beta.21.dmg")
+        # The build scripts name the file. The publisher must look for the same one.
+        info = plistlib.loads(release.INFO.read_bytes())
+        version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
+        for lane, tag in (("stable", f"v{version}"), ("test", f"v{version}-beta.{build}")):
+            name = subprocess.check_output(
+                ["bash", "-c", "source scripts/distribution-common.sh; configure_channel $0; echo $tag $image_name", lane],
+                text=True)
+            self.assertEqual(name.split(), [tag, release.files(tag)[0]])
+
     def test_draft_and_immutability(self):
         entry = dict(tag_name="v2.0.0", name="Typeee 2.0.0", draft=True, body="Original note",
                      prerelease=False, assets=[], target_commitish="main")
         self.assertEqual(release.check_target(entry, "v2.0.0", SHA, False, None), "build")
-        for changes in (dict(assets=[{"name": "Typeee.dmg"}]), dict(draft=False),
+        for changes in (dict(assets=[{"name": "Typeee-2.0.0.dmg"}]), dict(draft=False),
                         dict(target_commitish="other"), dict(prerelease=True)):
             with self.assertRaises(SystemExit):
                 release.check_target({**entry, **changes}, "v2.0.0", SHA, False, None)
@@ -79,7 +93,7 @@ class PromotionTests(unittest.TestCase):
         self.assertEqual(release.check_target(entry, "v2.0.0", SHA, False, None), "build")
         with self.assertRaises(SystemExit):
             release.plan("stable", SHA, "2.0.0", [entry], {"test": (20,)})
-        entry["assets"].append({"name": "Typeee.dmg"})
+        entry["assets"].append({"name": "Typeee-2.0.0.dmg"})
         with self.assertRaises(SystemExit):
             release.check_target(entry, "v2.0.0", SHA, False, None)
 
@@ -97,7 +111,7 @@ class PromotionTests(unittest.TestCase):
 
     def test_no_feed_when_public_dmg_differs(self):
         with tempfile.TemporaryDirectory() as temp:
-            (Path(temp) / "plan.json").write_text(json.dumps({"build": 19}))
+            (Path(temp) / "plan.json").write_text(json.dumps({"build": 19, "tag": "v2.0.0"}))
             with patch.dict(os.environ, GITHUB_REPOSITORY=REPO, CHANNEL="stable", GITHUB_SHA=SHA,
                             RUNNER_TEMP=temp), patch("sys.argv", ["release.py", "publish"]), \
                     patch.object(release, "publish_release"), patch.object(release, "update_feed") as feed, \

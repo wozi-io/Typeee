@@ -240,13 +240,13 @@ Why B6: macOS has been moving toward asking the user before an app reads the cli
 | Purpose | Address |
 |---|---|
 | Marketing site | `https://wozi-io.github.io/Typeee/` |
-| Site's download button | `https://github.com/wozi-io/Typeee/releases/latest/download/Typeee.dmg` [GH3] |
-| Sparkle download for a specific build | `https://github.com/wozi-io/Typeee/releases/download/v2.0.0/Typeee.dmg` (example tag) |
+| Site's download button | The versioned DMG link from `v2/appcast.xml`, falling back to `https://github.com/wozi-io/Typeee/releases/latest` [GH3]. The file name changes with each version, so a fixed `latest/download` link can't work. |
+| Sparkle download for a specific build | `https://github.com/wozi-io/Typeee/releases/download/v2.0.0/Typeee-2.0.0.dmg` (example tag) |
 
 **Release checklist**
 
-1. Build on the release Mac with Hardened Runtime. Sign the app and its embedded code with Developer ID Application and secure timestamps. Package `Typeee.app` in `Typeee.dmg`, sign the DMG and verify both signatures [PL7][PL8].
-2. Submit the signed DMG with `xcrun notarytool submit Typeee.dmg --keychain-profile Typeee --wait` using a local Keychain profile. Require `Accepted` and review the notary log. Run `xcrun stapler staple Typeee.dmg`, then `xcrun stapler validate Typeee.dmg`. Confirm that Gatekeeper accepts the result [PL9]. Stop on any failure.
+1. Build on the release Mac with Hardened Runtime. Sign the app and its embedded code with Developer ID Application and secure timestamps. Package `Typeee.app` in a DMG named for its version, such as `Typeee-2.0.0.dmg`, sign the DMG and verify both signatures [PL7][PL8].
+2. Submit the signed DMG with `xcrun notarytool submit Typeee-2.0.0.dmg --keychain-profile Typeee --wait` using a local Keychain profile. Require `Accepted` and review the notary log. Run `xcrun stapler staple Typeee-2.0.0.dmg`, then `xcrun stapler validate Typeee-2.0.0.dmg`. Confirm that Gatekeeper accepts the result [PL9]. Stop on any failure.
 3. Run Sparkle's `generate_appcast` on the final stapled DMG [SP1][SP2]. Include the build number, display version, minimum macOS, embedded notes, exact byte count and EdDSA signature. Use the tag-specific download URL so each signature stays paired with its original file. Never replace a published DMG.
 4. Upload that same DMG to the tagged GitHub Release. Only a stable release can be marked **Latest**. Download it anonymously and compare its SHA-256 with the local file. Publish the new `v2/appcast.xml` to the gh-pages branch only after the download matches. Verify the live feed. For stable releases, confirm both download paths return the same file.
 

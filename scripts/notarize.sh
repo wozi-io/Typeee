@@ -2,7 +2,7 @@
 # Explicit external step. Submits the signed disk image only to Apple.
 set -euo pipefail
 if [[ $# != 2 || ( "$1" != test && "$1" != stable ) ]]; then
-    echo "Usage: $0 test|stable /absolute/path/to/Typeee.dmg" >&2
+    echo "Usage: $0 test|stable /absolute/path/to/Typeee-VERSION.dmg" >&2
     exit 2
 fi
 source "$(dirname "$0")/distribution-common.sh"

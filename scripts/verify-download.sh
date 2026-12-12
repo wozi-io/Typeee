@@ -2,16 +2,12 @@
 # Run once after uploading the asset and again with the XML after updating Pages.
 set -euo pipefail
 if [[ $# != 2 && $# != 3 ]]; then
-    echo "Usage: $0 stable|test /absolute/path/to/Typeee.dmg [/absolute/path/to/appcast.xml]" >&2
+    echo "Usage: $0 stable|test /absolute/path/to/Typeee-VERSION.dmg [/absolute/path/to/appcast.xml]" >&2
     exit 2
 fi
 source "$(dirname "$0")/distribution-common.sh"
 configure_channel "$1"
-case "$channel" in
-    stable) tag="v$VERSION" ;;
-    test) tag="v$VERSION-beta.$BUILD" ;;
-    *) fail "Only stable and test releases have public downloads" ;;
-esac
+[[ "$channel" != rehearse ]] || fail "Only stable and test releases have public downloads"
 image=$2
 bash scripts/verify-distribution.sh "$channel" "$image"
 if [[ $# == 3 ]]; then
@@ -30,9 +26,9 @@ verify_download() {
     echo "Verified $url (SHA-256 $(shasum -a 256 < "$file" | awk '{print $1}'))"
 }
 releases=https://github.com/wozi-io/Typeee/releases
-verify_download "$releases/download/$tag/Typeee.dmg" "$image"
+verify_download "$releases/download/$tag/$image_name" "$image"
 if [[ "$channel" == stable ]]; then
-    verify_download "$releases/latest/download/Typeee.dmg" "$image"
+    verify_download "$releases/latest/download/$image_name" "$image"
 fi
 if [[ $# == 3 ]]; then
     verify_download "$feed" "$3"
