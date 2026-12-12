@@ -314,6 +314,19 @@ struct AccessibilityEditorTests {
         try editor.verify(undo)
     }
 
+    @Test(arguments: [true, false])
+    func caretStepStillRejectsASelectionOrChangedText(changesText: Bool) async throws {
+        let host = FakeField("teh", selection: NSRange(location: 0, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.afterWriteRead = { field in
+            field.selection = NSRange(location: 0, length: changesText ? 0 : 3)
+            if changesText, field.readBacks > 1 { field.text = "the user kept typing" }
+        }
+        await expectFailure(.unexpectedResult, editor, target, with: "the")
+        #expect(host.writes == 1)
+    }
+
     private func expectFailure(_ expected: EditorError, _ editor: AccessibilityEditor,
                                _ target: EditorSnapshot, with text: String) async {
         do {
@@ -343,9 +356,15 @@ struct AccessibilityEditorTests {
         }
     }
 
-    @Test func caretFailureReportsThatTheTextWasAlreadyVerified() async throws {
-        try await checkDiagnostic([.matched, .positionCaret, .confirmCaret, .caretMismatch, .uncertain]) { host in
+    @Test func caretMismatchIsLoggedWithoutFailingVerifiedText() async throws {
+        try await checkDiagnostic([.matched, .positionCaret, .confirmCaret, .caretMismatch, .verified], error: nil) { host in
             host.afterWriteRead = { $0.selection = NSRange(location: 0, length: 0) }
+        }
+    }
+
+    @Test func leftoverSelectionReportsThatTheTextWasAlreadyVerified() async throws {
+        try await checkDiagnostic([.matched, .positionCaret, .confirmCaret, .caretMismatch, .uncertain]) { host in
+            host.afterWriteRead = { $0.selection = NSRange(location: 0, length: 1) }
         }
     }
 
