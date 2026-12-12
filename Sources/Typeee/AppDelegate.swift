@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var locked: Bool { !suspensions.isEmpty }
     private var lastIcon: String?
     private var checkedAccess = false
+    private let launched = ContinuousClock.now
+    private var startupNotice = StartupNotice()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditingCommands()
@@ -72,7 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             while !Task.isCancelled {
                 let interval = Access.pollInterval(visible: window?.isVisible == true, status: model.access)
                 do { try await Task.sleep(for: interval) } catch { break }
-                if !locked { checkAccess() }
+                guard !locked else { continue }
+                checkAccess()
+                if startupNotice.shouldOpen(model.access, complete: model.complete, elapsed: .now - launched) { present() }
             }
         }
     }

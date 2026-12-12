@@ -144,7 +144,7 @@ final class AppModel {
 
     func requestAccess() {
         requestedAccess = true
-        Access.request()
+        if access == .shortcutUnavailable { Access.requestKeys() } else { Access.request() }
     }
 
     var showRecovery: Bool { requestedAccess || access == .broken || access == .shortcutUnavailable }
@@ -153,7 +153,7 @@ final class AppModel {
         if relaunchFailed { return "Quit Typeee, then open it again from the same location." }
         switch access {
         case .broken: return "macOS reports access is on, but Typeee can’t read other apps. Try relaunching Typeee."
-        case .shortcutUnavailable: return "Typeee can read other apps, but couldn’t start the shortcut. Try relaunching Typeee."
+        case .shortcutUnavailable: return "Typeee can read other apps, but can’t detect your shortcut. Turn on Typeee in Input Monitoring, then relaunch it."
         case .missing where requestedAccess:
             return "If Typeee is already on, relaunch it. If access still fails, remove Typeee from the list and add this copy again."
         case .missing: return Access.guidance
