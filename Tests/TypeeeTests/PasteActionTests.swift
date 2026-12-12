@@ -11,14 +11,11 @@ private final class DelayedPasteField: AccessibilityAccess {
     var selection = NSRange(location: 6, length: 3)
     private(set) var sentRanges: [NSRange] = []
     var dispatched: Int { sentRanges.count }
-    var writes = 0
     var pending: String?
     var reads = 0
     var updateOnRead = 3
     var denyPaste = false
     var movedCaret: NSRange?
-
-    var canSetText = true
 
     init(board: NSPasteboard, bundle: String = "com.openai.codex") {
         self.board = board
@@ -36,18 +33,12 @@ private final class DelayedPasteField: AccessibilityAccess {
             }
         }
         return AccessibilityField(pid: getpid(), bundleIdentifier: bundle, element: element,
-                                  frame: nil, value: text, selection: selection, canSetText: canSetText)
+                                  frame: nil, value: text, selection: selection)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws { selection = range }
 
-    func replaceSelection(with text: String, in field: AccessibilityField) throws {
-        writes += 1
-        throw EditorError.rejected
-    }
-
-    func pasteSelectionIfSupported(_ text: String, in field: AccessibilityField) throws -> PasteboardLease? {
-        guard field.usesPaste else { return nil }
+    func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
         try #require(board.name != .general)
         try #require(field.selection == selection && selection.length > 0)
         if denyPaste {
@@ -64,24 +55,6 @@ private final class DelayedPasteField: AccessibilityAccess {
 
 @MainActor
 struct PasteActionTests {
-    @Test func knownPastePreferencesAreExact() {
-        #expect(EditorHost("com.openai.codex").prefersPaste)
-        #expect(EditorHost("sh.paseo.desktop") == .paseo)
-        #expect(EditorHost("sh.paseo.desktop").prefersPaste)
-        #expect(EditorHost("com.anysphere.sand") == .grokBot)
-        #expect(EditorHost("com.anysphere.sand").prefersPaste)
-        #expect(!EditorHost("com.anysphere.sand.electron-helper").prefersPaste)
-        #expect(!EditorHost("com.todesktop.230313mzl4w4u92").prefersPaste)
-        #expect(EditorHost("com.tencent.xinWeChat") == .weChat)
-        #expect(EditorHost("com.tencent.xinWeChat").prefersPaste)
-        #expect(!EditorHost("com.tencent.xinWeChat.helper").prefersPaste)
-        #expect(!EditorHost("sh.paseo.desktop.extension").prefersPaste)
-        #expect(!EditorHost("sh.paseo").prefersPaste)
-        #expect(!EditorHost("com.apple.TextEdit.fake").prefersPaste)
-        #expect(!EditorHost("com.apple.MobileSMS.extension").prefersPaste)
-        #expect(!EditorHost("org.example.editor").prefersPaste)
-    }
-
     @Test func requiresExactPasteCommand() {
         #expect(PasteAction.matches(title: "Paste", key: "V", modifiers: 0, enabled: true))
         #expect(!PasteAction.matches(title: "Paste and Go", key: "v", modifiers: 0, enabled: true))
@@ -92,7 +65,7 @@ struct PasteActionTests {
 
     @Test(arguments: ["com.apple.TextEdit", "com.apple.MobileSMS", "com.apple.iChat", "sh.paseo.desktop",
                       "com.anysphere.sand", "com.tencent.xinWeChat", "org.example.editor"], [true, false])
-    func supportedEditorsPasteOnceAndUndoExactly(bundle: String, selected: Bool) async throws {
+    func allEditorsPasteOnceAndUndoExactly(bundle: String, selected: Bool) async throws {
         let board = NSPasteboard.withUniqueName()
         try #require(board.name != .general)
         defer { board.releaseGlobally() }
@@ -106,11 +79,6 @@ struct PasteActionTests {
         let original = "I love teh!"
         let corrected = "I love them!"
         let field = DelayedPasteField(board: board, bundle: bundle)
-        if bundle == "org.example.editor" {
-            #expect(try !field.read().usesPaste)
-            field.canSetText = false
-        }
-        #expect(try field.read().usesPaste)
         field.text = prefix + original + suffix
         let target = NSRange(location: prefix.utf16.count, length: original.utf16.count)
         let inserted = NSRange(location: target.location, length: corrected.utf16.count)
@@ -132,7 +100,6 @@ struct PasteActionTests {
         #expect(field.selection == NSRange(location: NSMaxRange(inserted), length: 0))
         #expect(field.sentRanges == [target])
         #expect(field.reads == 3)
-        #expect(field.writes == 0)
         #expect(board.pasteboardItems?.isEmpty == true)
 
         _ = try await editor.replace(after, with: before.text)
@@ -140,11 +107,10 @@ struct PasteActionTests {
         #expect(field.selection == NSRange(location: NSMaxRange(target), length: 0))
         #expect(field.sentRanges == [target, inserted])
         #expect(field.reads == 3)
-        #expect(field.writes == 0)
         #expect(board.pasteboardItems?.isEmpty == true)
     }
 
-    @Test(arguments: ["com.apple.TextEdit", "sh.paseo.desktop", "com.anysphere.sand", "com.tencent.xinWeChat"], [false, true])
+    @Test(arguments: ["org.example.editor", "com.apple.TextEdit", "com.anysphere.sand"], [false, true])
     func deniedPasteLeavesOriginalOrNewUserCaret(bundle: String, userMoved: Bool) async throws {
         let board = NSPasteboard.withUniqueName()
         try #require(board.name != .general)
@@ -170,7 +136,6 @@ struct PasteActionTests {
         }
         #expect(field.selection == (field.movedCaret ?? caret))
         #expect(field.dispatched == 0)
-        #expect(field.writes == 0)
         #expect(board.string(forType: .string) == "unchanged")
     }
 
@@ -191,13 +156,35 @@ struct PasteActionTests {
         #expect(field.text == "Check the correct spelling")
         #expect(field.selection == NSRange(location: 17, length: 0))
         #expect(field.dispatched == 1)
-        #expect(field.writes == 0)
         #expect(board.string(forType: .string) == "preexisting content")
         _ = try await editor.replace(after, with: before.text)
         #expect(field.text == "Check teh spelling")
         #expect(field.dispatched == 2)
-        #expect(field.writes == 0)
         #expect(board.string(forType: .string) == "preexisting content")
+    }
+
+    @Test func unconfirmedPasteInUnknownEditorStopsAfterOneCommand() async throws {
+        let board = NSPasteboard.withUniqueName()
+        try #require(board.name != .general)
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        try #require(board.setString("before", forType: .string))
+        let field = DelayedPasteField(board: board, bundle: "org.example.editor")
+        field.updateOnRead = .max
+        let editor = AccessibilityEditor(access: field)
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        editor.debugLog = ReplacementLog(directory: scratch)
+        #endif
+        let before = try editor.capture()
+        do {
+            _ = try await editor.replace(before, with: "the")
+            Issue.record("Accepted an unconfirmed paste")
+        } catch EditorError.unchangedAfterWrite {}
+        #expect(field.dispatched == 1)
+        #expect(field.text == "Check teh spelling")
+        #expect(board.string(forType: .string) == "before")
     }
 
     @Test func cancellationNeverReplacesANewerCopy() async throws {
@@ -225,7 +212,6 @@ struct PasteActionTests {
         catch is CancellationError {}
         #expect(board.string(forType: .string) == "new copy")
         #expect(field.dispatched == 1)
-        #expect(field.writes == 0)
     }
 }
 

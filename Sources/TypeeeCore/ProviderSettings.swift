@@ -1,7 +1,17 @@
 import Foundation
 
 public enum ProviderKind: String, Codable, CaseIterable, Sendable {
-    case openAI, bedrock, foundationModels
+    case openAI, bedrock, foundationModels, codex, claudeCode
+
+    public var usesServerSettings: Bool { self == .openAI || self == .bedrock }
+
+    public var cli: ProviderCLI? {
+        switch self {
+        case .codex: .codex
+        case .claudeCode: .claude
+        default: nil
+        }
+    }
 }
 
 struct ProofreadingInput: Sendable {
@@ -26,6 +36,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
     /// Keychain and word-list namespace. A malformed endpoint has no identity.
     public var identity: String {
         if kind == .foundationModels { return "foundationModels:on-device" }
+        if let cli = kind.cli { return "cli:" + cli.rawValue }
         guard let endpoint = try? endpoint() else { return "" }
         return kind.rawValue + ":" + endpoint.absoluteString
     }
@@ -34,9 +45,12 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
     public var learningPrompt: String { makePrompt(learning: true) }
 
     public func validate(key: String) throws {
-        if kind == .foundationModels {
+        if !kind.usesServerSettings {
             guard key.isEmpty else { throw ProviderError.invalidKey }
             guard extraJSON.isEmpty else { throw ProviderError.invalidExtraJSON }
+            if kind.cli != nil, !model.isEmpty, !ProviderCLI.validModel(model) {
+                throw ProviderError.invalidModel
+            }
             guard instructions.count <= 2_000 else { throw ProviderError.instructionsTooLong }
             return
         }
@@ -45,7 +59,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
 
     private func endpoint() throws -> URL {
         switch kind {
-        case .foundationModels: throw ProviderError.invalidURL
+        case .foundationModels, .codex, .claudeCode: throw ProviderError.invalidURL
         case .bedrock:
             let region = region.trimmingCharacters(in: .whitespacesAndNewlines)
             guard region.wholeMatch(of: /[a-z]{2}(?:-[a-z]+)+-[0-9]+/) != nil,
@@ -88,7 +102,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
         }
         let url: URL
         switch kind {
-        case .foundationModels: throw ProviderError.invalidURL
+        case .foundationModels, .codex, .claudeCode: throw ProviderError.invalidURL
         case .openAI:
             url = base.appending(path: "chat/completions")
         case .bedrock:
@@ -198,7 +212,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
         let streaming: Bool
         var body = extras
         switch kind {
-        case .foundationModels: throw ProviderError.invalidURL
+        case .foundationModels, .codex, .claudeCode: throw ProviderError.invalidURL
         case .openAI:
             // Only a single text completion has an unambiguous stream of corrections.
             let singleChoice = extras["n"] == nil || extras["n"] as? Int == 1

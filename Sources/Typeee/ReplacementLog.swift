@@ -60,7 +60,6 @@ enum WriteTrace {
         case oldValue = "Host still reports the original after deadline"
         case pendingSelection = "Waiting for the host selection"
         case pasteLookup = "Looking up native Paste command"
-        case pasteUnavailable = "No verified Paste command, using direct AX"
         case pasteFailed = "No safe pasteboard snapshot or command"
         case paste = "Invoking Paste"
         case clipboardRestored = "Restored the pasteboard"
@@ -90,7 +89,6 @@ enum WriteTrace {
         case axParent = "Reading AXParent"
         case axReadRanges = "Reading AXSelectedTextRanges"
         case axRangeSettable = "Checking whether AXSelectedTextRange can be set"
-        case axTextSettable = "Checking whether AXSelectedText can be set"
         case axAlternate = "Rechecking the same attribute with a batch read"
         case axUnlisted = "Optional attribute absent from the supported attributes"
         case axDocument = "Verified a native TextEdit text area"
@@ -131,11 +129,10 @@ enum WriteTrace {
         case output(Int)
         case selection(Bool)
         case canSetRange(Bool)
-        case canSetText(Bool)
         case attempt(Int)
         case learning(Bool)
         case dictionary(Bool)
-        case openAI, bedrock, foundationModels
+        case openAI, bedrock, foundationModels, cli
         case host(EditorHost)
         case status(AXError)
         case practice(Bool)
@@ -154,13 +151,13 @@ enum WriteTrace {
             case .output(let count): "outputUTF16=\(count)"
             case .selection(let selected): "selected=\(selected)"
             case .canSetRange(let allowed): "setRange=\(allowed)"
-            case .canSetText(let allowed): "setText=\(allowed)"
             case .attempt(let index): "attempt=\(index)"
             case .learning(let enabled): "learning=\(enabled)"
             case .dictionary(let enabled): "dictionary=\(enabled)"
             case .openAI: "protocol=openai-compatible"
             case .bedrock: "protocol=bedrock"
             case .foundationModels: "protocol=foundation-models"
+            case .cli: "protocol=cli"
             case .host(let host): "adapter=" + host.rawValue
             case .status(let status): "axStatus=\(status.rawValue)"
             case .practice(let enabled): "practice=\(enabled)"

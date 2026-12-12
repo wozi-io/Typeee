@@ -6,7 +6,7 @@ import TypeeeCore
 @testable import Typeee
 
 @MainActor
-@Test func hudKeepsItsAvatarAndPanelStationary() throws {
+@Test func hudFitsContentWithoutMovingTheAvatar() throws {
     _ = NSApplication.shared
     let hud = HUD()
     let content = hud.preview(.working)
@@ -29,8 +29,10 @@ import TypeeeCore
     #expect(button.isHidden)
     let workingSize = panel.frame.size
     let avatar = try #require(content.subviews.compactMap { $0 as? HUDFace }.first)
-    let start = avatar.convert(avatar.bounds, to: nil)
-    #expect(workingSize == NSSize(width: 167, height: 48))
+    let start = panel.convertToScreen(avatar.convert(avatar.bounds, to: nil))
+    let origin = panel.frame.origin
+    #expect(workingSize.height == 48)
+    #expect(workingSize.width == 50 + ceil(title.intrinsicContentSize.width) + 16)
     #expect(!panel.hasShadow)
     let states: [HUD.State] = [
         .fixed, .unchanged, .notice("Original restored"), .notice("Cancelled"),
@@ -41,15 +43,25 @@ import TypeeeCore
     for state in states {
         _ = hud.preview(state)
         material.layoutSubtreeIfNeeded()
-        #expect(panel.frame.size == workingSize)
-        #expect(avatar.convert(avatar.bounds, to: nil) == start)
-        if !title.isHidden { #expect(title.intrinsicContentSize.width <= title.frame.width) }
-        if !button.isHidden {
+        #expect(panel.frame.origin == origin)
+        #expect(panel.frame.height == 48)
+        #expect(panel.convertToScreen(avatar.convert(avatar.bounds, to: nil)) == start)
+        if !title.isHidden {
+            // Allow for the cell insets so short labels such as “Fixed” never truncate.
+            #expect(title.frame.width >= title.intrinsicContentSize.width + 4)
+        }
+        if button.isHidden {
+            #expect(panel.frame.width == 50 + ceil(title.intrinsicContentSize.width) + 16)
+        } else {
             if title.isHidden {
                 #expect(button.toolTip?.isEmpty == false)
                 #expect(button.accessibilityHelp() == button.toolTip)
+                #expect(button.frame.minX == 38)
+                let font = try #require(button.font)
+                let labelWidth = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
+                #expect(button.frame.width == labelWidth + 48)
             }
-            #expect(button.frame.maxX == workingSize.width)
+            #expect(button.frame.maxX == panel.frame.width)
             let hit = NSPoint(x: button.frame.midX, y: button.frame.midY)
             #expect(material.hitTest(content.convert(hit, to: material.superview)) === button)
         }
@@ -68,7 +80,9 @@ import TypeeeCore
     #expect(fixed === content)
     #expect(panel.contentView === material)
     #expect(content.bounds.size == material.bounds.size)
-    #expect(content.bounds.size == workingSize)
+    #expect(content.bounds.height == workingSize.height)
+    #expect(content.bounds.width > workingSize.width)
+    #expect(panel.frame.origin == origin)
     #expect(content.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixed"])
     #expect(!button.isHidden && button.title == "Undo")
     #expect(button.accessibilityHelp() == "Double-tap Left Option to undo")
@@ -112,16 +126,18 @@ struct VisualTests {
             ("permission-shortcut", .permission, .shortcutUnavailable, .openAI, 460),
             ("provider", .provider, .working, .openAI, 460),
             ("provider-apple", .provider, .working, .foundationModels, 460),
+            ("provider-codex", .provider, .working, .codex, 460),
+            ("provider-claude", .provider, .working, .claudeCode, 460),
             ("bedrock", .provider, .working, .bedrock, 460),
             ("custom", .provider, .working, .custom, 460),
             ("practice", .practice, .working, .openAI, 460),
             ("finished", .finished, .working, .openAI, 460),
-            ("settings", .settings, .working, .openAI, 354),
-            ("settings-apple", .settings, .working, .foundationModels, 354),
-            ("access-help", .settings, .broken, .openAI, 474),
-            ("access-retry", .settings, .missing, .openAI, 474),
-            ("access-checking", .settings, .missing, .openAI, 474),
-            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, 474),
+            ("settings", .settings, .working, .openAI, 396),
+            ("settings-apple", .settings, .working, .foundationModels, 396),
+            ("access-help", .settings, .broken, .openAI, 516),
+            ("access-retry", .settings, .missing, .openAI, 516),
+            ("access-checking", .settings, .missing, .openAI, 516),
+            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, 516),
         ]
         for dark in [false, true] {
             let theme = dark ? "dark" : "light"
@@ -186,6 +202,7 @@ struct VisualTests {
                 model.preset = preset
                 model.provider = preset.defaults
                 if preset == .openAI { model.provider.model = "gpt-4.1-mini" }
+                if preset == .claudeCode { model.provider.model = "sonnet" }
                 if preset == .openRouter {
                     model.provider.model = "openai/gpt-4.1-mini"
                     model.provider.extraJSON = "{}"
@@ -223,7 +240,7 @@ struct VisualTests {
                 let labels = view.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: " ")
                 let help = view.subviews.compactMap { ($0 as? NSTextField)?.toolTip }
                 #expect(help.contains("Saving Typeee") == saving)
-                #expect(view.bounds.width == 167)
+                #expect(view.bounds.width == view.window?.frame.width)
                 #expect(hud.learned == nil)
                 if case .working = state { #expect(labels == "Fixing…") }
                 if case .unchanged = state { #expect(labels == "No changes") }

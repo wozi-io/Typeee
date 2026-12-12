@@ -42,11 +42,6 @@ struct AccessibilityField {
     let frame: NSRect?
     let value: String
     var selection: NSRange
-    var canSetText = true
-
-    // Planning the changed span and dispatching it must agree, even for
-    // two fields in the same app with different editing capabilities.
-    var usesPaste: Bool { !canSetText || EditorHost(bundleIdentifier).prefersPaste }
 
     /// AX offsets count UTF-16 units. A host may report a range that splits
     /// an emoji or accent. Range(_:in:) alone can round an invalid offset.
@@ -76,15 +71,15 @@ protocol AccessibilityAccess {
     func read() throws -> AccessibilityField
     func read(within duration: Duration) throws -> AccessibilityField
     func select(_ range: NSRange, in field: AccessibilityField) throws
-    func replaceSelection(with text: String, in field: AccessibilityField) throws
-    func pasteSelectionIfSupported(_ text: String, in field: AccessibilityField) throws -> PasteboardLease?
+    /// Dispatch exactly once. Keep the clipboard reserved through read-back.
+    /// Only isolated test fixtures can replace text without a lease.
+    func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease?
 }
 
 extension AccessibilityAccess {
     func readForCapture() throws -> AccessibilityField { try read() }
     func readForCapture(within duration: Duration) throws -> AccessibilityField { try readForCapture() }
     func read(within duration: Duration) throws -> AccessibilityField { try read() }
-    func pasteSelectionIfSupported(_ text: String, in field: AccessibilityField) throws -> PasteboardLease? { nil }
 }
 
 @MainActor
@@ -184,7 +179,7 @@ final class AccessibilityEditor {
         }
         // A paste requires a nonempty selection, and replace never sends an empty
         // payload. Borrow a single unchanged neighbor strictly inside the target.
-        if new.isEmpty || (old.isEmpty && snapshot.field.usesPaste) {
+        if new.isEmpty || old.isEmpty {
             if old.startIndex > original.startIndex {
                 old = original[original.index(before: old.startIndex)..<old.endIndex]
                 new = text[text.index(before: new.startIndex)..<new.endIndex]
@@ -244,7 +239,8 @@ final class AccessibilityEditor {
         WriteTrace.detail(.prepareWrite, .input(snapshot.text.utf16.count), .output(text.utf16.count), .range(snapshot.target))
         WriteTrace.note(snapshot.isSelection ? .selection : .wholeField)
         var field = snapshot.field
-        guard !text.isEmpty, let range = AccessibilityField.exactRange(snapshot.target, in: field.value) else {
+        guard !text.isEmpty, snapshot.target.length > 0,
+              let range = AccessibilityField.exactRange(snapshot.target, in: field.value) else {
             throw EditorError.rejected
         }
         let expected = field.value.replacingCharacters(in: range, with: text)
@@ -276,11 +272,9 @@ final class AccessibilityEditor {
             throw EditorError.cancelled
         }
         WriteTrace.note(.write)
-        // Choose exactly one transport before dispatch. Never follow an
-        // acknowledged or timed-out attribute write with another edit.
         let lease: PasteboardLease?
         do {
-            lease = try access.pasteSelectionIfSupported(text, in: field)
+            lease = try access.replaceSelection(with: text, in: field)
         } catch {
             // Paste preparation can fail after we selected the whole field.
             // Never move the caret after a dispatch, cancellation or user edit.
@@ -291,11 +285,7 @@ final class AccessibilityEditor {
             }
             throw error
         }
-        if lease == nil {
-            try Task.checkCancellation()
-            try access.replaceSelection(with: text, in: field)
-        }
-        let deadline = ContinuousClock.now + .milliseconds(lease == nil ? 750 : 1000)
+        let deadline = ContinuousClock.now + .seconds(1)
         let caret = NSRange(location: NSMaxRange(inserted), length: 0)
         var result: AccessibilityField
         do {

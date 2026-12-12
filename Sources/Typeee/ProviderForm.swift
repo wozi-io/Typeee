@@ -10,7 +10,7 @@ struct ProviderForm: View {
     @State private var apiKey = ""
     @State private var loading: Task<Void, Never>?
     @State private var alert: String?
-    @State private var result: String?
+    @State private var result: ProviderTestResult?
     @State private var advanced = false
     @State private var showAppleHelp = false
     @State private var keyIdentity = ""
@@ -29,7 +29,7 @@ struct ProviderForm: View {
         }
         .font(.system(size: 13, design: .rounded))
         .onAppear {
-            guard !setup, model.provider.kind != .foundationModels else { return }
+            guard !setup, model.provider.kind.usesServerSettings else { return }
             keyIdentity = model.provider.identity
             if !keyIdentity.isEmpty {
                 do { apiKey = try model.credentials.read(keyIdentity) }
@@ -66,7 +66,7 @@ struct ProviderForm: View {
     private var picker: some View {
         Picker("Provider", selection: $preset) {
             ForEach(Preset.allCases) { choice in
-                if choice == .custom { Divider() }
+                if choice == .codex || choice == .custom { Divider() }
                 Text(choice.rawValue).tag(choice)
             }
         }.labelsHidden().fixedSize()
@@ -92,6 +92,9 @@ struct ProviderForm: View {
                     } icon: { Image(systemName: "lock.shield").foregroundStyle(.secondary) }
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                } else if let cli = draft.kind.cli {
+                    fieldDivider
+                    CLIFields(cli: cli, model: $draft.model).id(cli)
                 } else {
                     serverFields
                 }
@@ -109,8 +112,15 @@ struct ProviderForm: View {
                 } else if let alert {
                     Label(alert, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
                         .lineLimit(2).help(alert)
-                } else if let result {
-                    Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else if loading != nil || result != nil {
+                    testStatus
+                } else if let cli = draft.kind.cli {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(destination) No API key needed.\nIf signed out, run \(cli.loginCommand) in Terminal.")
+                            .textSelection(.enabled)
+                        cliTimingHint
+                    }
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else if let link = preset.keyPage, let url = URL(string: link) {
                     Link("Get a key from " + preset.rawValue, destination: url)
                 }
@@ -121,16 +131,17 @@ struct ProviderForm: View {
                 } else if appleIssue == .unsupported {
                     Link("Requirements ↗", destination: URL(string: "https://support.apple.com/121115")!)
                         .fixedSize()
-                } else if preset != .foundationModels {
+                } else if draft.kind.usesServerSettings {
                     Button("Advanced…") { advanced = true }
                         .buttonStyle(.link).disabled(loading != nil)
                         .popover(isPresented: $advanced) { options }
                 }
             }
             .font(.system(size: 11, design: .rounded))
-            .frame(height: preset == .foundationModels ? 40 : 24).padding(.horizontal, 8)
+            .frame(height: draft.kind.cli != nil ? 58 : draft.kind.usesServerSettings ? 24 : 40)
+            .padding(.horizontal, 8)
             Spacer(minLength: 1)
-            MainButton(label: buttonLabel, action: connect)
+            MainButton(label: buttonLabel) { submit() }
                 .disabled(!canTest).padding(.bottom, 28)
         }
     }
@@ -138,6 +149,8 @@ struct ProviderForm: View {
     private var destination: String {
         switch preset {
         case .foundationModels: "Your text stays on this Mac."
+        case .codex: "Codex CLI sends your text to OpenAI."
+        case .claudeCode: "Claude Code sends your text to its provider."
         case .custom: "Your text goes directly to this server."
         default: "\(preset.rawValue) receives the text you fix."
         }
@@ -164,6 +177,14 @@ struct ProviderForm: View {
                             .buttonStyle(.link).popover(isPresented: $showAppleHelp) { AppleModelHelp() }
                     }.padding(.top, 12)
                 }
+            } else if let cli = draft.kind.cli {
+                VStack(spacing: 0) {
+                    CLIFields(cli: cli, model: $draft.model).id(cli)
+                }
+                .settingsWell().disabled(loading != nil).padding(.top, 17)
+                Text("No API key needed. If signed out, run \(cli.loginCommand) in Terminal.")
+                    .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             } else {
                 VStack(spacing: 0) { serverFields }
                     .settingsWell().disabled(loading != nil).padding(.top, 17)
@@ -210,14 +231,13 @@ struct ProviderForm: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
             }
             HStack(spacing: 8) {
-                if let result, alert == nil {
-                    Text("Test passed").foregroundStyle(.secondary)
-                        .help(result).accessibilityValue(result)
+                if alert == nil {
+                    testStatus
                 }
                 Spacer(minLength: 0)
                 Button("Cancel") { loading?.cancel(); dismiss() }
                     .controlSize(.large).keyboardShortcut(.cancelAction)
-                Button(buttonLabel, action: connect)
+                Button(buttonLabel) { submit() }
                     .sheetAction().keyboardShortcut(.defaultAction).disabled(!canTest)
             }.frame(height: 28)
         }
@@ -230,6 +250,27 @@ struct ProviderForm: View {
         preset == .foundationModels ? ProviderClient.appleModelIssue : nil
     }
 
+    private var cliTimingHint: some View {
+        Label("CLI startup adds time to each fix.", systemImage: "clock")
+            .font(.callout).foregroundStyle(.secondary)
+            .help("Each fix starts the command and waits for the full reply. Test to measure a short sample.")
+    }
+
+    @ViewBuilder private var testStatus: some View {
+        if let result {
+            ProviderTestIndicator(result: result, showSample: setup) {
+                submit(retest: true)
+            }
+        } else if let loading {
+            ProviderTestTimer()
+            if setup {
+                Button("Stop") { loading.cancel() }.buttonStyle(.link)
+            }
+        } else if draft.kind.cli != nil {
+            cliTimingHint
+        }
+    }
+
     private var buttonLabel: String {
         if loading != nil { return "Testing…" }
         if appleIssue != nil { return "Check Again" }
@@ -238,7 +279,7 @@ struct ProviderForm: View {
 
     private var canTest: Bool {
         guard loading == nil, preset.matches(draft) else { return false }
-        if preset == .foundationModels { return true }
+        if !draft.kind.usesServerSettings { return true }
         if preset == .custom && draft.identity.isEmpty { return false }
         return !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (preset == .custom || !apiKey.isEmpty)
@@ -290,7 +331,7 @@ struct ProviderForm: View {
         .padding(16).frame(width: 320)
     }
 
-    private func connect() {
+    private func submit(retest: Bool = false) {
         guard canTest else { return }
         var settings = draft
         settings.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -303,23 +344,156 @@ struct ProviderForm: View {
             return
         }
         alert = nil
+        if !retest, result != nil, appleIssue == nil {
+            do {
+                try model.connect(settings, preset: preset, key: key)
+                if !setup { dismiss() }
+            } catch {
+                alert = error.localizedDescription
+            }
+            return
+        }
+        result = nil
         loading = Task {
             defer { loading = nil }
             do {
                 try settings.validate(key: key)
-                if result == nil || appleIssue != nil {
-                    result = nil
-                    let sample = try await model.test(settings, preset: preset, key: key)
-                    guard appleIssue == nil else { return }
-                    result = sample
-                } else {
-                    try model.connect(settings, preset: preset, key: key)
-                    if !setup { dismiss() }
-                }
+                let sample = try await model.test(settings, preset: preset, key: key)
+                guard appleIssue == nil else { return }
+                result = sample
             } catch is CancellationError {
             } catch {
-                alert = error.localizedDescription
+                if !Task.isCancelled { alert = error.localizedDescription }
             }
+        }
+    }
+}
+
+private struct ProviderTestTimer: View {
+    @State private var start = ContinuousClock.now
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let elapsed = start.duration(to: .now)
+            let time = elapsed.formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)))
+            Label(elapsed > .seconds(3) ? "Still waiting · \(time)" : "\(time) elapsed", systemImage: "clock")
+                .foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+}
+
+private struct ProviderTestIndicator: View {
+    let result: ProviderTestResult
+    let showSample: Bool
+    let retest: () -> Void
+
+    private var color: Color {
+        switch result.speed {
+        case .fast: .green
+        case .moderate: .secondary
+        case .slow: .orange
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: result.speed == .slow ? "clock.badge.exclamationmark" : "checkmark.circle.fill")
+                    .foregroundStyle(color)
+                if showSample {
+                    Text(result.sample).lineLimit(1).foregroundStyle(.secondary)
+                }
+                Text("\(result.time) · \(result.speed.rawValue)").monospacedDigit().fixedSize()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Test passed. \(result.sample) \(result.time). \(result.speed.rawValue).")
+            .help("Test passed. \(result.sample)\nFull sample response time. Fast up to 1.5 seconds, moderate up to 3 seconds. For slow results, try another model or provider.")
+            Button("Test again", action: retest)
+                .buttonStyle(.link).fixedSize()
+                .help("Send the same sample again and replace this timing.")
+        }
+    }
+}
+
+private struct CLIFields: View {
+    let cli: ProviderCLI
+    @Binding var model: String
+    @State private var executable: URL?
+    @State private var suggestions: [String] = []
+    @State private var enteringID = false
+    @FocusState private var editingModel: Bool
+
+    private var installURL: URL {
+        cli == .codex ? URL(string: "https://developers.openai.com/codex/cli/")!
+            : URL(string: "https://code.claude.com/docs/en/setup")!
+    }
+
+    private var selection: Binding<String> {
+        Binding(get: { model }, set: { model = $0; enteringID = false })
+    }
+
+    private func label(_ id: String) -> String {
+        if id.isEmpty { return "CLI default" }
+        return cli == .claude && suggestions.contains(id) ? id.capitalized : id
+    }
+
+    var body: some View {
+        Row("Command") {
+            if let executable {
+                Text((executable.path as NSString).abbreviatingWithTildeInPath)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(executable.path).textSelection(.enabled)
+            } else {
+                Link("Install \(cli.name) ↗", destination: installURL)
+            }
+        }
+        .onAppear { executable = cli.executable }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            executable = cli.executable
+        }
+        .task(id: executable) {
+            suggestions = []
+            guard executable != nil else { return }
+            let models = await cli.suggestedModels()
+            if !Task.isCancelled { suggestions = models }
+        }
+        Divider().padding(.horizontal, 10)
+        Row("Model") {
+            if enteringID {
+                TextField("CLI default", text: $model)
+                    .textFieldStyle(.plain).multilineTextAlignment(.trailing).autocorrectionDisabled()
+                    .focused($editingModel).accessibilityLabel("Model ID")
+                    .onAppear { editingModel = true }
+            }
+            Menu {
+                Picker("Model", selection: selection) {
+                    Text("CLI default").tag("")
+                    if !model.isEmpty && !suggestions.contains(model) {
+                        Text(model).tag(model)
+                    }
+                    ForEach(suggestions, id: \.self) { id in
+                        Text(label(id)).tag(id)
+                    }
+                }.pickerStyle(.inline)
+                Divider()
+                Button("Enter model ID…") {
+                    enteringID = true
+                    editingModel = true
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    if !enteringID {
+                        Text(label(model)).lineLimit(1).truncationMode(.middle)
+                    }
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20)
+                        .background(.primary.opacity(0.085), in: Circle())
+                }.contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .accessibilityLabel("Choose a model").accessibilityValue(label(model))
+            .help("Choose a model or enter an ID. Test checks access using your CLI account.")
         }
     }
 }

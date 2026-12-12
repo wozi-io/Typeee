@@ -22,7 +22,7 @@ enum ProviderReply {
         }
 
         switch kind {
-        case .foundationModels: throw ProviderError.unusableReply
+        case .foundationModels, .codex, .claudeCode: throw ProviderError.unusableReply
         case .openAI:
             // A complete JSON document can omit its finish reason. A stream can't.
             guard let choice = (body["choices"] as? [Object])?.first, isTextOnly(choice),

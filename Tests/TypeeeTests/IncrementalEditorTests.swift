@@ -10,7 +10,6 @@ private final class IncrementalField: AccessibilityAccess {
     var selection: NSRange
     var pid = getpid()
     var bundle = "test.editor"
-    var canSetText = true
     var board: NSPasteboard?
     var newerClipboard = false
     var corruptWrite = false
@@ -25,7 +24,7 @@ private final class IncrementalField: AccessibilityAccess {
 
     func read() -> AccessibilityField {
         AccessibilityField(pid: pid, bundleIdentifier: bundle,
-                           element: element, frame: nil, value: text, selection: selection, canSetText: canSetText)
+                           element: element, frame: nil, value: text, selection: selection)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
@@ -44,16 +43,13 @@ private final class IncrementalField: AccessibilityAccess {
         selection = NSRange(location: selection.location + value.utf16.count, length: 0)
     }
 
-    func replaceSelection(with value: String, in field: AccessibilityField) throws {
-        try #require(board == nil)
-        try apply(value, to: field)
-    }
-
-    func pasteSelectionIfSupported(_ value: String, in field: AccessibilityField) throws -> PasteboardLease? {
-        guard field.usesPaste else { return nil }
-        let board = try #require(board)
-        try #require(board.name != .general)
+    func replaceSelection(with value: String, in field: AccessibilityField) throws -> PasteboardLease? {
         try #require(selection.length > 0 && !value.isEmpty)
+        guard let board else {
+            try apply(value, to: field)
+            return nil
+        }
+        try #require(board.name != .general)
         let lease = try PasteboardLease.prepare(value, board: board)
         let payload = try #require(board.string(forType: .string))
         try apply(payload, to: field)
@@ -75,7 +71,6 @@ struct IncrementalEditorTests {
         board.setString("untouched", forType: .string)
         let caret = NSRange(location: 3, length: 0)
         let field = IncrementalField("Try teh example", selection: caret)
-        field.canSetText = false
         field.board = board
         let editor = AccessibilityEditor(access: field)
         let snapshot = try editor.capture()
@@ -132,8 +127,8 @@ struct IncrementalEditorTests {
         #expect(host.payloads.first?.utf8.count == 2)
         let final = "  café 🦦!\n"
         let update = try await editor.replaceIncrement(changed, with: final)
-        #expect(host.ranges.last == NSRange(location: "  café 🦦".utf16.count, length: 0))
-        #expect(host.payloads.last == "!")
+        #expect(host.ranges.last == NSRange(location: "  café ".utf16.count, length: "🦦".utf16.count))
+        #expect(host.payloads.last == "🦦!")
         #expect(host.text.utf8.elementsEqual(final.utf8))
         let done = try await editor.finishIncrement(update)
         #expect(host.selection.location == final.utf16.count)
@@ -150,7 +145,6 @@ struct IncrementalEditorTests {
         board.setString("original", forType: .string)
         let host = IncrementalField("[🦦x]", selection: NSRange(location: 1, length: 3))
         host.bundle = bundle
-        host.canSetText = bundle != "test.editor"
         host.board = board
         let editor = AccessibilityEditor(access: host)
         let before = try editor.capture()

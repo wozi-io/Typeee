@@ -6,6 +6,7 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
     case offline, timeout, unauthorized, noCredit, rateLimited, unknownModel, badRequest, server(Int)
     case unusableReply, unsafeReply(String), redirect, network
     case onDevice(AppleModelIssue)
+    case cliMissing(ProviderCLI), cliFailed(ProviderCLI), cliSignIn(ProviderCLI)
 
     public var errorDescription: String? {
         switch self {
@@ -31,6 +32,9 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .redirect: "The provider redirected the request. Check the base URL."
         case .network: "Couldn’t reach the provider. Check your connection and settings."
         case .onDevice(let issue): issue.rawValue
+        case .cliMissing(let cli): "Install \(cli.name) and run \(cli.loginCommand) in Terminal."
+        case .cliSignIn(let cli): "Sign in with \(cli.loginCommand) in Terminal, then try again."
+        case .cliFailed(let cli): "\(cli.name) failed. Check the model, sign-in and CLI version in Terminal."
         }
     }
 
@@ -56,11 +60,13 @@ public struct ProviderClient: Sendable {
 
     private let send: @Sendable (URLRequest, ProviderKind, ProviderStream.Preview?) async throws -> Reply
     private let apple: AppleProofreader
+    private let cli: CLIProofreader
 
     public static var appleModelIssue: AppleModelIssue? { AppleProofreader.issue }
 
     public init() {
         apple = AppleProofreader()
+        cli = CLIProofreader()
         send = { request, kind, preview in
             if let preview {
                 let (bytes, response) = try await Self.session.bytes(for: request, delegate: NoRedirects())
@@ -78,8 +84,10 @@ public struct ProviderClient: Sendable {
         }
     }
 
-    init(apple: AppleProofreader = AppleProofreader(), send: @escaping @Sendable (URLRequest) async throws -> (Data, Int)) {
+    init(apple: AppleProofreader = AppleProofreader(), cli: CLIProofreader = CLIProofreader(),
+         send: @escaping @Sendable (URLRequest) async throws -> (Data, Int)) {
         self.apple = apple
+        self.cli = cli
         self.send = { request, kind, preview in
             let (body, status) = try await send(request)
             guard let preview else { return .data(body, status) }
@@ -130,9 +138,14 @@ public struct ProviderClient: Sendable {
         preview: (@Sendable (String) -> Void)?
     ) async throws -> (text: String, terms: [String]) {
         try Task.checkCancellation()
-        if settings.kind == .foundationModels {
+        if !settings.kind.usesServerSettings {
             try settings.validate(key: key)
             let input = try settings.input(text, knownWords: knownWords, learning: learning)
+            if let tool = settings.kind.cli {
+                let content = try await cli.correct(input, with: tool, model: settings.model)
+                try Task.checkCancellation()
+                return try ProviderReply.validatedContent(content, original: text, learning: learning)
+            }
             return try await apple.correct(input, preview: preview)
         }
         let (request, streaming) = try settings.preparedRequest(

@@ -432,11 +432,12 @@ private final class FakeField: AccessibilityAccess {
         if !ignoreSelection { selection = range }
     }
 
-    func replaceSelection(with replacement: String, in field: AccessibilityField) throws {
+    func replaceSelection(with replacement: String, in field: AccessibilityField) throws -> PasteboardLease? {
         writes += 1
-        guard !ignoreWrite else { return }
+        guard !ignoreWrite else { return nil }
         let range = try #require(Range(selection, in: text))
         text.replaceSubrange(range, with: replacement)
         selection = NSRange(location: selection.location + replacement.utf16.count, length: 0)
+        return nil
     }
 }

@@ -8,15 +8,22 @@ enum Preset: String, CaseIterable, Identifiable {
     case openAI = "OpenAI"
     case openRouter = "OpenRouter"
     case bedrock = "Amazon Bedrock"
+    case codex = "Codex CLI"
+    case claudeCode = "Claude Code"
     case custom = "Other…"
     var id: String { rawValue }
     var name: String { self == .custom ? "your server" : rawValue }
     static func resolve(_ settings: ProviderSettings) -> Preset {
-        if settings.kind == .foundationModels { return .foundationModels }
-        if settings.kind == .bedrock { return .bedrock }
-        if settings.identity == Preset.openAI.defaults.identity { return .openAI }
-        if settings.identity == Preset.openRouter.defaults.identity { return .openRouter }
-        return .custom
+        switch settings.kind {
+        case .foundationModels: return .foundationModels
+        case .codex: return .codex
+        case .claudeCode: return .claudeCode
+        case .bedrock: return .bedrock
+        case .openAI:
+            if settings.identity == Preset.openAI.defaults.identity { return .openAI }
+            if settings.identity == Preset.openRouter.defaults.identity { return .openRouter }
+            return .custom
+        }
     }
 
     func matches(_ settings: ProviderSettings) -> Bool {
@@ -28,16 +35,15 @@ enum Preset: String, CaseIterable, Identifiable {
         case .openAI: "https://platform.openai.com/api-keys"
         case .openRouter: "https://openrouter.ai/settings/keys"
         case .bedrock: "https://console.aws.amazon.com/bedrock/home#/api-keys"
-        case .foundationModels, .custom: nil
+        case .foundationModels, .custom, .codex, .claudeCode: nil
         }
     }
     var defaults: ProviderSettings {
         var result = ProviderSettings()
         switch self {
-        case .foundationModels:
-            result.kind = .foundationModels
-            result.baseURL = ""
-            result.region = ""
+        case .foundationModels: result.kind = .foundationModels
+        case .codex: result.kind = .codex
+        case .claudeCode: result.kind = .claudeCode
         case .openAI:
             result.baseURL = "https://api.openai.com/v1"
         case .openRouter:
@@ -48,6 +54,10 @@ enum Preset: String, CaseIterable, Identifiable {
         case .custom:
             result.baseURL = ""
             result.model = ""
+        }
+        if !result.kind.usesServerSettings {
+            result.baseURL = ""
+            result.region = ""
         }
         return result
     }
@@ -66,6 +76,31 @@ enum AccessStatus: Equatable {
     }
 }
 enum Stage { case permission, provider, practice, finished, settings }
+
+/// One explicit sample, held only while the provider form displays it.
+struct ProviderTestResult {
+    let sample: String
+    let elapsed: Duration
+
+    enum Speed: String {
+        case fast = "Fast"
+        case moderate = "Moderate"
+        case slow = "Slow"
+    }
+
+    // The short-message targets are a guide, not a prediction for a full edit.
+    var speed: Speed {
+        if elapsed <= .milliseconds(1_500) { return .fast }
+        if elapsed <= .seconds(3) { return .moderate }
+        return .slow
+    }
+
+    var time: String {
+        // Round up so a sample just over a threshold displays on the correct side of it.
+        elapsed.formatted(.units(allowed: [.seconds], width: .narrow,
+                                 fractionalPart: .show(length: 1, rounded: .up)))
+    }
+}
 
 @MainActor @Observable
 final class AppModel {
@@ -139,6 +174,12 @@ final class AppModel {
             onChange?()
         }
     }
+    var menuBarOnly: Bool {
+        didSet {
+            preferences.set(menuBarOnly, forKey: "menuBarOnly")
+            onChange?()
+        }
+    }
     var dictionaryEnabled: Bool {
         didSet {
             preferences.set(dictionaryEnabled, forKey: "dictionaryEnabled")
@@ -187,6 +228,7 @@ final class AppModel {
         provider = saved
         stage = preferences.bool(forKey: "complete") ? .settings : .permission
         trigger = TriggerKey(rawValue: preferences.string(forKey: "trigger") ?? "") ?? .rightShift
+        menuBarOnly = preferences.bool(forKey: "menuBarOnly")
         dictionaryEnabled = preferences.object(forKey: "dictionaryEnabled") as? Bool ?? true
         learning = preferences.bool(forKey: "learning") && (preferences.object(forKey: "dictionaryEnabled") as? Bool ?? true)
     }
@@ -206,7 +248,7 @@ final class AppModel {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
-    func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> String {
+    func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> ProviderTestResult {
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
         let start = ContinuousClock.now
         let sample = "I recieved teh message."
@@ -215,15 +257,13 @@ final class AppModel {
         let elapsed = start.duration(to: .now)
         guard text.lowercased().split(whereSeparator: { !$0.isLetter }) == ["i", "received", "the", "message"]
         else { throw ProviderError.unusableReply }
-        return String(text.prefix(70)) + " · " + elapsed.formatted(.units(
-            allowed: [.seconds], fractionalPart: .show(length: 1)
-        ))
+        return ProviderTestResult(sample: String(text.prefix(70)), elapsed: elapsed)
     }
 
     func connect(_ settings: ProviderSettings, preset choice: Preset, key: String) throws {
         try settings.validate(key: key)
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
-        if settings.kind != .foundationModels {
+        if settings.kind.usesServerSettings {
             try credentials.save(key, for: settings.identity)
         }
         provider = settings

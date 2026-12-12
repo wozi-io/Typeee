@@ -8,7 +8,7 @@ Status: draft for owner review, 12 December 2026.
 
 Typeee v2 is a small Mac menu-bar app that does one thing. You double-tap a key, and the text you just wrote is proofread by an AI model and replaced where it sits, in whatever app you are in. A small floating panel (the "HUD") confirms the result and lets you undo the fix.
 
-There is no window to type into, nothing happens while you type, and there is no account and no Typeee server. Choose Apple Foundation Models for on-device proofreading or connect directly to a server with your own credentials.
+There is no window to type into, nothing happens while you type, and there is no Typeee account or server. Choose Apple Foundation Models for on-device proofreading, use an installed Codex CLI or Claude Code with its own sign-in, or connect directly to a server with your own credentials.
 
 **Privacy is a product requirement.** The public release writes no logs, sends no telemetry and never collects, stores or tracks usage data, even locally. Automatic word learning is off by default.
 
@@ -37,7 +37,7 @@ When two requirements conflict, the earlier item in this list wins.
 
 - **HUD**: the small floating panel Typeee shows while and after it fixes text.
 - **Target**: the text Typeee is about to fix.
-- **Provider**: the on-device model or server that proofreads the text. **API key**: the secret that lets Typeee use the user's account with that provider.
+- A **provider** proofreads the text on this Mac, through a command-line tool (CLI) or on a configured server. An **API key** lets Typeee use the user's account with a server.
 - **Accessibility interface**: the part of macOS that lets one app read and change the text in another app's fields. It needs the user's permission.
 - **Clipboard path**: reading text by copying it, or replacing text by pasting it, when the Accessibility interface is not enough.
 - **Sparkle** is the open-source updater built into Typeee. Its **appcast** is a small XML file listing available releases and their signed downloads.
@@ -59,7 +59,7 @@ These came from the owner and are treated as fixed. Section 11 explains one that
 | Architecture | No Typeee server. Use the system model on this Mac or contact the selected provider directly. |
 | Privacy | No logging, telemetry or usage tracking in distributed builds. This applies to Typeee and bundled components. |
 | Personal dictionary | Save only explicitly starred words by default. Automatic learning requires the user to turn it on. Store spellings alone, without usage data. |
-| Providers | Apple Foundation Models on this Mac, any OpenAI-compatible endpoint, and Amazon Bedrock with a Bedrock API key. |
+| Providers | Apple Foundation Models on this Mac, Codex CLI, Claude Code, any OpenAI-compatible endpoint and Amazon Bedrock with a Bedrock API key. |
 | Licence | Free and open source, MIT, public repository `github.com/wozi-io/Typeee`. |
 | Hosting | GitHub is the only host for v2. GitHub Pages serves the marketing site and GitHub serves the Sparkle feed directly from the gh-pages branch. GitHub Releases stores the Mac download. |
 | Distribution | Sign every release with Developer ID and have Apple notarize it before publication. |
@@ -130,6 +130,7 @@ Why G5 and G6: without them, "select all, copy" in the wrong place can send a wh
 - **R4. OpenAI-compatible provider.** `POST {base URL}/chat/completions` with `Authorization: Bearer {key}`. The body has `model`, `messages` (a system message with the prompt and a user message with the text) and `stream: false`, plus whatever is in the Extra JSON field (R8). The header is left out when the key is empty. No app-attribution headers are sent.
 - **R5. Amazon Bedrock provider.** `POST https://bedrock-runtime.{region}.amazonaws.com/model/{model ID}/converse` with `Authorization: Bearer {key}` [A1][A2]. The body has `system` (the prompt) and `messages` (the text), plus whatever is in the Extra JSON field. The model ID is free text and may be a model ID or an inference profile ID.
 - **R5a. Apple Foundation Models.** Use the on-device `SystemLanguageModel` with a fresh session per fix. Generate the corrected text in a structured field. Ask for a separate list of terms only when automatic learning is enabled. Apply the same cleanup and checks to the text. If the model is unavailable, explain why and leave the text alone. Never send it to another provider.
+- **R5b. CLI providers.** Launch the installed command once per fix in an empty directory. Pass the prompt and passage through standard input. Use a temporary session, restrict tools and stop the command on cancellation or timeout. Require a successful exit and a complete structured response before applying the usual reply checks. Never display raw command output or read CLI tokens.
 - **R6. The prompt** has two parts. The *core rules* are fixed and ship with the app. The *user instructions* are free text the user can edit (up to 2,000 characters, proposed), empty by default, and are added after the core rules. The user can read the full prompt in Settings. A starting draft of the core rules is in Appendix A. The shipped wording is whichever version passes the eval (section 8).
 - **R7.** The target text is passed as content inside clear delimiters, and the core rules say that it is text to correct, never instructions to follow.
 - **R8. Extra JSON** is an optional advanced field for server providers. Its contents are merged into the request body. This is the only mechanism for provider or model quirks such as temperature, reasoning effort, or provider routing options. The app contains no logic keyed on model names.
@@ -150,8 +151,8 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 ### 4.6 Replacing the text
 
 - **P1. Last check before replacing.** All of these must hold, otherwise nothing is replaced: the same app is in front; the same field has focus, where that can be known; the target text is still what was read, where it can be read again; and the user has not pressed a key or clicked since the trigger. Typing or clicking during a fix therefore cancels it. There is no separate cancel key. Shortcuts that Typeee sends itself (C2, P2) and the trigger key do not count as the user typing.
-- **P2.** Typeee first tries to write the corrected text through the Accessibility interface, which does not touch the clipboard. If the app does not accept that, Typeee pastes: it puts the corrected text on the clipboard, makes sure the target is selected, sends ⌘V, and restores the clipboard (4.9).
-- **P3.** After replacing, Typeee reads the field back when possible. If it matches, show the result. If it differs, follow P4. If read-back is unavailable, rely on the write or paste confirmation (B4, P6). Keep no record of the outcome.
+- **P2.** In every external editor, Typeee uses Accessibility to select and verify the target, then pastes the replacement once (4.9). Prefer an enabled Edit → Paste command. When unavailable, use ⌘V only if the shortcut and target app can be verified. Never send a second command to retry the same edit.
+- **P3.** After each paste, Typeee reads the field back and checks the expected contents and caret. Continue only after verification. If the original remains until the deadline, follow F28. If the result is unexpected or cannot be verified, follow P4.
 - **P4.** If the read-back shows something unexpected, Typeee stops. It does not try to repair the field. It tells the user and offers the original text to copy.
 - **P5.** Typeee never brings itself to the front, never moves focus, and never presses Return or sends a message. After the fix the cursor sits at the end of the replaced text.
 - **P6.** No wait may be a fixed pause used as proof of success. Every wait is "until this is observed, or the deadline passes".
@@ -160,10 +161,10 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 ### 4.7 The HUD
 
 - **H1.** The HUD is a small floating panel at the bottom centre of the screen that holds the focused window. It never takes keyboard focus, shows above full-screen apps and on every Space, and can be clicked without the app underneath losing focus.
-- **H2.** Every state uses the same 167 × 48 pt panel. The 32 × 32 pt avatar starts 8 pt from the top and left edges. Keep the tile and its soft shadow stationary. The panel has no window shadow. Use regular Liquid Glass on macOS 27 and later and the frosted surface on macOS 26.
-- **H3.** Use one line of SF Pro Rounded. Fade in the new label and action over 140 ms. The avatar can change expression in place over 250 ms. With Reduce Motion, switch the expression immediately and keep the working state still.
+- **H2.** The panel is 48 pt tall. Anchor its left edge 70 pt left of the screen’s horizontal centre. The 32 × 32 pt avatar stays 8 pt from the top and left edges. Keep the tile and its soft shadow stationary. The panel has no window shadow. Use regular Liquid Glass on macOS 27 and later and the frosted surface on macOS 26.
+- **H3.** Fit the width to one line of SF Pro Rounded, with 16 pt after a label or 12 pt after a button. “Fixing…” is about 113 pt wide and “Fixed” with Undo is about 167 pt wide. Move only the right edge and fade in the new content over 140 ms. The avatar can change expression in place over 250 ms. With Reduce Motion, switch the width and expression immediately and keep the working state still.
 - **H4.** Aim to show the working state within 100 ms. Keep “Fixed” for 5 s and pause the timer on hover. Keep recovery messages for 8 s or until clicked and short confirmations for 1.5 s.
-- **H5.** Show at most one button. For recovery, give the available action the full space beside the avatar. Provide longer explanations on hover and through accessibility help. The Undo button’s help names the configured shortcut.
+- **H5.** Show at most one button. For recovery, fit the button to its label and place it beside the avatar. Provide longer explanations on hover and through accessibility help. The Undo button’s help names the configured shortcut.
 
 | State | Visible in the HUD |
 |---|---|
@@ -185,12 +186,12 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 
 ### 4.9 Clipboard
 
-- **B1.** Typeee prefers paths that do not touch the clipboard at all (C1, P2).
+- **B1.** Typeee reads through Accessibility (C1) and uses the clipboard for each change in an external editor (P2), including Undo.
 - **B2.** When it does use the clipboard, it first saves everything on it, in every format, and afterwards puts it all back. After any fix, successful or not, the clipboard must hold exactly what it held before.
 - **B3.** Anything Typeee puts on the clipboard temporarily is marked as transient and concealed, using the convention clipboard managers follow, so that it is not saved into clipboard history [M1].
 - **B4.** The clipboard is restored only once the paste has been taken by the app, or once the attempt has been declared failed. It is never restored while a paste might still be pending. If the paste is not confirmed within 1 second (proposed), the attempt fails (F28).
 - **B5.** If someone else changes the clipboard while Typeee is using it, the newer contents win and Typeee does not put the old ones back.
-- **B6.** If macOS refuses to let Typeee read the clipboard, Typeee does not use the clipboard in either direction. It works only where the Accessibility interface is enough, and elsewhere tells the user which permission is missing.
+- **B6.** If macOS refuses to let Typeee read the clipboard, Typeee leaves it untouched, stops the automatic edit and tells the user which permission is missing. The user can still choose Copy Fix.
 - **B7.** If the clipboard cannot be saved faithfully (more than 50 MB, proposed, or contents another app supplies on demand), Typeee does not use the clipboard for that fix.
 - **B8.** Typeee never leaves its own text on the clipboard. The only exception is when the user clicks a Copy button on the HUD.
 
@@ -216,10 +217,11 @@ Why B6: macOS has been moving toward asking the user before an app reads the cli
 - **S5.** Settings is a single page with no tabs. It contains only: provider; trigger key; user instructions, with a reset and a view of the full prompt; personal dictionary and automatic learning (L9); launch at login; updates, including Check for Updates; and an About section with version, licence, a link to the repository and a privacy summary explaining the no-logging rule, what can be saved and which services receive requests (X1 to X6, X11).
 - **S6.** Provider fields.
   - Apple Foundation Models runs on this Mac without credentials. Show availability and offer to check again if macOS is preparing the model.
+  - For Codex CLI and Claude Code, detect the command on the app’s PATH or in common installation directories. Show its path or an installation link. Use the CLI’s own sign-in. Offer the CLI default, model suggestions and a custom model ID. Test the selection before saving it.
   - OpenAI-compatible: Base URL (example shown: `https://openrouter.ai/api/v1`), API key, Model, Extra JSON.
   - Amazon Bedrock: API key, Region (for example `us-east-1`), Model ID, Extra JSON.
 
-  One provider is active at a time. For servers, model names are typed in. There is no model list. Extra JSON is tucked under an Advanced disclosure, closed by default.
+  One provider is active at a time. For servers, model names are typed in and Extra JSON is tucked under an Advanced disclosure, closed by default.
 - **S7.** The Base URL must use `https`. The only exception is a server on the same Mac (`localhost`, `127.0.0.1`, `::1`), which may use `http` and may have an empty key. If the user pastes a URL that already ends in `/chat/completions`, that ending is removed.
 - **S8.** The menu-bar icon has three looks: ready, working, needs attention. The menu has a status line (only when something is wrong), Pause or Resume, Settings, and Quit.
 - **S9.** The interface is in English only.
@@ -298,7 +300,7 @@ Preserve the user’s text and clipboard. The tables below propose explanations 
 | F8 | Text is empty or only spaces | Nothing. | "Nothing to fix." |
 | F9 | Text is too long | Nothing is sent. | "Too long (5,210 characters, limit 4,000). Select a smaller part." |
 | F10 | The text could not be read in time | Nothing. | "Couldn't read the text here. Try selecting it first." |
-| F11 | macOS refuses clipboard access and this app needs it (B6) | Nothing. | "Typeee needs 'Paste from Other Apps' access for this app." + Open Settings |
+| F11 | macOS refuses clipboard access (B6) | No paste. | Allow Paste from Other Apps for Typeee. Offer Copy Fix when available. |
 | F12 | macOS 27.3+: Typeee is not allowed to control this app | Nothing. | "Typeee isn't allowed to control Slack." + Open Settings |
 | F13 | Typeee is paused, or the trigger is used in Typeee's own windows | Nothing. | Nothing. |
 
@@ -346,7 +348,7 @@ For Bedrock, AWS returns 403 for access problems, 404 for an unknown model, 429 
 Everything in sections 3 to 5, the privacy rules in section 7 and the pre-release tests in section 8. In short:
 
 - one trigger, one prompt, one target rule, one active provider
-- three provider types (Apple Foundation Models, OpenAI-compatible and Bedrock)
+- Apple Foundation Models, Codex CLI, Claude Code, OpenAI-compatible servers and Bedrock
 - replace in place, a HUD and undo
 - a menu-bar item and one small window for setup and settings
 - a static GitHub Pages site and Sparkle feed, with signed, notarized downloads on GitHub Releases
@@ -369,7 +371,7 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 | Non-modifier trigger keys and key combinations | They type characters or collide with app shortcuts. v1's support for them was large. |
 | Streaming or animated replacement | The text is replaced once. Streaming adds failure cases and no value. |
 | Automatic retry, fallback providers, several saved provider profiles | More states to get wrong. The user can trigger again. |
-| Model list or picker | Listing models differs between providers. Typing a name plus the Test button is enough. |
+| Model list for HTTP providers | Listing models differs between servers. Typing a name plus the Test button is enough. |
 | Other request formats (Anthropic or Gemini native), AWS credentials other than a Bedrock API key | OpenRouter covers most models. Each format is another thing to test. |
 | Per-app settings or exclusion lists | No evidence yet that they are needed. |
 | History of fixes; undo after the HUD has gone | The app's own ⌘Z covers most of it, and keeping text around is a privacy cost. |
@@ -388,7 +390,7 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 
 ## 7. Privacy and security
 
-- **X1. Where text goes.** With Apple Foundation Models the target text stays on this Mac. For server providers it goes only to the configured endpoint under S7. There is no Typeee server.
+- **X1. Where text goes.** With Apple Foundation Models the target text stays on this Mac. For server providers it goes only to the configured endpoint under S7. For CLI providers the installed command receives the passage, instructions and matching spellings. The CLI handles authentication, network traffic and its own diagnostics. There is no Typeee server.
 - **X2. What is sent.** Only what R3 lists.
 - **X3. Other network traffic.** Apart from provider requests, Typeee contacts GitHub only to check for and download updates, including GitHub's release asset redirects. GitHub can see request metadata such as the IP address and app version. Never send text, learned words, provider credentials or a system profile in update requests (V7).
 - **X4. No logging or telemetry.** Typeee writes no application logs to files, the console or the macOS unified log. No analytics, diagnostic uploads, crash reporting, tracking identifiers or usage events. This applies to every build, including debug builds, and to bundled code such as the updater. There is no switch to enable logging.
@@ -517,7 +519,7 @@ Other apps are best effort. Results for any that are tried are recorded but do n
 - **AC17.** A fix works end to end through OpenRouter and through OpenAI's own endpoint, using only the fields in S6.
 - **AC18.** A fix works end to end through Amazon Bedrock with a Bedrock API key in one Region. An automated test covers how the address is built from the Region field. An expired or revoked key shows a clear key error (F18).
 - **AC18a.** With the Apple model ready and networking disabled, Test, practice, a real correction and Undo work without an API key. Simulate unavailable, disabled and unsupported states and verify that they never trigger a server request or replacement.
-- **AC19.** The Test button shows elapsed time on success and a safe message for each AC14 failure. Dismissing the result leaves no test history or dictionary entries.
+- **AC19.** In setup and Settings, Test shows a running timer and the full sample response time on success, including CLI startup. Use the proposed Q7 short-message targets as a guide. Show Fast up to 1.5 s, Moderate above 1.5 s through 3 s, and Slow above 3 s. Allow Test again or Connect after any success. For each AC14 failure, show a safe error. Changing the configuration or dismissing the result leaves no test history or dictionary entries.
 
 ### Setup and upgrade
 

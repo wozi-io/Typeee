@@ -43,6 +43,7 @@ final class FixController {
     private var pendingWords: (Vocabulary, String)?
     private var action: (() -> Void)?
     var showSettings: (() -> Void)?
+    private(set) var menuStatus: HUD.State?
     var statusChanged: (() -> Void)?
 
     init(model: AppModel, hud: any FixHUD = HUD(), request: @escaping Request = FixController.send) {
@@ -109,6 +110,10 @@ final class FixController {
         let readDeadline = ContinuousClock.now + .milliseconds(500)
         let requestDeadline = ContinuousClock.now + .seconds(15)
         model.working = true
+        if model.menuBarOnly {
+            menuStatus = .working
+            statusChanged?()
+        }
         hud.triggerName = model.trigger.rawValue
         task = Task { [self] in
             await track(.fix) { [self] in
@@ -151,12 +156,14 @@ final class FixController {
                 target = .external(captured, editor: editor)
             }
                 frame = target.frame
-                hud.show(.working, near: frame)
-                statusChanged?()
+                if !model.menuBarOnly {
+                    hud.show(.working, near: frame)
+                    statusChanged?()
+                }
                 let settings = model.provider
                 guard ContinuousClock.now <= readDeadline else { throw EditorError.unreadable }
                 let key: String
-                if settings.kind == .foundationModels {
+                if !settings.kind.usesServerSettings {
                     key = ""
                 } else {
                     WriteTrace.note(.credentials)
@@ -168,6 +175,7 @@ final class FixController {
                 let automatic = dictionary && model.learning
                 let transport: WriteTrace.Metric = switch settings.kind {
                 case .foundationModels: .foundationModels
+                case .codex, .claudeCode: .cli
                 case .bedrock: .bedrock
                 case .openAI: .openAI
                 }
@@ -177,7 +185,7 @@ final class FixController {
                 // Keep exactly the triggered selection or field, before dictionary processing.
                 if let attempt = WriteTrace.current {
                     attempt.entry.provider = Preset.resolve(settings).rawValue
-                    if settings.kind != .foundationModels { attempt.entry.model = settings.model }
+                    if !settings.model.isEmpty { attempt.entry.model = settings.model }
                     record = { [original = target.text] corrected, outcome in
                         guard !KeyListener.secure, !Task.isCancelled else { return }
                         attempt.entry.original = original
@@ -350,6 +358,7 @@ final class FixController {
         undo = nil
         pendingWords = nil
         model.working = true
+        if model.menuBarOnly { menuStatus = .working }
         statusChanged?()
         task = Task { [self] in
             await track(.undo) { [self] in
@@ -385,12 +394,21 @@ final class FixController {
         self.action = action
         model.working = false
         task = nil
-        statusChanged?()
         expiry?.cancel()
         remaining = duration
         deadline = nil
-        hud.show(state, near: frame)
+        if model.menuBarOnly {
+            menuStatus = state
+        } else {
+            hud.show(state, near: frame)
+        }
+        statusChanged?()
         if !hovered || undo == nil { schedule() }
+    }
+
+    func performMenuAction() {
+        guard menuStatus != nil else { return }
+        action?()
     }
 
     private func hover(_ over: Bool) {
@@ -430,6 +448,7 @@ final class FixController {
         frame = nil
         model.working = false
         hud.learned = nil
+        menuStatus = nil
         hud.hide()
         statusChanged?()
     }
@@ -439,7 +458,7 @@ final class FixController {
 private extension ProviderError {
     var diagnosticCause: WriteTrace.Failure {
         switch self {
-        case .unauthorized, .invalidKey, .missingKey: .authentication
+        case .unauthorized, .invalidKey, .missingKey, .cliSignIn: .authentication
         case .invalidModel, .unknownModel, .onDevice: .model
         case .noCredit: .credit
         case .badRequest: .request

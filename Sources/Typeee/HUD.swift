@@ -21,8 +21,9 @@ final class HUD {
         panel.isVisible && !panel.ignoresMouseEvents && panel.frame.contains(NSEvent.mouseLocation)
     }
 
-    // Reserve the complete Fixed + Undo row from the very first frame.
-    private static let size = NSSize(width: 167, height: 48)
+    // Centre the range between Fixing… (113 pt) and Fixed + Undo (167 pt) once.
+    // Every state shares this leading edge, including interrupted transitions.
+    private static let anchorOffset: CGFloat = 70
     private let panel = HUDPanel()
     private let surface = HUDSurface()
     private let face = HUDFace()
@@ -59,17 +60,19 @@ final class HUD {
         let first = !panel.isVisible
         let initialAlpha = first ? 0.35 : panel.alphaValue
         let text = configure(state)
-        let origin = NSPoint(x: round(visible.midX - Self.size.width / 2), y: visible.minY + 44)
-        position(at: origin)
+        let target = layout(in: visible)
+        let previous = panel.frame
         let moving = !reduceMotion
         let working: Bool
         if case .working = state { working = true } else { working = false }
         let transition = !first && moving
+        let resize = transition && previous.origin == target.origin && previous.width != target.width
         if transition {
             face.settle = 0
             title.alphaValue = 0
             action.alphaValue = 0.02
         }
+        if !resize { panel.setFrame(target, display: false) }
         panel.ignoresMouseEvents = false
         if first {
             panel.alphaValue = initialAlpha
@@ -85,10 +88,21 @@ final class HUD {
                 let elapsed = CACurrentMediaTime() - start
                 if fading {
                     let opacity = easeOut(elapsed / 0.14)
+                    if resize {
+                        var frame = target
+                        frame.size.width = (previous.width + (target.width - previous.width) * opacity).rounded()
+                        if panel.frame != frame {
+                            panel.setFrame(frame, display: false)
+                            updateHover()
+                        }
+                    }
                     if initialAlpha < 1 { panel.alphaValue = initialAlpha + (1 - initialAlpha) * opacity }
                     if transition {
-                        title.alphaValue = opacity
-                        action.alphaValue = max(0.02, opacity)
+                        // On expansion, wait for the trailing edge to clear the incoming content.
+                        let reveal = resize && target.width > previous.width
+                            ? easeOut((elapsed - 0.06) / 0.08) : opacity
+                        title.alphaValue = reveal
+                        action.alphaValue = max(0.02, reveal)
                     }
                     fading = opacity < 1
                 }
@@ -181,7 +195,7 @@ final class HUD {
             button = label
             detail = explanation ?? (label == nil ? nil : value)
         }
-        // A recovery action occupies the whole label slot. Retain the cause for hover and VoiceOver.
+        // A recovery action replaces the label. Retain the cause for hover and VoiceOver.
         title.toolTip = detail
         title.setAccessibilityHelp(detail)
         title.isHidden = message.isEmpty
@@ -202,7 +216,7 @@ final class HUD {
     func preview(_ state: State, phase: Double = 0.35, appearance: NSAppearance? = nil) -> NSView {
         panel.appearance = appearance
         let text = configure(state)
-        position(at: .zero)
+        panel.setFrame(layout(in: NSRect(x: 0, y: 0, width: 1440, height: 900)), display: false)
         if case .working = state {
             face.phase = phase
             animateLabel(text, phase: phase)
@@ -211,14 +225,22 @@ final class HUD {
     }
     #endif
 
-    private func position(at origin: NSPoint) {
-        let frame = NSRect(origin: origin, size: Self.size)
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
+    private func layout(in screen: NSRect) -> NSRect {
         face.frame = NSRect(x: 2, y: 2, width: 44, height: 44)
-        title.frame = NSRect(x: 48, y: 16, width: action.isHidden ? 109 : 44, height: 17)
-        // Twelve extra points on each side of the visible button are clickable.
-        let left: CGFloat = title.isHidden ? 38 : 86
-        action.frame = NSRect(x: left, y: 0, width: frame.width - left, height: frame.height)
+        // NSTextField draws two points inside its frame. Measure once before the colour wave starts.
+        let labelWidth = title.isHidden ? 0 : ceil(title.intrinsicContentSize.width)
+        // Allow for the cell's internal insets and pixel rounding without widening the panel.
+        title.frame = NSRect(x: 48, y: 16, width: labelWidth + 6, height: 17)
+        let width: CGFloat
+        if action.isHidden {
+            width = 50 + labelWidth + 16
+        } else {
+            // The hit area extends 12 pt past each end of the painted button.
+            let buttonX: CGFloat = title.isHidden ? 50 : 50 + labelWidth + 15
+            action.frame = NSRect(x: buttonX - 12, y: 0, width: action.hitWidth, height: 48)
+            width = action.frame.maxX
+        }
+        return NSRect(x: round(screen.midX - Self.anchorOffset), y: screen.minY + 44, width: width, height: 48)
     }
 
     private func animateLabel(_ text: String, phase: Double) {
@@ -331,6 +353,11 @@ private final class HUDButton: NSButton {
     override var acceptsFirstResponder: Bool { false }
     private var attributes: [NSAttributedString.Key: Any] {
         [.font: NSFont.hudFont(13), .foregroundColor: NSColor.labelColor]
+    }
+
+    var hitWidth: CGFloat {
+        let textWidth = ceil((title as NSString).size(withAttributes: attributes).width)
+        return max(57, textWidth + 24) + 24
     }
 
     override func draw(_ dirtyRect: NSRect) {

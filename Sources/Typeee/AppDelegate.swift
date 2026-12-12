@@ -200,18 +200,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func refreshMenu() {
         let attention = model.access != .working
         let icon = model.paused ? "Paused" : attention ? "NeedsAttention" : model.working ? "Working" : "Ready"
-        if lastIcon == icon { return }
-        lastIcon = icon
+        let feedback = model.menuBarOnly && !attention && !model.paused ? fixes.menuStatus : nil
+        // Transient results can share the same base icon but have different actions.
+        if feedback == nil && lastIcon == icon { return }
+        lastIcon = feedback == nil ? icon : nil
+        let label: String
+        var symbol: String?
+        var recovery: String?
+        switch feedback {
+        case .working:
+            label = "Fixing…"
+        case .fixed:
+            label = "Fixed · Double-tap \(model.trigger.rawValue) to undo"
+            symbol = "checkmark.circle.fill"
+        case .unchanged:
+            label = "No changes"
+            symbol = "equal.circle.fill"
+        case .notice(let message):
+            label = message
+            symbol = "info.circle.fill"
+        case .failed(let message, let action, let detail), .notApplied(let message, let action, let detail):
+            label = detail ?? message
+            recovery = action
+            symbol = "exclamationmark.triangle.fill"
+        case nil:
+            label = "Typeee"
+        }
         if let button = status.button {
-            let image = typeeeImage("MenuBarIcon" + icon)
+            let image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: label) }
+                ?? typeeeImage("MenuBarIcon" + icon)
             image.size = NSSize(width: 18, height: 18)
             button.image = image
-            button.toolTip = "Typeee"
-            button.setAccessibilityLabel("Typeee")
+            let description = feedback == nil ? label : "Typeee · " + label
+            button.toolTip = description
+            button.setAccessibilityLabel(description)
         }
         let menu = NSMenu()
         func add(_ title: String, _ selector: Selector, _ shortcut: String = "") {
             menu.addItem(withTitle: title, action: selector, keyEquivalent: shortcut).target = self
+        }
+        if feedback != nil {
+            let item = menu.addItem(withTitle: String(label.prefix(60)), action: nil, keyEquivalent: "")
+            item.toolTip = label
+            if let recovery { add(recovery, #selector(recoverFix)) }
+            menu.addItem(.separator())
         }
         if attention {
             add("Fix Typeee’s Access…", #selector(present))
@@ -263,6 +295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     #if TYPEEE_DISTRIBUTION
     @objc private func showUpdate() { model.updates.check() }
     #endif
+
+    @objc private func recoverFix() { fixes.performMenuAction() }
 
     @objc private func pause() {
         model.paused.toggle()
