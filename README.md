@@ -1,6 +1,22 @@
 # Typeee for Mac
 
-Typeee proofreads the text in the field where you’re writing. It runs in the menu bar on Apple silicon Macs with macOS 26 or later. See the [2.0.0 release notes](docs/releases/2.0.0.html) for setup and changes from v1.
+[![Fix typos in two taps](https://typeee.com/assets/share.png)](https://typeee.com/)
+
+<!-- Put the 15-second fix-and-undo clip here once it's recorded. -->
+
+Double-tap **Right Shift** and Typeee fixes the spelling and grammar in the field where you’re writing. Double-tap again while **Fixed** is showing to get your original text back.
+
+[Try it in your browser](https://typeee.com/#demo) · [Privacy](https://typeee.com/privacy.html) · [Send feedback](https://github.com/wozi-io/Typeee/issues)
+
+- **It works where you write.** Select a passage, or leave the selection empty to check the whole field, up to 4,000 characters. Typeee runs in the menu bar and needs an app with a standard editable text field. It skips password fields and the terminals it recognizes.
+- **You choose where the text goes.** Proofread on your Mac with Apple Foundation Models, or connect Codex CLI, Claude Code, OpenAI, OpenRouter, Amazon Bedrock or an OpenAI-compatible server. There’s no Typeee server in between.
+- **It’s free and open source.** You don’t need a Typeee account. Your AI provider may charge for usage.
+
+## Get Typeee
+
+You’ll need an Apple silicon Mac with macOS 26 or later. Download the newest `.dmg` from [Releases](https://github.com/wozi-io/Typeee/releases). Its name includes the version, such as `Typeee-2.0.0.dmg`. If there isn’t one yet, choose **Watch → Custom → Releases** on this page and GitHub will tell you when it’s out. You can also [build it yourself](#run-locally).
+
+See the [2.0.0 release notes](docs/releases/2.0.0.html) for what it does and how to set it up.
 
 ## Run locally
 
@@ -123,7 +139,7 @@ The optional CLI test sends a synthetic sentence through each signed-in CLI and 
 
 For builds offering Claude Code, review Anthropic’s [conditions for running Claude Code in a product](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products). Typeee runs the user’s unmodified installation and never handles its login tokens.
 
-See the [release guide](docs/distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify the signed v1 upgrade and clean install, settle the paid-user transition, review privacy requirements and complete the editor, live provider, quality and latency [acceptance checks](docs/mvp-requirements.md).
+See the [release guide](docs/distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify a clean install, review privacy requirements and complete the editor, live provider, quality and latency [acceptance checks](docs/mvp-requirements.md).
 
 [MIT license](LICENSE)
 

@@ -99,11 +99,8 @@ Each run uses the final stapled bytes. Keep the signed image, SHA-256, feed, rel
 3. Only after that succeeds, publish the generated XML to `v2/appcast.xml` for stable or `v2/test/appcast.xml` for test on the latest `gh-pages` branch. Preserve the existing website, CNAME, .nojekyll, other channel and v1 files. Never place the v2 feed at the site root.
 4. Run `rtk bash scripts/verify-download.sh "$channel" "$image" "$out/appcast.xml"` to verify the live XML as well.
 
-## Verify the upgrade before offering it to v1
+## Test the release
 
 - On a clean supported Mac, download the signed DMG, install it into Applications and launch normally without a Gatekeeper override.
-- Start with v1 0.0.17 build 18 on a separate test machine with Accessibility enabled. Use an isolated copy of the feed to confirm the v1 client does not see test updates. The first stable v2 offer must require consent even with automatic updates enabled. [Sparkle's major upgrade rule](https://sparkle-project.org/documentation/publishing/) uses `sparkle:minimumAutoupdateVersion` of 19.
-- After the signed upgrade, verify setup opens, permission survives, old preferences are ignored, old Keychain entries remain untouched and a correction works. Block the old domain. Check for another update from the raw GitHub feed, reject a modified test image, install the matching image and check again. With GitHub unavailable, verify proofreading still works.
-- **Leave the live v1 feed alone until the paid-user decision is settled.** The note must explain that v2 requires setup, removes the composer and hosted service, supports on-device proofreading on eligible Macs and describes the approved terms for existing customers. Only then add a final ask-first stable item to `https://typeee.app/appcast.xml` using the same signed enclosure. Keep it available for late upgrades. No v1 keys or preferences need to be moved.
-- **Test the signing key change first.** v1 embeds a different Sparkle public key, so it must accept v2 through Sparkle's [key rotation](https://sparkle-project.org/documentation/#rotating-signing-keys), which relies on the Developer ID signature. v2 also uses a newer certificate from the same team. Confirm that v1 0.0.17 installs the signed v2 DMG from an isolated feed before adding v2 to the live one. If it refuses, send v1 users to the download page instead.
-
+- Complete setup and make a correction, then check for updates from the raw GitHub feed. Reject a modified test image, install the matching image and check again. With GitHub unavailable, verify proofreading still works.
+- v1 is retired, and its feed is no longer served. Don't add v2 to it.
