@@ -3,7 +3,7 @@ import Testing
 import TypeeeCore
 
 private func english(_ word: String) -> Bool {
-    ["the", "their", "there", "type", "types", "free", "will", "grace", "terms", "apple"].contains(word)
+    ["the", "their", "there", "type", "types", "free", "will", "grace", "terms", "apple", "braintrust"].contains(word)
 }
 
 @discardableResult
@@ -15,25 +15,56 @@ private func learn(
     return vocabulary.learn(plan, terms: terms, result: output ?? plan.text, isEnglish: english, automaticLearning: automatic)
 }
 
-@Test func trailingStarPreservesExactSpellingWithoutConsumingFootnotes() {
+@Test func trailingStarPreservesExactSpellingAndLiteralStars() {
     var words = Vocabulary()
-    let plan = words.prepare("try typeee* today. Free* shipping", isEnglish: english)
-    #expect(plan.text == "try typeee today. Free* shipping")
+    let plan = words.prepare("try typeee* today. 2* shipping", isEnglish: english)
+    #expect(plan.text == "try typeee today. 2* shipping")
     #expect(plan.hints == ["typeee"])
     #expect(!plan.isCorrectionOnly)
-    #expect(plan.accepts("Try typeee today. Free* shipping"))
+    #expect(plan.accepts("Try typeee today. 2* shipping"))
     for bad in [
-        "Try Typeee today. Free* shipping", "Try typeee* today. Free* shipping",
-        "Try typeee today. Free shipping", "Try typeee today. Free shipping*",
+        "Try Typeee today. 2* shipping", "Try typeee* today. 2* shipping",
+        "Try typeee today. 2 shipping", "Try typeee today. 2 shipping*",
     ] {
         #expect(!plan.accepts(bad))
         #expect(words.learn(plan, terms: ["typeee"], result: bad, isEnglish: english).isEmpty)
         #expect(words.words.isEmpty)
     }
-    #expect(words.learn(plan, terms: [], result: "Try typeee today. Free* shipping", isEnglish: english) == ["typeee"])
+    #expect(words.learn(plan, terms: [], result: "Try typeee today. 2* shipping", isEnglish: english) == ["typeee"])
     let repeated = words.prepare("Typeee* and Typeee*", isEnglish: english)
     #expect(!repeated.accepts("Typeee and Type"))
     #expect(repeated.accepts("Typeee and Typeee"))
+}
+
+@Test func starTeachesOrdinaryWordsAndLaterFixesUseThem() {
+    var words = Vocabulary()
+    let input = "I have a local app. How can I work with Braintrust* on this?"
+    let plan = words.prepare(input, isEnglish: english)
+    #expect(plan.text == "I have a local app. How can I work with Braintrust on this?")
+    #expect(plan.hints == ["Braintrust"])
+    #expect(!plan.accepts(input))
+    #expect(words.learn(plan, terms: [], result: plan.text, isEnglish: english) == ["Braintrust"])
+    #expect(words.prepare("ask Braintrust", isEnglish: english).hints == ["Braintrust"])
+    #expect(words.prepare("ask braintrust", isEnglish: english).hints == ["Braintrust"])
+}
+
+@Test(arguments: [
+    ("Braintrust* is great", "Braintrust"), ("apple*", "apple"), ("* use Typeee*\n* then rest", "Typeee"),
+    ("Typeee* is *great*", "Typeee"), ("Wie kann ich mit Braintrust* arbeiten?", "Braintrust"),
+    ("Я работаю с Агримой* сегодня", "Агримой"), ("أعمل مع أغريما*، اليوم", "أغريما"),
+    ("मैं अग्रिमा* से मिला", "अग्रिमा"), ("यह अग्रिमा*।", "अग्रिमा"),
+    ("私はTypeee*を使います。", "Typeee"), ("我在用Typeee*。", "Typeee"), ("저는 Typeee*를 사용해요", "Typeee"),
+    ("ฉันใช้Typeee*ทุกวัน", "Typeee"),
+])
+func starTeachesInAnyLanguage(_ input: String, _ word: String) {
+    // English spell checking accepts most other scripts, so it can't decide what a star means.
+    var words = Vocabulary()
+    let plan = words.prepare(input, isEnglish: { _ in true })
+    #expect(plan.text == input.replacingOccurrences(of: word + "*", with: word))
+    #expect(plan.marked == [word])
+    #expect(!plan.accepts(plan.text.replacingOccurrences(of: word, with: "x")))
+    #expect(words.learn(plan, terms: [], result: plan.text, isEnglish: { _ in true }) == [word])
+    #expect(words.prepare(plan.text, isEnglish: { _ in true }).hints == [word])
 }
 
 @Test func prefixCorrectionTouchesOnlyOneWordAndDoesNotNeedAModel() {
@@ -50,10 +81,11 @@ private func learn(
     #expect(words.words.map(\.spelling) == ["Typeee"])
 }
 
-@Test func ambiguousMarkersCodeAndNormalWordsStayLiteral() {
+@Test func ambiguousMarkersCodeAndFootnotesStayLiteral() {
     let words = Vocabulary()
     for input in [
-        "*Terms apply", "*ptr", "Free* shipping", "hello *Typeee world", "apple*",
+        "*Terms apply", "*ptr", "Free* shipping\n*Terms apply", "Free* shipping. *Terms apply",
+        "Jetzt kostenlos* testen\n*Es gelten die AGB", "我叫王小明*，你好", "hello *Typeee world",
         "type and type *Typeee", "call mom *Typeee", "abc *Typeee*", "kubectl get pod*",
         "git add Typeee*", "let ptr = *Typeee", "foo::bar Typeee*", "\u{60}foo Typeee* bar\u{60}",
         "foo/Typeee*", "someone@Typeee*", "Typ3ee*", "Try **Typeee** today",
