@@ -69,7 +69,7 @@ For each paste, Typeee temporarily places the changed text on the clipboard with
 
 | Context | Local behavior and reason |
 | --- | --- |
-| TextEdit, Messages, Paseo and Codex | These editors can expose writable selections while a direct text write leaves the field unchanged. Typeee verifies each pasted change before continuing. |
+| TextEdit, Messages, Paseo, Codex and Grok Bot | These editors can expose writable selections while a direct text write leaves the field unchanged. Typeee verifies each pasted change before continuing. |
 | WeChat | The message field allows Typeee to select text but rejects direct text writes. Typeee verifies each pasted change. |
 | Terminal, iTerm, Ghostty, Warp, Termius and other known terminals | Blocked before focus lookup to avoid reading shell history or editing commands. |
 | Embedded terminals | Checks Accessibility metadata on the field and its ancestors before reading. Terminal, shell, REPL and console indicators block editing. Unlabelled or localized panes may evade this check. |

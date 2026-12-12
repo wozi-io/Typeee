@@ -141,7 +141,7 @@ struct IncrementalEditorTests {
         #expect(host.text.utf8.elementsEqual(original.utf8))
     }
 
-    @Test(arguments: ["com.apple.TextEdit", "test.editor"])
+    @Test(arguments: ["com.apple.TextEdit", "com.anysphere.sand", "test.editor"])
     func pasteAnchorsStayInSelectionAndRespectNewerClipboard(bundle: String) async throws {
         let board = NSPasteboard.withUniqueName()
         try #require(board.name != .general)
@@ -150,7 +150,7 @@ struct IncrementalEditorTests {
         board.setString("original", forType: .string)
         let host = IncrementalField("[🦦x]", selection: NSRange(location: 1, length: 3))
         host.bundle = bundle
-        host.canSetText = bundle == "com.apple.TextEdit"
+        host.canSetText = bundle != "test.editor"
         host.board = board
         let editor = AccessibilityEditor(access: host)
         let before = try editor.capture()

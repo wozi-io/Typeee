@@ -6,6 +6,7 @@ import Carbon.HIToolbox
 enum EditorHost: String {
     case textEdit = "textedit"
     case weChat = "wechat"
+    case grokBot = "grokbot"
     case messages, codex, paseo, standard
 
     // Some editors advertise direct text writes but silently ignore them.
@@ -18,6 +19,8 @@ enum EditorHost: String {
         case "com.apple.mobilesms", "com.apple.ichat": self = .messages
         case "com.openai.codex": self = .codex
         case "sh.paseo.desktop": self = .paseo
+        // Grok Bot acknowledges AXSelectedText writes without updating the composer.
+        case "com.anysphere.sand": self = .grokBot
         // WeChat permits setting the selection range but rejects AXSelectedText writes.
         case "com.tencent.xinwechat": self = .weChat
         default: self = .standard

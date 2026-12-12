@@ -68,6 +68,10 @@ struct PasteActionTests {
         #expect(EditorHost("com.openai.codex").prefersPaste)
         #expect(EditorHost("sh.paseo.desktop") == .paseo)
         #expect(EditorHost("sh.paseo.desktop").prefersPaste)
+        #expect(EditorHost("com.anysphere.sand") == .grokBot)
+        #expect(EditorHost("com.anysphere.sand").prefersPaste)
+        #expect(!EditorHost("com.anysphere.sand.electron-helper").prefersPaste)
+        #expect(!EditorHost("com.todesktop.230313mzl4w4u92").prefersPaste)
         #expect(EditorHost("com.tencent.xinWeChat") == .weChat)
         #expect(EditorHost("com.tencent.xinWeChat").prefersPaste)
         #expect(!EditorHost("com.tencent.xinWeChat.helper").prefersPaste)
@@ -87,7 +91,7 @@ struct PasteActionTests {
     }
 
     @Test(arguments: ["com.apple.TextEdit", "com.apple.MobileSMS", "com.apple.iChat", "sh.paseo.desktop",
-                      "com.tencent.xinWeChat", "org.example.editor"], [true, false])
+                      "com.anysphere.sand", "com.tencent.xinWeChat", "org.example.editor"], [true, false])
     func supportedEditorsPasteOnceAndUndoExactly(bundle: String, selected: Bool) async throws {
         let board = NSPasteboard.withUniqueName()
         try #require(board.name != .general)
@@ -140,7 +144,7 @@ struct PasteActionTests {
         #expect(board.pasteboardItems?.isEmpty == true)
     }
 
-    @Test(arguments: ["com.apple.TextEdit", "sh.paseo.desktop", "com.tencent.xinWeChat"], [false, true])
+    @Test(arguments: ["com.apple.TextEdit", "sh.paseo.desktop", "com.anysphere.sand", "com.tencent.xinWeChat"], [false, true])
     func deniedPasteLeavesOriginalOrNewUserCaret(bundle: String, userMoved: Bool) async throws {
         let board = NSPasteboard.withUniqueName()
         try #require(board.name != .general)
