@@ -82,12 +82,12 @@ Each line is one JSON object. For evaluation, filter for `event == "fix"` with b
 
 Usage events such as startup, access checks, failed requests and cancellations carry no text pair. An Undo row links back to the correction through `fixID` without saving the text again. Ordinary typing, partial results and setup tests are excluded.
 
-This owner-only **plain text** file stays on the Mac and grows until deleted. It is excluded from backup. Any sensitive details in the passage are saved as written. Typeee never uploads the log. Build with `bash scripts/build-local.sh release --no-diagnostics` to omit the logger. Run `swift test -Xswiftc -DTYPEEE_LOCAL_DIAGNOSTICS` to test it.
+This owner-only **plain text** file stays on the Mac and grows until deleted. It is excluded from backup. Any sensitive details in the passage are saved as written. Typeee never uploads the log. Build with `bash scripts/build-local.sh release --no-diagnostics` to omit the logger. Run `swift test --no-parallel -Xswiftc -DTYPEEE_LOCAL_DIAGNOSTICS` to test it.
 
 ## Local verification
 
 ```sh
-swift test -Xswiftc -warnings-as-errors
+swift test --no-parallel -Xswiftc -warnings-as-errors
 TYPEEE_RENDER_UI=1 swift test --filter VisualTests
 TYPEEE_TEST_APPLE_MODEL=1 swift test --filter liveAppleProviderTest
 TYPEEE_TEST_APPLE_STREAM=1 swift test --filter inlineAppleStreamingTiming
@@ -95,7 +95,7 @@ sh scripts/test-ax.sh
 sh scripts/test-provider.sh
 ```
 
-The tests use synthetic fixtures. Visual tests render offscreen windows, menu icons and the HUD into a temporary folder. The Accessibility smoke test uses a controlled text view. Cross-process checks run only when macOS permits the test runner to control the fixture. Both opt-in Apple tests require a [ready on-device model](docs/apple-foundation-models.md). The provider test checks repeated corrections with and without automatic learning. The streaming test uses a hidden text editor to measure the first change, validation and final application in milliseconds. It reports the write count and checks that Undo restores the original sample. The server provider test uses a private loopback server and Python 3’s standard library. No cloud credentials are needed.
+The tests use synthetic fixtures. Run the full suite with `--no-parallel`. The editor tests use the app’s real deadlines and can time out when other suites compete for the main thread. Visual tests render offscreen windows, menu icons and the HUD into a temporary folder. The Accessibility smoke test uses a controlled text view. Cross-process checks run only when macOS permits the test runner to control the fixture. Both opt-in Apple tests require a [ready on-device model](docs/apple-foundation-models.md). The provider test checks repeated corrections with and without automatic learning. The streaming test uses a hidden text editor to measure the first change, validation and final application in milliseconds. It reports the write count and checks that Undo restores the original sample. The server provider test uses a private loopback server and Python 3’s standard library. No cloud credentials are needed.
 
 ## Before release
 
