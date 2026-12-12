@@ -8,7 +8,11 @@ from string import Template
 
 SRC = Path(__file__).resolve().parent
 SITE = SRC.parent
-URL = 'https://wozi-io.github.io/Typeee/'
+CNAME = SITE / 'CNAME'
+# The same templates serve a GitHub project path and a custom domain.
+BASE = '/' if CNAME.is_file() else '/Typeee/'
+HOST = CNAME.read_text(encoding='utf-8').strip() if CNAME.is_file() else 'wozi-io.github.io'
+URL = 'https://' + HOST + BASE
 LANGUAGES = {
     'en': ('en', 'English', 'EN'),
     'zh': ('zh-Hans', '简体中文', '中文'),
@@ -16,6 +20,8 @@ LANGUAGES = {
     'es': ('es', 'Español', 'ES'),
     'ar': ('ar', 'العربية', 'العربية'),
     'fr': ('fr', 'Français', 'FR'),
+    'ko': ('ko', '한국어', '한국어'),
+    'ja': ('ja', '日本語', '日本語'),
 }
 PAGES = {'home': '', 'privacyPage': 'privacy.html', 'securityPage': 'security.html',
          'blog': 'blog/', 'post': 'blog/why-typeee/'}
@@ -66,7 +72,10 @@ def messages(lang, catalog):
         result[key] = text
 
     shift = '<strong>' + result['rightShift'] + '</strong>'
-    result['keyLabel'] = (shift + ' ' + result['tap'] if lang == 'hi' else result['tap'] + ' ' + shift)
+    if lang in ('hi', 'ko', 'ja'):
+        result['keyLabel'] = shift + ' ' + result['tap']
+    else:
+        result['keyLabel'] = result['tap'] + ' ' + shift
     samples = [sample_parts(text) for text in catalog['examples']]
     result['sample'] = ''.join(escape(part) if isinstance(part, str) else '<span>'+escape(part[0])+'</span>'
                                for part in samples[0])
@@ -88,7 +97,7 @@ def page(name, route, lang, strings, auto=False):
     canonical = URL + page_root + route
     if name == 'missing':
         # GitHub serves this document from arbitrary depths.
-        mode, root, local = 'error', URL, URL + lang + '/'
+        mode, root, local = 'error', BASE, BASE + lang + '/'
         canonical = URL + '404.html'
         links = ['  <meta name="robots" content="noindex">']
     else:

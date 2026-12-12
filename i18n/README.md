@@ -22,6 +22,6 @@ The build checks catalog keys, copy placeholders, demo examples and social cards
 
 Open the root URL to test preferred languages. The first supported browser preference wins, with English as the fallback. A manual choice is stored in that browser under `typeee.site.language`. Automatic clears it.
 
-Open `/en/`, `/zh/`, `/hi/`, `/es/`, `/ar/` or `/fr/` to test an explicit language independently of browser preferences. Try switching languages from a nested blog post and from `#demo`. Check the keyboard, all three corrections and Undo, including Arabic in right-to-left layout.
+Open `/en/`, `/zh/`, `/hi/`, `/es/`, `/ar/`, `/fr/`, `/ko/` or `/ja/` to test an explicit language independently of browser preferences. Try switching languages from a nested blog post and from `#demo`. Check the keyboard, all three corrections and Undo, including Arabic in right-to-left layout.
 
-The production base URL in `build.py` supplies canonical links and absolute paths for GitHub Pages errors at arbitrary depths.
+The build reads `CNAME` for canonical links, language alternates, share cards and the sitemap. It uses the GitHub project URL when `CNAME` is absent. Rebuild after a domain change.
