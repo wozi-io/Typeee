@@ -33,6 +33,9 @@ struct AppleProofreader: Sendable {
     var timeout: Duration = .seconds(15)
     var availability: @Sendable () -> AppleModelIssue? = { AppleProofreader.issue }
     var generate: @Sendable (ProofreadingInput, Preview?) async throws -> Output = live
+    var warm: @Sendable (String) -> Void = { rules in
+        LanguageModelSession(model: SystemLanguageModel.default, instructions: rules).prewarm()
+    }
 
     static var issue: AppleModelIssue? { issue(for: SystemLanguageModel.default.availability) }
 
@@ -44,6 +47,16 @@ struct AppleProofreader: Sendable {
         case .unavailable(.modelNotReady): .notReady
         case .unavailable: .unavailable
         @unknown default: .unavailable
+        }
+    }
+
+    /// Load the model ahead of a likely fix. The model stays loaded after this session ends,
+    /// so the fix still gets its own. Runs off the caller's thread, which may be handling a key event.
+    @discardableResult
+    func prewarm(rules: String) -> Task<Void, Never> {
+        Task.detached(priority: .userInitiated) {
+            guard availability() == nil else { return }
+            warm(rules)
         }
     }
 

@@ -34,6 +34,8 @@ extension TriggerKey {
 final class KeyListener {
     var key: TriggerKey = .rightShift { didSet { taps = DoubleTap() } }
     var onTrigger: (() -> Void)?
+    /// A clean tap that may become a trigger. Never read or send anything here.
+    var onFirstTap: (() -> Void)?
     var onInterrupt: ((_ mouse: Bool) -> Void)?
     private var taps = DoubleTap()
     private var otherKeysHeld = 0
@@ -81,7 +83,7 @@ final class KeyListener {
         tap = nil
     }
 
-    private func observe(_ type: CGEventType, _ event: CGEvent) {
+    func observe(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             taps = DoubleTap()
             otherKeysHeld = 0
@@ -110,6 +112,7 @@ final class KeyListener {
         }
         let down = event.flags.rawValue & key.deviceMask != 0
         if taps.receive(down ? .down : .up, at: event.timestamp) { onTrigger?() }
+        else if taps.awaitsSecondTap { onFirstTap?() }
     }
 }
 

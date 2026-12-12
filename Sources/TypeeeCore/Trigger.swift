@@ -29,6 +29,11 @@ public struct DoubleTap: Sendable {
     private var phase: Phase = .idle
     public init() {}
 
+    /// True after a first clean tap, until the next event. Typing a capital never gets here.
+    public var awaitsSecondTap: Bool {
+        if case .released = phase { true } else { false }
+    }
+
     /// Pass monotonically increasing CGEvent timestamps in nanoseconds.
     public mutating func receive(_ input: Input, at now: UInt64) -> Bool {
         switch (input, phase) {

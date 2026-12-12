@@ -30,6 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self, !self.locked else { return }
             self.fixes.trigger()
         }
+        listener.onFirstTap = { [weak self] in
+            guard let self, !self.locked else { return }
+            self.fixes.prepare()
+        }
         listener.onInterrupt = { [weak self] mouse in self?.fixes.interrupt(mouse: mouse) }
         fixes.showSettings = { [weak self] in self?.present() }
         fixes.statusChanged = { [weak self] in self?.refreshMenu() }

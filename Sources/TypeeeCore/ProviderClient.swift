@@ -117,6 +117,13 @@ public struct ProviderClient: Sendable {
         ) async -> URLRequest? { nil }
     }
 
+    /// Loads the on-device model or finds the CLI. This never contacts a server or starts a CLI.
+    public func prewarm(settings: ProviderSettings, learning: Bool) {
+        if settings.kind.cli != nil, cli.paths == nil { Task { await CLILocator.shared.warm() } }
+        guard settings.kind == .foundationModels else { return }
+        apple.prewarm(rules: learning ? settings.learningPrompt : settings.prompt)
+    }
+
     public func correct(
         _ text: String, settings: ProviderSettings, key: String, knownWords: [String] = [],
         preview: (@Sendable (String) -> Void)? = nil

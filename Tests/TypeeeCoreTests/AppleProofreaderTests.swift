@@ -164,6 +164,19 @@ private func localClient(
     }
 }
 
+@Test func applePrewarmsWithInstructionsOnlyWhenAvailable() async {
+    let warmed = Mutex<[String]>([])
+    for issue in [nil, AppleModelIssue.notReady] {
+        var apple = AppleProofreader(availability: { issue }) { _, _ in
+            Issue.record("Prewarming must not generate")
+            throw ProviderError.unusableReply
+        }
+        apple.warm = { rules in warmed.withLock { $0.append(rules) } }
+        await apple.prewarm(rules: appleSettings().learningPrompt).value
+    }
+    #expect(warmed.withLock { $0 } == [appleSettings().learningPrompt])
+}
+
 @Test func appleAvailabilityAndFailureNeverFallBack() async {
     #expect(AppleProofreader.issue(for: .available) == nil)
     #expect(AppleProofreader.issue(for: .unavailable(.deviceNotEligible)) == .unsupported)

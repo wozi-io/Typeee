@@ -29,6 +29,7 @@ final class FixController {
     private let editor = AccessibilityEditor()
     private let hud: any FixHUD
     private let request: Request
+    private let prewarm: @MainActor (ProviderSettings, Bool) -> Void
     #if TYPEEE_LOCAL_DIAGNOSTICS
     var activityLog = ReplacementLog.shared
     #endif
@@ -46,10 +47,17 @@ final class FixController {
     private(set) var menuStatus: HUD.State?
     var statusChanged: (() -> Void)?
 
-    init(model: AppModel, hud: any FixHUD = HUD(), request: @escaping Request = FixController.send) {
+    private var usesDictionary: Bool { model.dictionaryEnabled && model.stage != .practice }
+    private var learns: Bool { usesDictionary && model.learning }
+
+    init(model: AppModel, hud: any FixHUD = HUD(), request: @escaping Request = FixController.send,
+         prewarm: @escaping @MainActor (ProviderSettings, Bool) -> Void = {
+             ProviderClient().prewarm(settings: $0, learning: $1)
+         }) {
         self.model = model
         self.hud = hud
         self.request = request
+        self.prewarm = prewarm
         hud.onHover = { [weak self] over in self?.hover(over) }
         hud.onAction = { [weak self] in self?.action?() }
     }
@@ -84,6 +92,14 @@ final class FixController {
         #else
         await operation()
         #endif
+    }
+
+    /// macOS starts unloading the on-device model seconds after a fix. Reload it between
+    /// the two taps, only when a second tap would start a new fix. Reads no text.
+    func prepare() {
+        guard !model.paused, !model.working, undo == nil, !KeyListener.secure, model.access == .working,
+              model.complete || model.stage == .practice else { return }
+        prewarm(model.provider, learns)
     }
 
     func trigger() {
@@ -175,8 +191,8 @@ final class FixController {
                     WriteTrace.note(.credentialsReady)
                 }
                 try Task.checkCancellation()
-                let dictionary = model.dictionaryEnabled && model.stage != .practice
-                let automatic = dictionary && model.learning
+                let dictionary = usesDictionary
+                let automatic = learns
                 let transport: WriteTrace.Metric = switch settings.kind {
                 case .foundationModels: .foundationModels
                 case .codex, .claudeCode: .cli
