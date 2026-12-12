@@ -35,6 +35,11 @@ final class KeyListener {
     var key: TriggerKey = .rightShift { didSet { taps = DoubleTap() } }
     var onTrigger: (() -> Void)?
     var onInterrupt: ((_ mouse: Bool) -> Void)?
+    /// Whether the keyboard still reports any ordinary key down. Never says which one.
+    var keyHeld: () -> Bool = {
+        // Codes 54 to 63 are the modifiers, Caps Lock and Fn.
+        (0..<128).contains { !(54...63).contains($0) && CGEventSource.keyState(.hidSystemState, key: $0) }
+    }
     private var taps = DoubleTap()
     private var otherKeysHeld = 0
     private var tap: CFMachPort?
@@ -43,15 +48,33 @@ final class KeyListener {
     static var secure: Bool { IsSecureEventInputEnabled() }
     var running: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
 
+    private static let keyEvents: [CGEventType] = [.flagsChanged, .keyDown, .keyUp]
+
+    /// macOS can start a tap but strip its key events, so `running` alone can't prove
+    /// the shortcut works. Assume it does if macOS doesn't list the tap.
+    static func hearsKeys(_ taps: [CGEventTapInformation], pid: pid_t) -> Bool {
+        let keys = keyEvents.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        let own = taps.filter { $0.tappingProcess == pid }
+        return own.isEmpty || own.contains { $0.eventsOfInterest & keys == keys }
+    }
+
+    private static var hearsKeys: Bool {
+        var count: UInt32 = 0
+        guard CGGetEventTapList(0, nil, &count) == .success, count > 0 else { return true }
+        var taps = [CGEventTapInformation](repeating: CGEventTapInformation(), count: Int(count))
+        guard CGGetEventTapList(count, &taps, &count) == .success else { return true }
+        return hearsKeys(Array(taps.prefix(Int(count))), pid: getpid())
+    }
+
     @discardableResult
     func start() -> Bool {
-        if let tap, CFMachPortIsValid(tap) {
+        if let tap, CFMachPortIsValid(tap), Self.hearsKeys {
             if !running { CGEvent.tapEnable(tap: tap, enable: true) }
             return running
         }
 
         stop()
-        let types: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let types = Self.keyEvents + [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         let callback: CGEventTapCallBack = { _, type, event, info in
             if let info {
@@ -69,6 +92,7 @@ final class KeyListener {
         self.source = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
+        guard Self.hearsKeys else { stop(); return false }
         return running
     }
 
@@ -81,7 +105,7 @@ final class KeyListener {
         tap = nil
     }
 
-    private func observe(_ type: CGEventType, _ event: CGEvent) {
+    func observe(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             taps = DoubleTap()
             otherKeysHeld = 0
@@ -98,6 +122,9 @@ final class KeyListener {
         if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
             otherKeysHeld += 1
         }
+        // A key-up can go missing, such as when Tab moves focus into a password field.
+        // Ask the keyboard, or one lost key-up would block the shortcut until relaunch.
+        if type == .flagsChanged, otherKeysHeld > 0, !keyHeld() { otherKeysHeld = 0 }
         // Only flagsChanged events carry a key identifier we need. Never inspect typed keys.
         let otherKeys: UInt64 = 0x207F & ~key.deviceMask
         guard type == .flagsChanged, !Self.secure, otherKeysHeld == 0,
@@ -110,6 +137,21 @@ final class KeyListener {
         }
         let down = event.flags.rawValue & key.deviceMask != 0
         if taps.receive(down ? .down : .up, at: event.timestamp) { onTrigger?() }
+    }
+}
+
+/// Losing access stops the shortcut, and after setup only the menu bar icon shows it.
+/// Decide once per launch whether to open Settings, such as when an update loses the grant.
+struct StartupNotice {
+    private var pending = true
+
+    /// At login, the apps used for the access check may still be starting. Wait for them.
+    mutating func shouldOpen(_ status: AccessStatus, complete: Bool, elapsed: Duration) -> Bool {
+        guard pending else { return false }
+        if status == .working { pending = false }
+        guard status != .working, complete, elapsed >= .seconds(10) else { return false }
+        pending = false
+        return true
     }
 }
 
@@ -144,6 +186,14 @@ enum Access {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Accessibility normally covers key events too. Use this only when macOS withholds them.
+    static func requestKeys() {
+        _ = CGRequestListenEventAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
             NSWorkspace.shared.open(url)
         }
     }
