@@ -29,7 +29,7 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .noCredit: "The provider says you’re out of credit."
         case .rateLimited: "Rate limited. Try again in a moment."
         case .unknownModel: "That model isn’t available with this key."
-        case .badRequest: "The provider rejected the request. Check the model and Extra JSON."
+        case .badRequest: "The provider rejected the request. Check the model and extra request options."
         case .server(let code): "Provider error (\(code)). Nothing was changed."
         case .unusableReply: "The reply was unusable. Nothing was changed."
         case .unsafeReply: "The result looked wrong, so it wasn’t applied."

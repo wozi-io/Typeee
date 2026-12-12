@@ -7,7 +7,7 @@ Use pull requests. The [macOS workflow](../.github/workflows/macos.yml) tests ea
 | Merge | GitHub release | Sparkle feed on gh-pages |
 | --- | --- | --- |
 | Feature branch into `dev` | Prerelease such as `v2.0.0-beta.19` | `v2/test/appcast.xml` |
-| This repository’s `dev` into `main` | Stable and Latest, such as `v2.0.0` | `v2/appcast.xml` |
+| This repository's `dev` into `main` | Stable and Latest, such as `v2.0.0` | `v2/appcast.xml` |
 
 The beta uses the existing Sparkle `test` channel. Both channels share the same bundle ID and Developer ID team. Installing a beta replaces the current app. To leave the beta channel, install the latest stable DMG. Production gets a fresh signed build with its own feed.
 
@@ -24,7 +24,7 @@ In [GitHub environment settings](https://github.com/wozi-io/Typeee/settings/envi
 | `ASC_KEY_P8_BASE64` | Base64 of the Apple notarization API private key file |
 | `ASC_KEY_ID` | App Store Connect key ID |
 | `ASC_ISSUER_ID` | Issuer UUID for a team key. Omit for an individual key. |
-| `SPARKLE_ED_KEY` | The v2 Sparkle private key in Sparkle’s exported format. Preserve its existing encoding. |
+| `SPARKLE_ED_KEY` | The v2 Sparkle private key in Sparkle's exported format. Preserve its existing encoding. |
 
 From the provisioned release Mac, pipe each binary straight into GitHub CLI. Set the other secrets with `rtk gh secret set NAME --env macos-release --repo wozi-io/Typeee` and enter each value in the hidden prompt. Keep credentials out of Git, PRs and shell history.
 
@@ -33,11 +33,11 @@ rtk run 'base64 -i "$P12_PATH" | gh secret set DEVELOPER_ID_P12_BASE64 --env mac
 rtk run 'base64 -i "$P8_PATH" | gh secret set ASC_KEY_P8_BASE64 --env macos-release --repo wozi-io/Typeee'
 ```
 
-Publishing defaults to GitHub’s short-lived token. GitHub can [restrict release creation](https://docs.github.com/en/rest/releases/releases#create-a-release) for commits whose workflow files differ from the default branch. This includes the initial dev-only workflow. If GitHub rejects the tag with a 403 or 404, either bring the same workflow to main through review or set the optional `RELEASE_TOKEN` environment secret to a token restricted to this repository with Contents and Workflows write access. Only the publish step uses that override. Re-run the failed job.
+Publishing defaults to GitHub's short-lived token. GitHub can [restrict release creation](https://docs.github.com/en/rest/releases/releases#create-a-release) for commits whose workflow files differ from the default branch. This includes the initial dev-only workflow. If GitHub rejects the tag with a 403 or 404, either bring the same workflow to main through review or set the optional `RELEASE_TOKEN` environment secret to a token restricted to this repository with Contents and Workflows write access. Only the publish step uses that override. Re-run the failed job.
 
 ### Verification and recovery
 
-The release job checks the Developer ID team, Hardened Runtime, Apple’s accepted notarization log, stapling, Gatekeeper and the v2 Sparkle public key. It publishes the DMG and signed appcast together, compares anonymous downloads with the local image and then advances only the matching feed. The v1 feed stays separate. Raw GitHub content can take several minutes to refresh.
+The release job checks the Developer ID team, Hardened Runtime, Apple's accepted notarization log, stapling, Gatekeeper and the v2 Sparkle public key. It publishes the DMG and signed appcast together, compares anonymous downloads with the local image and then advances only the matching feed. The v1 feed stays separate. Raw GitHub content can take several minutes to refresh.
 
 Use **Actions → Typeee macOS → Re-run failed jobs** after fixing credentials or a transient download failure. A completed upload for the same commit resumes from its original bytes. Review a partial draft or mismatched tag manually. Never overwrite a published asset. The existing empty 2.0.0 draft is reserved for the first stable promotion and retains its reviewed release notes.
 

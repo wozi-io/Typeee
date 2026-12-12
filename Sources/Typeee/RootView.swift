@@ -129,7 +129,7 @@ private struct SetupPage: View {
     private var title: String {
         switch model.stage {
         case .permission: "Welcome to Typeee"
-        case .provider: "Connect your AI"
+        case .provider: "Choose your AI provider"
         case .practice: "Try it"
         case .finished: "You’re all set"
         case .settings: ""

@@ -364,7 +364,7 @@ struct ProviderForm: View {
             Text("Enter a JSON object. Keep credentials in the API key field.").font(.footnote)
             TextEditor(text: $draft.extraJSON).font(.system(.body, design: .monospaced))
                 .frame(height: 110).padding(6).background(.background, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel("Extra JSON")
+                .accessibilityLabel("Extra request options (JSON)")
             HStack { Spacer(); Button("Done") { advanced = false } }
         }
         .padding(16).frame(width: 320)
@@ -455,7 +455,7 @@ private struct ProviderTestIndicator: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Test passed. \(result.sample) \(result.time). \(result.speed.rawValue).")
             .help("Test passed. \(result.sample)\nFull sample response time. Fast up to 1.5 seconds, moderate up to 3 seconds. For slow results, try another model or provider.")
-            Button("Test again", action: retest)
+            Button("Test Again", action: retest)
                 .buttonStyle(.link).fixedSize()
                 .help("Send the same sample again and replace this timing.")
         }

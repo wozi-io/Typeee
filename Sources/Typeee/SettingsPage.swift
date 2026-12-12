@@ -245,7 +245,7 @@ struct WritingStyleSheet: View {
                     .accessibilityLabel("Writing style")
             }.frame(height: 118).settingsWell()
             HStack {
-                Button("View full prompt") { showPrompt = true }
+                Button("View Full Prompt") { showPrompt = true }
                     .buttonStyle(.link)
                     .popover(isPresented: $showPrompt) {
                         ScrollView {

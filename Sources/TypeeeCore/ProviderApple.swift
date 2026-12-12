@@ -6,7 +6,7 @@ public enum AppleModelIssue: String, Sendable {
     case disabled = "Turn on Apple Intelligence in System Settings, then try again."
     case notReady = "Local model not ready. Check Siri’s language or wait for the download."
     case unavailable = "Apple Intelligence is unavailable. Try again later."
-    case tooLong = "This exceeds the model’s context. Select less text or shorten your instructions."
+    case tooLong = "Too long for this model. Select less text or shorten your instructions."
     case language = "Apple Intelligence doesn’t support this language."
     case declined = "Apple Intelligence declined this text. Nothing was changed."
     case failed = "Apple Intelligence couldn’t proofread this text. Try again."

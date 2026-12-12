@@ -307,7 +307,7 @@ final class FixController {
                     if stream.silent { clear(); return }
                     if !recovered {
                         WriteTrace.note(.recoveryNeeded)
-                        offerCopy("Correction stopped. Check your text.", text: stream.original.text, original: true)
+                        offerCopy("The fix stopped partway. Check your text.", text: stream.original.text, original: true)
                         return
                     }
                     if stream.interrupted || Task.isCancelled {
@@ -342,14 +342,14 @@ final class FixController {
             offerCopy(EditorError.changed.localizedDescription, text: text, original: false)
         } else if let issue = error as? EditorError {
             if issue == .cancelled || issue == .empty {
-                show(.notice(issue.localizedDescription), for: .milliseconds(1500))
+                show(.notice(issue.hudTitle), for: .milliseconds(1500))
             } else {
                 show(.notApplied(issue.hudTitle, detail: issue.localizedDescription), for: .seconds(8))
             }
         } else if case let ProviderError.unsafeReply(text) = error {
             offerCopy(error.localizedDescription, text: text, original: false)
         } else {
-            let detail = error is ProviderError || error is CredentialError ? error.localizedDescription : "Couldn’t access your learned words."
+            let detail = error is ProviderError || error is CredentialError ? error.localizedDescription : "Couldn’t open your saved words."
             let settings: String
             if let issue = error as? ProviderError {
                 if let status = issue.hudStatus {
@@ -396,7 +396,7 @@ final class FixController {
                 } catch {
                     guard !Task.isCancelled else { return }
                     WriteTrace.failure(error)
-                    offerCopy("Couldn’t confirm Undo.", text: offer.original, original: true)
+                    offerCopy("Undo may not have worked. Check your text.", text: offer.original, original: true)
                 }
             }
         }
@@ -407,7 +407,7 @@ final class FixController {
             let board = NSPasteboard.general
             board.clearContents()
             let copied = board.setString(text, forType: .string)
-            self?.show(.notice(copied ? "Copied." : "Couldn’t copy."), for: .milliseconds(1500))
+            self?.show(.notice(copied ? "Copied" : "Couldn’t copy"), for: .milliseconds(1500))
         }
     }
 
@@ -523,8 +523,9 @@ private extension ProviderError {
         case .offline: "You’re offline"
         case .timeout: "Timed out"
         case .noCredit: "Out of credit"
-        case .rateLimited: "Try again later"
-        case .server, .network: "Can’t connect"
+        case .rateLimited: "Rate limited"
+        case .server: "Provider error"
+        case .network: "Can’t connect"
         case .unusableReply: "Fix failed"
         case .emptyText: "Nothing to fix"
         case .tooLong: "Select less text"
