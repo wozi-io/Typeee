@@ -98,6 +98,8 @@ When AppKit reports no process ID for the active editor, Typeee asks Accessibili
 
 Typeee can work in any app that exposes an editable text field, its text and a selection range that Typeee can set and verify. This includes editable combo boxes and custom controls that report they are editable. VS Code and Cursor support multiline selections and whole fields under the same rules.
 
+Apps built with Electron, such as Slack, hide their text until another app asks for it. If Typeee can’t read the field, it asks that app to turn on accessibility support and waits up to five seconds. Expect the first fix after opening such an app to take a few seconds longer. Support stays on until that app quits, and some apps may adapt their interface for screen readers.
+
 Typeee skips macOS Secure Input, secure text controls and fields labelled as sensitive, such as passwords, PINs, verification codes and API keys. It checks field metadata before reading the text. An app that exposes an unlabelled secret as ordinary text can defeat this check.
 
 Typeee uses **verified paste** in every external editor, including for live corrections and Undo. It selects the text through Accessibility, invokes **Edit → Paste** once and reads the field back before continuing. When the menu command is unavailable, Typeee can send Command-V directly to the same app if it can identify the correct key for the current keyboard layout. It never sends Return.

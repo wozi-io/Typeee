@@ -135,6 +135,80 @@ struct FocusRecoveryTests {
         }
     }
 
+    @Test func waitsForAnAppThatHidesItsText() async throws {
+        // Without its text tree, Electron can report no focus or a plain view.
+        for hidden in [EditorError.unfocused, .unsupported, .unreadable, .rejected] {
+            let access = FocusFixture()
+            access.error = hidden
+            var requests = 0
+            var readsBeforeRequest = 0
+            access.onRead = { [weak access] in
+                guard let access, requests > 0, access.calls >= readsBeforeRequest + 4 else { return }
+                access.error = nil
+            }
+            let target = try await AccessibilityEditor(access: access).capture(
+                in: 111, until: .now + .milliseconds(500), frontmost: { 111 }, requestText: {
+                    requests += 1
+                    readsBeforeRequest = access.calls
+                    return .now + .seconds(5)
+                })
+            #expect(target.text == "text")
+            #expect(requests == 1)
+        }
+    }
+
+    @Test func stopsWaitingWhenTheTextNeverAppears() async {
+        let access = FocusFixture()
+        access.error = .unsupported
+        let start = ContinuousClock.now
+        await #expect(throws: EditorError.unsupported) {
+            _ = try await AccessibilityEditor(access: access).capture(
+                in: 111, until: .now + .milliseconds(500), frontmost: { 111 },
+                requestText: { .now + .milliseconds(250) })
+        }
+        #expect(access.calls >= 2)
+        #expect(start.duration(to: .now) >= .milliseconds(250))
+    }
+
+    @Test func neverAsksForProtectedTextOrAfterAnAppSwitch() async {
+        for blocked in [EditorError.secure, .terminal, .cancelled, .empty, .tooLong(5_000)] {
+            let access = FocusFixture()
+            access.error = blocked
+            await #expect(throws: blocked) {
+                _ = try await AccessibilityEditor(access: access).capture(
+                    in: 111, until: .now + .seconds(2), frontmost: { 111 }, requestText: {
+                        Issue.record("Asked for text that must stay private")
+                        return nil
+                    })
+            }
+            #expect(access.calls == 1)
+        }
+        let access = FocusFixture()
+        access.error = .unsupported
+        var front: pid_t = 111
+        await #expect(throws: EditorError.cancelled) {
+            _ = try await AccessibilityEditor(access: access).capture(
+                in: 111, until: .now + .seconds(2), frontmost: { front }, requestText: {
+                    front = 222
+                    return .now + .seconds(5)
+                })
+        }
+        #expect(access.calls == 1)
+    }
+
+    @Test func cancellingStopsTheWait() async {
+        let access = FocusFixture()
+        access.error = .unfocused
+        let editor = AccessibilityEditor(access: access)
+        let wait = Task {
+            _ = try await editor.capture(in: 111, until: .now + .milliseconds(500), frontmost: { 111 },
+                                         requestText: { .now + .seconds(30) })
+        }
+        try? await Task.sleep(for: .milliseconds(150))
+        wait.cancel()
+        await #expect(throws: CancellationError.self) { try await wait.value }
+    }
+
     @Test func adapterNamesDoNotExposeOtherAppIdentifiers() {
         #expect(EditorHost("com.apple.TextEdit") == .textEdit)
         #expect(EditorHost("com.apple.MobileSMS") == .messages)

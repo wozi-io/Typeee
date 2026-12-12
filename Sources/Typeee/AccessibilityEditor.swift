@@ -23,6 +23,14 @@ enum EditorError: LocalizedError, Equatable {
         case .unreadable: "Typeee couldn’t read this text field."
         }
     }
+
+    /// Never includes sensitive fields, terminals or a switch to another app.
+    var mayBeHiddenText: Bool {
+        switch self {
+        case .unfocused, .unsupported, .unreadable, .rejected: true
+        default: false
+        }
+    }
 }
 
 /// The range to undo differs from the collapsed caret after a successful fix.
@@ -90,10 +98,29 @@ final class AccessibilityEditor {
         self.access = access
     }
 
+    /// An app that hides its text can look unfocused or unsupported. If it agrees to
+    /// expose the text, keep reading until the deadline from requestText.
+    func capture(in pid: pid_t, until deadline: ContinuousClock.Instant,
+                 frontmost: () -> pid_t? = { ForegroundApplication.currentPID },
+                 requestText: () -> ContinuousClock.Instant? = { nil }) async throws -> EditorSnapshot {
+        do {
+            return try await captureFocused(in: pid, until: deadline, frontmost: frontmost)
+        } catch let issue as EditorError where issue.mayBeHiddenText {
+            try Task.checkCancellation()
+            guard frontmost() == pid, let ready = requestText() else { throw issue }
+            while true {
+                try await Task.sleep(for: .milliseconds(100))
+                do {
+                    return try await captureFocused(in: pid, until: .now + .milliseconds(500), frontmost: frontmost)
+                } catch let issue as EditorError where issue.mayBeHiddenText && ContinuousClock.now < ready {}
+            }
+        }
+    }
+
     /// Resolve transiently missing focus only in the app that received the trigger.
     /// Never retarget a correction after a switch or while the user is typing.
-    func capture(in pid: pid_t, until deadline: ContinuousClock.Instant,
-                 frontmost: () -> pid_t? = { ForegroundApplication.currentPID }) async throws -> EditorSnapshot {
+    private func captureFocused(in pid: pid_t, until deadline: ContinuousClock.Instant,
+                                frontmost: () -> pid_t?) async throws -> EditorSnapshot {
         for attempt in 1...2 {
             try Task.checkCancellation()
             guard pid > 0, frontmost() == pid else {
@@ -105,6 +132,7 @@ final class AccessibilityEditor {
             do {
                 let snapshot = try capture(within: remaining)
                 guard frontmost() == pid, snapshot.field.pid == pid else { throw EditorError.cancelled }
+                guard ContinuousClock.now <= deadline else { throw EditorError.unreadable }
                 return snapshot
             } catch EditorError.unfocused where attempt == 1 && ContinuousClock.now + .milliseconds(60) < deadline {
                 WriteTrace.note(.focusRetry)
