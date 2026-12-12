@@ -104,7 +104,7 @@ function runExample() {
     remaining = 5000;
     deadline = 0;
     resumeTimer();
-  }, 1100);
+  }, 1400); // One full cycle of the working face.
 }
 
 shuffle.addEventListener("click", () => {
