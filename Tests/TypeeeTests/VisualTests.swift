@@ -126,6 +126,8 @@ struct VisualTests {
             ("permission-shortcut", .permission, .shortcutUnavailable, .openAI, 460),
             ("provider", .provider, .working, .openAI, 460),
             ("provider-apple", .provider, .working, .foundationModels, 460),
+            ("provider-codex", .provider, .working, .codex, 460),
+            ("provider-claude", .provider, .working, .claudeCode, 460),
             ("bedrock", .provider, .working, .bedrock, 460),
             ("custom", .provider, .working, .custom, 460),
             ("practice", .practice, .working, .openAI, 460),
@@ -200,6 +202,7 @@ struct VisualTests {
                 model.preset = preset
                 model.provider = preset.defaults
                 if preset == .openAI { model.provider.model = "gpt-4.1-mini" }
+                if preset == .claudeCode { model.provider.model = "sonnet" }
                 if preset == .openRouter {
                     model.provider.model = "openai/gpt-4.1-mini"
                     model.provider.extraJSON = "{}"

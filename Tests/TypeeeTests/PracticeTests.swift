@@ -11,6 +11,8 @@ private final class PracticeWindow: NSWindow {
 private struct TestCredentials: CredentialStore {
     func read(_ identity: String) throws -> String {
         #expect(identity != Preset.foundationModels.defaults.identity)
+        #expect(identity != Preset.codex.defaults.identity)
+        #expect(identity != Preset.claudeCode.defaults.identity)
         return ""
     }
     func save(_ key: String, for identity: String) throws { Issue.record("Practice must never store a credential") }
@@ -53,24 +55,40 @@ struct PracticeTests {
         #expect(!reopened.dictionaryEnabled)
     }
 
-    @Test func appleProviderPersistsWithoutSavingAnAPIKey() throws {
+    @Test(arguments: [Preset.foundationModels, .codex, .claudeCode])
+    func keylessProviderPersistsWithoutSavingAnAPIKey(_ preset: Preset) throws {
         let name = "TypeeeTests." + UUID().uuidString
         let preferences = try #require(UserDefaults(suiteName: name))
         defer { preferences.removePersistentDomain(forName: name) }
         let model = AppModel(preferences: preferences, credentials: TestCredentials())
         model.stage = .provider
-        var settings = Preset.foundationModels.defaults
+        var settings = preset.defaults
         #expect(settings.baseURL.isEmpty && settings.model.isEmpty && settings.extraJSON.isEmpty)
-        #expect(Preset.foundationModels.keyPage == nil)
+        #expect(preset.keyPage == nil)
+        if settings.kind.cli != nil { settings.model = "example-model" }
         settings.instructions = "Use British spelling."
         #expect(throws: ProviderError.invalidURL) {
             try model.connect(settings, preset: .custom, key: "")
         }
-        try model.connect(settings, preset: .foundationModels, key: "")
+        try model.connect(settings, preset: preset, key: "")
         #expect(model.stage == .practice)
         let reopened = AppModel(preferences: preferences, credentials: TestCredentials())
-        #expect(reopened.preset == .foundationModels)
+        #expect(reopened.preset == preset)
         #expect(reopened.provider == settings)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TYPEEE_TEST_CLI"] == "1"),
+          arguments: [Preset.codex, .claudeCode])
+    func liveCLIProviderTest(_ preset: Preset) async throws {
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        let reply = try await model.test(preset.defaults, preset: preset, key: "")
+        print("\(preset.rawValue) · \(reply.sample) · \(reply.time) · \(reply.speed.rawValue)")
+        #expect(!reply.sample.isEmpty)
+        #expect(reply.elapsed > .zero)
+        #expect(model.preset == .openAI)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TYPEEE_TEST_APPLE_MODEL"] == "1"))
@@ -204,7 +222,7 @@ struct PracticeTests {
         }
     }
 
-    @Test(arguments: [Preset.openAI, .foundationModels])
+    @Test(arguments: [Preset.openAI, .foundationModels, .codex, .claudeCode])
     func fullPracticeAndSecondTapUndo(_ preset: Preset) async throws {
         _ = NSApplication.shared
         let name = "TypeeeTests." + UUID().uuidString

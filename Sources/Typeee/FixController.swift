@@ -156,7 +156,7 @@ final class FixController {
                 let settings = model.provider
                 guard ContinuousClock.now <= readDeadline else { throw EditorError.unreadable }
                 let key: String
-                if settings.kind == .foundationModels {
+                if !settings.kind.usesServerSettings {
                     key = ""
                 } else {
                     WriteTrace.note(.credentials)
@@ -168,6 +168,7 @@ final class FixController {
                 let automatic = dictionary && model.learning
                 let transport: WriteTrace.Metric = switch settings.kind {
                 case .foundationModels: .foundationModels
+                case .codex, .claudeCode: .cli
                 case .bedrock: .bedrock
                 case .openAI: .openAI
                 }
@@ -177,7 +178,7 @@ final class FixController {
                 // Keep exactly the triggered selection or field, before dictionary processing.
                 if let attempt = WriteTrace.current {
                     attempt.entry.provider = Preset.resolve(settings).rawValue
-                    if settings.kind != .foundationModels { attempt.entry.model = settings.model }
+                    if !settings.model.isEmpty { attempt.entry.model = settings.model }
                     record = { [original = target.text] corrected, outcome in
                         guard !KeyListener.secure, !Task.isCancelled else { return }
                         attempt.entry.original = original
@@ -439,7 +440,7 @@ final class FixController {
 private extension ProviderError {
     var diagnosticCause: WriteTrace.Failure {
         switch self {
-        case .unauthorized, .invalidKey, .missingKey: .authentication
+        case .unauthorized, .invalidKey, .missingKey, .cliSignIn: .authentication
         case .invalidModel, .unknownModel, .onDevice: .model
         case .noCredit: .credit
         case .badRequest: .request

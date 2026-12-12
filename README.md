@@ -18,6 +18,8 @@ The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an ex
 
    If the model isn’t ready, match Siri’s language to your Mac’s primary language, including the regional variant. You can leave **Region** unchanged. See [how to check the languages, finish the download and retest](docs/apple-foundation-models.md).
 
+   To use an existing developer account, choose **Codex CLI** or **Claude Code**. [Sign in through the installed CLI](#codex-cli-and-claude-code). Typeee won’t ask for an API key.
+
    For OpenAI, OpenRouter, Amazon Bedrock or another OpenAI-compatible server, enter your key and an available model ID. For Bedrock, enter the region. Use a short-term key where possible. Long-term keys expire on the date chosen in AWS and should have only the permissions the model requires. A local server on `localhost`, `127.0.0.1` or `::1` may use HTTP and omit the key.
 3. **Test** proofreads a short sample and shows how long the full reply took. **Connect** saves the provider and any required key. To switch later, open **Settings → AI provider**. Click the practice text and double-tap **Right Shift**. You can change the shortcut later in Settings.
 
@@ -25,9 +27,17 @@ Select part of a field to limit the fix to that selection. With no selection, Ty
 
 ### Checking response time
 
-**Fast** means the sample took up to 1.5 seconds, **Moderate** means over 1.5 through 3 seconds, and **Slow** means over 3 seconds. These labels use Typeee’s short-message targets as a guide. The timer stops when the full reply arrives. Streaming providers can start editing sooner, and longer passages can take more time.
+**Fast** means the sample took up to 1.5 seconds, **Moderate** means over 1.5 through 3 seconds, and **Slow** means over 3 seconds. These labels use Typeee’s short-message targets as a guide. The timer includes CLI startup and stops when the full reply arrives. Streaming providers can start editing sooner, and longer passages can take more time.
 
 Use **Test again** to check a slow result, or change the model or provider and test it. Each test sends one sample. Changing the settings or closing the form clears the result. Typeee keeps no test history.
+
+## Codex CLI and Claude Code
+
+Install [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup). If you haven’t already signed in, run `codex login` or `claude auth login` in Terminal. Under **Settings → AI provider**, choose the corresponding CLI. Check the **Command** path before testing. Typeee checks absolute directories on the app’s `PATH`, then `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`. A Mac app opened in Finder may have a shorter search path than your shell.
+
+Leave **Model** at **CLI default**, pick a suggestion, or type a model ID. Typeee reads the catalog bundled with Codex when available and offers [Claude Code aliases](https://code.claude.com/docs/en/model-config#model-aliases). These suggestions can include models your account can’t use. **Test** sends a sample with the selected settings. Choose **Connect** to save them.
+
+Each fix runs a fresh command in an empty directory. Typeee uses Codex’s read-only sandbox with user configuration disabled, or Claude Code’s safe mode with built-in tools disabled. The default model may differ from your customized Terminal session. Sign-in, usage limits and billing belong to the CLI account. Update the CLI if it reports unsupported options.
 
 ## Settings
 
@@ -40,6 +50,7 @@ In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word 
 The floating bubble shows **Fixing…** while words change directly in your editor. As the model responds, Typeee matches the corrected passage to the text that follows it, leaving the unfinished part in place. If the match is ambiguous, Typeee waits for more text. A short correction may appear all at once.
 
 - **Apple Foundation Models** streams the correction on this Mac.
+- **Codex CLI and Claude Code** return a complete correction. Typeee waits for the command to finish successfully and checks its answer before editing.
 - **OpenAI, OpenRouter and compatible servers** can stream a single text response through Chat Completions. Typeee waits for the complete reply when Extra JSON requests multiple choices, non-text output, `audio` or `best_of`. A server may also send one ordinary JSON reply to a streaming request.
 - **Amazon Bedrock** needs a model that supports streaming. The setup test uses `Converse` with `bedrock:InvokeModel`. Live corrections use `ConverseStream` with `bedrock:InvokeModelWithResponseStream`. Check [both AWS permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html) if the sample works but a live fix fails.
 
@@ -54,6 +65,8 @@ The [local activity log](#local-activity-log) records `First inline correction v
 ## Privacy and editing limits
 
 With **Apple Foundation Models**, Typeee creates a fresh on-device session for each fix. The text, instructions and matching spelling hints stay on your Mac. After the system model downloads, proofreading works offline. If the model is unavailable or declines the request, Typeee stops. It never switches to a cloud provider automatically.
+
+With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matching spellings to the installed program through standard input. The CLI sends requests to its provider. Typeee requests a temporary session and leaves authentication to the CLI. The CLI’s own diagnostics and the provider’s retention policy still apply. Each CLI has a separate Typeee dictionary shared across its models and sign-ins.
 
 When you choose a server, Typeee sends the target text, instructions and any matching spelling hints directly to that server. That provider’s terms and account settings govern what it retains. OpenRouter supports requiring zero data retention through the account or individual request options. Keep credentials in the key field. Extra JSON and your writing instructions are stored as ordinary settings.
 
@@ -95,13 +108,18 @@ swift test --no-parallel -Xswiftc -warnings-as-errors
 TYPEEE_RENDER_UI=1 swift test --filter VisualTests
 TYPEEE_TEST_APPLE_MODEL=1 swift test --filter liveAppleProviderTest
 TYPEEE_TEST_APPLE_STREAM=1 swift test --filter inlineAppleStreamingTiming
+TYPEEE_TEST_CLI=1 swift test --no-parallel --filter liveCLIProviderTest
 sh scripts/test-ax.sh
 sh scripts/test-provider.sh
 ```
 
 The tests use synthetic fixtures. Run the full suite with `--no-parallel`. The editor tests use the app’s real deadlines and can time out when other suites compete for the main thread. Visual tests render offscreen windows, menu icons and the HUD into a temporary folder. The Accessibility smoke test uses a controlled text view. Cross-process checks run only when macOS permits the test runner to control the fixture. Both opt-in Apple tests require a [ready on-device model](docs/apple-foundation-models.md). The provider test checks repeated corrections with and without automatic learning. The streaming test uses a hidden text editor to measure the first change, validation and final application in milliseconds. It reports the write count and checks that Undo restores the original sample. The server provider test uses a private loopback server and Python 3’s standard library. No cloud credentials are needed.
 
+The optional CLI test sends a synthetic sentence through each signed-in CLI and counts toward account usage. The regular suite uses temporary stand-in commands and requires no sign-in.
+
 ## Before release
+
+For builds offering Claude Code, review Anthropic’s [conditions for running Claude Code in a product](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products). Typeee runs the user’s unmodified installation and never handles its login tokens.
 
 See the [release guide](docs/distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify the signed v1 upgrade and clean install, settle the paid-user transition, review privacy requirements and complete the editor, live provider, quality and latency [acceptance checks](docs/mvp-requirements.md).
 

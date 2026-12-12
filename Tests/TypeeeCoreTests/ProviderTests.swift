@@ -14,7 +14,7 @@ private func response(
 ) throws -> Data {
     let object: [String: Any]
     switch kind {
-    case .foundationModels: throw ProviderError.unusableReply
+    case .foundationModels, .codex, .claudeCode: throw ProviderError.unusableReply
     case .openAI:
         object = ["choices": [["message": ["content": text], "finish_reason": finish ?? "stop"]]]
     case .bedrock:
@@ -215,7 +215,7 @@ func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
         let body = try json(request)
         let system: String?
         switch kind {
-        case .foundationModels: throw ProviderError.unusableReply
+        case .foundationModels, .codex, .claudeCode: throw ProviderError.unusableReply
         case .openAI: system = (body["messages"] as? [[String: String]])?.first?["content"]
         case .bedrock: system = (body["system"] as? [[String: String]])?.first?["text"]
         }

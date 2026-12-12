@@ -288,6 +288,9 @@ struct AboutSheet: View {
                             if model.preset != .foundationModels {
                                 Text("Your provider’s data policy applies to the text it receives.")
                             }
+                            if let cli = model.provider.kind.cli {
+                                Text("\(cli.name) handles sign-in and sends your text to its provider. CLI usage limits and logging settings apply.")
+                            }
                             Text("Typeee stores keys in Keychain and encrypts your personal dictionary on this Mac.")
                             Text("GitHub hosts releases and can see your IP address and app version when checking for updates. Typeee sends no writing or system profile with update checks.")
                             Text("macOS may create diagnostics independently. Typeee doesn’t collect them.")
