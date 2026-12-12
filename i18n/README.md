@@ -1,0 +1,27 @@
+# Typeee website translations
+
+GitHub Pages serves the checked-in files on `gh-pages`. Edit the UTF-8 catalogs here for copy and the `.tpl` files for shared markup. The root styles and scripts are shared across languages.
+
+Run these commands from the site root with Python 3.9 or later.
+
+```sh
+python3 i18n/build.py
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+The build checks catalog keys, copy placeholders, demo examples and social cards. It regenerates the HTML and sitemap and updates script and stylesheet hashes. Commit the source and the generated output together.
+
+## Copy and examples
+
+- Match the keys in `en.json`. Copy is escaped before it goes into the HTML.
+- Keep the named link and emphasis tokens, such as `[repo]…[/repo]` and `[mark]…[/mark]`. Move them to suit the translation.
+- Each of the three demo examples has three paragraphs separated by blank lines and two `[mistake|correction]` pairs. Keep the text short enough for a phone.
+- Match each localized share card to the headline. The 1200 × 630 PNG files are in `assets/`.
+
+## Checking the result
+
+Open the root URL to test preferred languages. The first supported browser preference wins, with English as the fallback. A manual choice is stored in that browser under `typeee.site.language`. Automatic clears it.
+
+Open `/en/`, `/zh/`, `/hi/`, `/es/`, `/ar/` or `/fr/` to test an explicit language independently of browser preferences. Try switching languages from a nested blog post and from `#demo`. Check the keyboard, all three corrections and Undo, including Arabic in right-to-left layout.
+
+The production base URL in `build.py` supplies canonical links and absolute paths for GitHub Pages errors at arbitrary depths.

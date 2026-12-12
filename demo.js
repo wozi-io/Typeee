@@ -1,9 +1,6 @@
 // All examples are local. No text entry or network requests are needed.
-const examples = [
-  ["Hey Maya, did you ", ["recieve", "receive"], " the photos?\n\nI found a few more from ", ["teh", "the"], " lake.\n\nWant those too?"],
-  ["I’ll ", ["definately", "definitely"], " be there ", ["tommorow", "tomorrow"], ".\n\nMeet you by the train station at 9.\n\nSee you then!"],
-  ["The new ", ["desgin", "design"], " ", ["look", "looks"], " great!\n\nThanks for sending it over.\n\nCan we try it on the home page?"],
-];
+const copy = JSON.parse(document.querySelector("#sample-data").textContent);
+const { examples } = copy;
 
 const demo = document.querySelector(".demo");
 const message = demo.querySelector(".message");
@@ -15,6 +12,7 @@ const hud = demo.querySelector(".hud");
 const statusText = hud.querySelector('[role="status"]');
 const face = hud.querySelector("img");
 const undo = hud.querySelector("#undo");
+const assets = new URL(".", face.src);
 
 let example = 0;
 let state = "ready";
@@ -35,12 +33,19 @@ function renderMessage(corrected) {
 }
 
 function showHUD(name, label, icon) {
+  const previousWidth = hud.offsetWidth;
   state = name;
   hud.className = "hud " + state;
-  face.src = "assets/" + icon + ".svg";
+  face.src = new URL(icon + ".svg", assets).href;
   undo.hidden = state !== "fixed";
   hud.hidden = false;
   statusText.textContent = label;
+  if (name === "fixed") {
+    const width = hud.offsetWidth;
+    const direction = document.documentElement.dir === "rtl" ? -1 : 1;
+    hud.style.setProperty("--hud-scale", previousWidth / width);
+    hud.style.setProperty("--face-offset", direction * (width - previousWidth) / 2 + "px");
+  }
 }
 
 function reset() {
@@ -49,7 +54,7 @@ function reset() {
   state = "ready";
   hud.hidden = true;
   statusText.textContent = "";
-  actionLabel.textContent = "Try it";
+  actionLabel.textContent = copy.tryIt;
   action.removeAttribute("aria-disabled");
   shiftKey.removeAttribute("aria-disabled");
   renderMessage(false);
@@ -62,7 +67,7 @@ function resumeTimer() {
     state = "done";
     hud.hidden = true;
     statusText.textContent = "";
-    actionLabel.textContent = "Replay";
+    actionLabel.textContent = copy.replay;
   }, remaining);
 }
 
@@ -78,8 +83,8 @@ function restore() {
   clearTimeout(timer);
   if (document.activeElement === undo) action.focus({ preventScroll: true });
   renderMessage(false);
-  actionLabel.textContent = "Try it";
-  showHUD("restored", "Original restored", "undo");
+  actionLabel.textContent = copy.tryIt;
+  showHUD("restored", copy.restored, "undo");
   timer = setTimeout(() => {
     hovering = false;
     hud.hidden = true;
@@ -94,14 +99,14 @@ function runExample() {
   if (state === "done") renderMessage(false);
   action.setAttribute("aria-disabled", "true");
   shiftKey.setAttribute("aria-disabled", "true");
-  actionLabel.textContent = "Fixing…";
-  showHUD("working", "Fixing…", "working");
+  actionLabel.textContent = copy.fixing;
+  showHUD("working", copy.fixing, "working");
   timer = setTimeout(() => {
     renderMessage(true);
     action.removeAttribute("aria-disabled");
     shiftKey.removeAttribute("aria-disabled");
-    actionLabel.textContent = "Undo";
-    showHUD("fixed", "Fixed", "fixed");
+    actionLabel.textContent = copy.undo;
+    showHUD("fixed", copy.fixed, "fixed");
     remaining = 5000;
     deadline = 0;
     resumeTimer();

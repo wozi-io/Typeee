@@ -1,0 +1,165 @@
+"""Rebuild the static GitHub Pages site with Python 3.9+ and no dependencies."""
+import json
+import re
+from hashlib import sha1
+from html import escape
+from pathlib import Path
+from string import Template
+
+SRC = Path(__file__).resolve().parent
+SITE = SRC.parent
+URL = 'https://wozi-io.github.io/Typeee/'
+LANGUAGES = {
+    'en': ('en', 'English', 'EN'),
+    'zh': ('zh-Hans', '简体中文', '中文'),
+    'hi': ('hi', 'हिन्दी', 'हिन्दी'),
+    'es': ('es', 'Español', 'ES'),
+    'ar': ('ar', 'العربية', 'العربية'),
+    'fr': ('fr', 'Français', 'FR'),
+}
+PAGES = {'home': '', 'privacyPage': 'privacy.html', 'securityPage': 'security.html',
+         'blog': 'blog/', 'post': 'blog/why-typeee/'}
+REPO = 'https://github.com/wozi-io/Typeee'
+LINKS = {
+    'license': REPO + '/blob/main/LICENSE', 'repo': REPO, 'releases': REPO + '/releases',
+    'issue': REPO + '/issues', 'security': 'security.html', 'contact': 'mailto:typeee@wozi.io',
+    'docs': 'https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection',
+}
+TEMPLATES = {p.stem: Template(p.read_text(encoding='utf-8')) for p in SRC.glob('*.tpl')}
+
+
+def digest(name):
+    return sha1((SITE / name).read_bytes()).hexdigest()[:8]
+
+
+def output(path, text):
+    target = SITE / (path + 'index.html' if not path or path.endswith('/') else path)
+    target.parent.mkdir(exist_ok=True, parents=True)
+    target.write_text(text, encoding='utf-8')
+
+
+def sample_parts(text):
+    parts = re.split(r'\[([^|\[\]]+\|[^|\[\]]+)\]', text)
+    if len(parts) != 5 or text.count('\n\n') != 2:
+        raise ValueError('Expected three paragraphs and two [typo|correction] pairs: ' + text)
+    for i in (1, 3):
+        parts[i] = parts[i].split('|')
+        if parts[i][0] == parts[i][1]:
+            raise ValueError('Unchanged typo: ' + text)
+    return parts
+
+
+def messages(lang, catalog):
+    """Escape all copy. Only the small set of named tokens can emit markup."""
+    result = {}
+    for key, raw in catalog.items():
+        if key == 'examples':
+            continue
+        text = escape(raw)
+        for tag, target in LINKS.items():
+            if key == 'securitySub' and tag == 'contact':
+                target += '?subject=Typeee%20security%20report'
+            text = text.replace('[' + tag + ']', f'<a href="{target}">').replace('[/' + tag + ']', '</a>')
+        text = text.replace('{example}', '<code dir="ltr">Typeee*</code>')
+        text = text.replace('[error]', '<span>').replace('[/error]', '</span>')
+        text = text.replace('[mark]', '<span>').replace('[/mark]', TEMPLATES['marker'].template.strip() + '</span>')
+        result[key] = text
+
+    shift = '<strong>' + result['rightShift'] + '</strong>'
+    result['keyLabel'] = (shift + ' ' + result['tap'] if lang == 'hi' else result['tap'] + ' ' + shift)
+    samples = [sample_parts(text) for text in catalog['examples']]
+    result['sample'] = ''.join(escape(part) if isinstance(part, str) else '<span>'+escape(part[0])+'</span>'
+                               for part in samples[0])
+    labels = {k: catalog[k] for k in ('tryIt', 'fixing', 'fixed', 'undo', 'replay', 'restored')}
+    result['sampleData'] = json.dumps(dict(labels, examples=samples), ensure_ascii=False).replace('<', r'\u003c')
+    return result
+
+
+def share_card(lang):
+    return 'assets/share' + ('' if lang == 'en' else '-' + lang) + '.png'
+
+
+def page(name, route, lang, strings, auto=False):
+    page_root = '' if auto else lang + '/'
+    local = '../' * route.count('/') or './'
+    root = '../' * (page_root + route).count('/') or './'
+    mode = 'auto' if auto else 'explicit'
+    tag, _, short = LANGUAGES[lang]
+    canonical = URL + page_root + route
+    if name == 'missing':
+        # GitHub serves this document from arbitrary depths.
+        mode, root, local = 'error', URL, URL + lang + '/'
+        canonical = URL + '404.html'
+        links = ['  <meta name="robots" content="noindex">']
+    else:
+        links = [f'  <link rel="canonical" href="{canonical}">']
+        for code, (alt, _, _) in LANGUAGES.items():
+            links.append(f'  <link rel="alternate" hreflang="{alt}" href="{URL}{code}/{route}">')
+        links.append(f'  <link rel="alternate" hreflang="x-default" href="{URL}{route}">')
+
+    choices = []
+    for code, (alt, label, _) in LANGUAGES.items():
+        current = ' aria-current="true"' if code == lang else ''
+        dest = root + code + '/' + (route if name != 'missing' else '')
+        choices.append(f'        <a lang="{alt}" dir="auto" hreflang="{alt}" data-language="{code}"'
+                       f' href="{dest}"{current}>{label}</a>')
+    is_home = name == 'home'
+    data = dict(tag=tag, dir='rtl' if lang == 'ar' else 'ltr', languages=' '.join(LANGUAGES),
+                backArrow='→' if lang == 'ar' else '←', root=root, linkBase=local,
+                short=short, route=route, mode=mode, choices='\n'.join(choices),
+                links='\n'.join(links), title=strings[name+'Title'], description=strings[name+'Description'],
+                canonical=canonical, share=URL+share_card(lang),
+                home='#main' if is_home else local, section='' if is_home else local,
+                bodyClass='home' if is_home else 'interior',
+                cssHash=digest('styles.css'), langHash=digest('language.js'),
+                demoScript=f'\n  <script src="{root}demo.js?h={digest("demo.js")}" defer></script>' if is_home else '')
+    conflicts = (data.keys() | {'content'}) & strings.keys()
+    if conflicts:
+        raise ValueError('Reserved template names used in catalog: ' + ', '.join(sorted(conflicts)))
+    data.update(strings)
+    data['content'] = TEMPLATES[name].substitute(data)
+    return TEMPLATES['layout'].substitute(data)
+
+
+def generate():
+    catalogs = {code: json.loads((SRC / (code+'.json')).read_text(encoding='utf-8')) for code in LANGUAGES}
+    tokens = re.compile(r'\[/?\w+\]|\{example\}')
+    for lang, values in catalogs.items():
+        if not (SITE / share_card(lang)).is_file():
+            raise ValueError('Missing social image: ' + share_card(lang))
+        if values.keys() != catalogs['en'].keys() or len(values['examples']) != 3:
+            raise ValueError('Incomplete catalog: ' + lang)
+        for key, text in values.items():
+            if key == 'examples':
+                continue
+            if not text.strip() or sorted(tokens.findall(text)) != sorted(tokens.findall(catalogs['en'][key])):
+                raise ValueError(f'Check {lang}.{key}')
+    strings = {code: messages(code, values) for code, values in catalogs.items()}
+
+    paths = []
+    for code in ('', *LANGUAGES):
+        lang = code or 'en'
+        prefix = code + '/' if code else ''
+        for name, route in PAGES.items():
+            output(prefix+route, page(name, route, lang, strings[lang], auto=not code))
+            paths.append(URL+prefix+route)
+        # Keep the original demo link working without JavaScript, too.
+        output(prefix+'textedit.html', TEMPLATES['textedit'].substitute(
+            strings[lang], tag=LANGUAGES[lang][0], dir='rtl' if lang=='ar' else 'ltr', canonical=URL+prefix))
+
+    # Render the error in place, preserving the requested URL and HTTP status.
+    error = page('missing', '404.html', 'en', strings['en'])
+    fragments = []
+    for lang, (tag, _, _) in LANGUAGES.items():
+        doc = page('missing', '404.html', lang, strings[lang])
+        body = doc.split('<body class="interior">')[1].split('</body>')[0]
+        fragments.append(f'<template data-error="{lang}" lang="{tag}" title="{strings[lang]["missingTitle"]}"'
+                         f' data-description="{strings[lang]["missingDescription"]}">{body}</template>')
+    output('404.html', error.replace('</body>', '\n'.join(fragments)+'\n</body>'))
+    output('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n'
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+           + ''.join(f'  <url><loc>{url}</loc></url>\n' for url in paths) + '</urlset>\n')
+
+
+if __name__ == '__main__':
+    generate()
