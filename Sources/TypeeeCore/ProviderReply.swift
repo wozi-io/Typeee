@@ -45,19 +45,97 @@ enum ProviderReply {
         return (try checkedText(raw, original: original), terms)
     }
 
-    static func checkedText(_ raw: String, original: String) throws -> String {
+    static func checkedText(_ raw: String, original: String, preserveLayout: Bool = false) throws -> String {
         guard raw.range(of: #"(?i)</?names\b"#, options: .regularExpression) == nil else {
             throw ProviderError.unusableReply
         }
-        let fixed = try cleaned(raw, original: original)
+        // Keep the provider's suggestion intact for Copy Fix if any check fails.
+        let suggestion = try cleaned(raw, original: original)
+        let fixed = preserveLayout ? restoringCollapsedBreaks(in: suggestion, from: original) : suggestion
         let count = original.count
         if count >= 20 && (fixed.count * 2 < count || fixed.count > count * 2) {
-            throw ProviderError.unsafeReply(fixed)
+            throw ProviderError.unsafeReply(suggestion)
+        }
+        if preserveLayout && !preservesEmojiAndBreaks(fixed, original: original) {
+            throw ProviderError.unsafeReply(suggestion)
         }
         if protectedTokens(in: fixed) != protectedTokens(in: original) {
-            throw ProviderError.unsafeReply(fixed)
+            throw ProviderError.unsafeReply(suggestion)
         }
         return fixed
+    }
+
+    static func preservesEmojiAndBreaks(_ text: String, original: String) -> Bool {
+        func isEmojiOrLineBreak(_ character: Character) -> Bool {
+            if character.isNewline { return true }
+            let scalars = character.unicodeScalars
+            guard let first = scalars.first, first.properties.isEmoji else { return false }
+            // Digits, # and * are emoji bases, but only qualify here in a sequence.
+            return !first.isASCII || scalars.count > 1
+        }
+        return text.filter(isEmojiOrLineBreak) == original.filter(isEmojiOrLineBreak)
+    }
+
+    // The on-device model can turn a paragraph break into a space or a single newline.
+    // Locate each gap by the words around it. If one was corrected, require the other
+    // three words in the surrounding four-word window to agree.
+    private static func restoringCollapsedBreaks(in reply: String, from original: String) -> String {
+        guard reply.count(where: \.isNewline) < original.count(where: \.isNewline) else { return reply }
+
+        enum Anchor: Hashable {
+            case adjacent(String, String)
+            case editedLeft(String, String, String)
+            case editedRight(String, String, String)
+        }
+        struct Gap {
+            let space: Substring
+            let anchors: [Anchor]
+        }
+        func gaps(in text: String) -> [Gap] {
+            let words = text.split(whereSeparator: \.isWhitespace)
+            let punctuation = CharacterSet(charactersIn: ".,;:!?")
+            let keys = words.map { word in
+                let key = word.trimmingCharacters(in: punctuation)
+                return key.isEmpty ? String(word) : key.lowercased()
+            }
+            return words.indices.dropFirst().map { i in
+                var anchors: [Anchor] = [.adjacent(keys[i - 1], keys[i])]
+                if i >= 2 && i + 1 < keys.count {
+                    anchors.append(.editedLeft(keys[i - 2], keys[i], keys[i + 1]))
+                    anchors.append(.editedRight(keys[i - 2], keys[i - 1], keys[i + 1]))
+                }
+                return Gap(space: text[words[i - 1].endIndex..<words[i].startIndex], anchors: anchors)
+            }
+        }
+        func index(_ gaps: [Gap]) -> [Anchor: [Substring]] {
+            var locations: [Anchor: [Substring]] = [:]
+            for gap in gaps {
+                for anchor in gap.anchors { locations[anchor, default: []].append(gap.space) }
+            }
+            return locations
+        }
+
+        let source = gaps(in: original)
+        let before = index(source)
+        let after = index(gaps(in: reply))
+        var result = ""
+        var cursor = reply.startIndex
+        for boundary in source where boundary.space.contains(where: \.isNewline) {
+            var match: Substring?
+            for anchor in boundary.anchors {
+                guard let matches = after[anchor] else { continue }
+                guard before[anchor]?.count == 1, matches.count == 1,
+                      match == nil || match?.startIndex == matches[0].startIndex else { return reply }
+                match = matches[0]
+            }
+            guard let gap = match, gap.startIndex >= cursor,
+                  boundary.space.filter(\.isNewline).hasPrefix(gap.filter(\.isNewline)) else { return reply }
+            result += reply[cursor..<gap.startIndex]
+            result += boundary.space
+            cursor = gap.endIndex
+        }
+        result += reply[cursor...]
+        return result
     }
 
     private static func validFinish(_ value: Any?) -> Bool {

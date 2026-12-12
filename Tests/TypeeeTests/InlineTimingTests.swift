@@ -30,6 +30,7 @@ func inlineAppleStreamingTiming() async throws {
     try #require(settings.kind == .foundationModels)
     let samples = [
         ("sentence", false, "can you send me teh updated notes before lunch tomorrow?"),
+        ("multiline", true, "The meeting is tomorrow.\n\nPlease send teh updated notes before lunch."),
         ("paragraph", true, """
             thanks for sending teh notes from our meeting yesterday. i looked through them this morning and added a \
             few comments about teh next steps. could you chek whether the meeting room is still available for \
@@ -64,6 +65,7 @@ func inlineAppleStreamingTiming() async throws {
             let first = field.first.map { String(Int(start.duration(to: $0) / .milliseconds(1))) } ?? "none"
             print("Apple editor \(name) first_ms=\(first) validated_ms=\(validated) applied_ms=\(done) writes=\(field.writes)")
             #expect(field.string == proof.text)
+            #expect(field.string.filter(\.isNewline) == sample.filter(\.isNewline))
             #expect(!window.isVisible)
             _ = try await after.write(sample)
             #expect(field.string == sample)

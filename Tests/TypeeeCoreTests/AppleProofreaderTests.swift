@@ -85,7 +85,40 @@ private func localClient(
     #expect(result.terms == ["Typeee"])
 }
 
-@Test func appleRejectsLostOrChangedEmojiAndLineBreaks() async throws {
+@Test func appleRestoresCollapsedLineBreaksAtMatchingWords() async throws {
+    for (original, reply, expected) in [
+        ("Hello\n\nthere", "Hello\nthere", "Hello\n\nthere"),
+        ("No changes\nneeded here", "No changes needed here", "No changes\nneeded here"),
+        ("First paragraph.\n\nPlease chek this.", "First paragraph. Please check this.",
+         "First paragraph.\n\nPlease check this."),
+        ("The file is here\n\nplease chek it\n\nthanks again", "The file is here. Please check it.\nThanks again.",
+         "The file is here.\n\nPlease check it.\n\nThanks again."),
+        ("We need notes by tomorow\ncan you send them?", "We need the notes by tomorrow. Can you send them?",
+         "We need the notes by tomorrow.\nCan you send them?"),
+        ("I found it.\n\nPlase check this.", "I found it. Please check this.", "I found it.\n\nPlease check this."),
+        ("  I recieved the file\r\n\r\n\tThanks 👋\n", "I received the file\r\nThanks 👋",
+         "  I received the file\r\n\r\n\tThanks 👋\n"),
+        ("We need notes.\n\nNext steps\nTomorrow at 5\n\n", "We need the notes. Next steps\nTomorrow at 5",
+         "We need the notes.\n\nNext steps\nTomorrow at 5\n\n"),
+    ] {
+        let client = localClient { _ in (reply, []) }
+        let fixed = try await client.correct(original, settings: appleSettings(), key: "")
+        #expect(fixed.utf8.elementsEqual(expected.utf8))
+    }
+}
+
+@Test func appleRestoresParagraphsWhenStreamingWithLearning() async throws {
+    let input = try appleSettings().input("Ask Typeee.\n\nPlease chek it.", knownWords: [], learning: true)
+    let apple = AppleProofreader(availability: { nil }) { _, emit in
+        emit?("Ask Typeee. Please")
+        return ("<text>Ask Typeee. Please check it.</text>", ["Typeee"])
+    }
+    let result = try await apple.correct(input) { _ in }
+    #expect(result.text == "Ask Typeee.\n\nPlease check it.")
+    #expect(result.terms == ["Typeee"])
+}
+
+@Test func appleRejectsChangedEmojiAndUnrecoverableLineBreaks() async throws {
     let client = localClient { input in (input.text.replacing("teh", with: "the"), []) }
     let input = "See teh photo 👩🏽‍🍳\n\nThanks ❤️"
     let fixed = try await client.correct(input, settings: appleSettings(), key: "")
@@ -96,8 +129,19 @@ private func localClient(
         ("Hi 👩‍🍳", "Hi 👨‍🍳"),
         ("Yes", "Yes 👍"),
         ("Thanks ❤️", "Thanks ❤"),
-        ("Hello\n\nthere", "Hello\nthere"),
+        ("Hello\n\nthere", "Hello"),
+        ("First\n\nNext", "FirstNext"),
+        ("Yes go\n\nnow", "Yes go now go now"),
+        ("Go now go\n\nnow", "Go now"),
+        ("Go by tomorow\ncan you help?", "Go by Monday. Can you stay by Tuesday. Can you help?"),
+        ("Red\napple and green\npear", "Green pear and red apple"),
+        ("First\n\nSecond line", "First Second\nline"),
+        ("First line", "First\nline"),
         ("First\r\nNext", "First\nNext"),
+        ("Meet at 5.\n\nBring tea.", "Meet at 6. Bring tea."),
+        ("Meet at 5 today.\n\nBring tea.", "Meet at 6 today. Bring tea."),
+        ("Hi 👋 everyone.\n\nPlease come", "Hi everyone. Please come"),
+        ("Hi 👋\n\nPlease come", "Hi Please come"),
         ("Done 1️⃣", "Done 1"),
     ] {
         let altered = localClient { _ in (after, []) }

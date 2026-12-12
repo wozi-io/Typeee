@@ -71,15 +71,9 @@ public enum ProviderProgress {
         }
     }
 
-    private static func fixedCharacter(_ c: Character) -> Bool {
-        if c.isNewline { return true }
-        guard let scalar = c.unicodeScalars.first else { return false }
-        return scalar.properties.isEmoji && (!scalar.isASCII || c.unicodeScalars.count > 1)
-    }
-
     private static func safe(_ candidate: String, original: String) -> String? {
         guard !candidate.utf8.elementsEqual(original.utf8),
-              candidate.filter(fixedCharacter) == original.filter(fixedCharacter),
+              ProviderReply.preservesEmojiAndBreaks(candidate, original: original),
               let checked = try? ProviderReply.checkedText(candidate, original: original),
               checked.utf8.elementsEqual(candidate.utf8) else { return nil }
         return candidate

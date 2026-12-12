@@ -150,19 +150,8 @@ struct AppleProofreader: Sendable {
             raw = String(raw.dropFirst(start.count).dropLast(end.count))
         }
         guard !raw.contains(start), !raw.contains(end) else { throw ProviderError.unusableReply }
-        let fixed = try ProviderReply.checkedText(raw, original: input.text)
-        guard fixed.filter(Self.isEmojiOrLineBreak) == input.text.filter(Self.isEmojiOrLineBreak) else {
-            throw ProviderError.unsafeReply(fixed)
-        }
+        let fixed = try ProviderReply.checkedText(raw, original: input.text, preserveLayout: true)
         return (fixed, input.learning ? result.terms : [])
-    }
-
-    private static func isEmojiOrLineBreak(_ character: Character) -> Bool {
-        if character.isNewline { return true }
-        let scalars = character.unicodeScalars
-        guard let first = scalars.first, first.properties.isEmoji else { return false }
-        // Digits, # and * are emoji bases, but only qualify here in a sequence.
-        return !first.isASCII || scalars.count > 1
     }
 
     // Framework diagnostics can contain parts of the prompt. Only expose known messages.
