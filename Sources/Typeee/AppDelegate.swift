@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if feedback != nil {
             let item = menu.addItem(withTitle: String(label.prefix(60)), action: nil, keyEquivalent: "")
             item.toolTip = label
-            if let recovery { add(recovery, #selector(recoverFix)) }
+            if let recovery { menu.addItem(fixes.recoveryItem(recovery)) }
             menu.addItem(.separator())
         }
         if attention {
@@ -303,8 +303,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     #if TYPEEE_DISTRIBUTION
     @objc private func showUpdate() { model.updates.check() }
     #endif
-
-    @objc private func recoverFix() { fixes.performMenuAction() }
 
     @objc private func pause() {
         model.paused.toggle()

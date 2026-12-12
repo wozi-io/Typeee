@@ -273,6 +273,47 @@ struct PracticeTests {
         #expect(prepared == [false, true])
     }
 
+    @Test func recoveryItemStillWorksAfterItsStatusExpires() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.menuBarOnly = true
+        model.access = .working
+        model.stage = .practice
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh example"
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+        let flow = FixController(model: model, hud: TestHUD(), request: { _, _, _, _, _, _ in
+            throw ProviderError.unauthorized
+        })
+        var opened = 0
+        flow.showSettings = { opened += 1 }
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(2)
+        while model.working && .now < until { await Task.yield() }
+        guard case .failed(_, let title?, _) = flow.menuStatus else { Issue.record("No recovery offer"); return }
+
+        let menu = NSMenu()
+        menu.addItem(flow.recoveryItem(title))
+        flow.interrupt(silent: true)
+        #expect(flow.menuStatus == nil, "The status expired while the menu stayed open")
+        menu.update()
+        #expect(menu.items[0].title == title && menu.items[0].isEnabled)
+        menu.performActionForItem(at: 0)
+        #expect(opened == 1)
+        // A newer fix owns the status. An old menu must not disturb it.
+        model.working = true
+        menu.performActionForItem(at: 0)
+        #expect(opened == 1)
+        model.working = false
+    }
+
     @Test(arguments: [Preset.openAI, .foundationModels, .codex, .claudeCode], [false, true])
     func fullPracticeAndSecondTapUndo(_ preset: Preset, menuBarOnly: Bool) async throws {
         _ = NSApplication.shared

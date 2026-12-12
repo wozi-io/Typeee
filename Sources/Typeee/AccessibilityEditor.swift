@@ -234,27 +234,21 @@ final class AccessibilityEditor {
         let caret = NSRange(location: NSMaxRange(snapshot.target), length: 0)
         guard field.selection != caret else { return snapshot }
         try Task.checkCancellation()
-        WriteTrace.note(.positionCaret)
-        try access.select(caret, in: field)
-        try await confirmRange(caret, in: field, stage: .confirmCaret)
-        field.selection = caret
+        field.selection = try await placeCaret(caret, in: field)
         return EditorSnapshot(text: snapshot.text, isSelection: snapshot.isSelection,
                               field: field, target: snapshot.target)
     }
 
-    /// A verified rollback leaves a collapsed caret at the end of the target.
-    /// Recheck that exact state before restoring the user's original selection.
+    /// Recheck the exact state a verified rollback left before restoring the user's original selection.
     func restoreSelection(of original: EditorSnapshot, after restored: EditorSnapshot) async throws {
         try Task.checkCancellation()
         try sameField(original.field, restored.field)
-        let caret = NSRange(location: NSMaxRange(original.target), length: 0)
-        guard restored.target == original.target, restored.field.selection == caret,
-              restored.field.value.utf8.elementsEqual(original.field.value.utf8) else {
+        guard restored.target == original.target, restored.field.value.utf8.elementsEqual(original.field.value.utf8) else {
             throw EditorError.changed
         }
         try verify(restored)
         let selection = original.field.selection
-        guard selection != caret else { return }
+        guard selection != restored.field.selection else { return }
         try Task.checkCancellation()
         WriteTrace.note(.positionCaret)
         try access.select(selection, in: restored.field)
@@ -336,10 +330,7 @@ final class AccessibilityEditor {
         try Task.checkCancellation()
         if result.selection != caret {
             do {
-                WriteTrace.note(.positionCaret)
-                try access.select(caret, in: result)
-                try await confirmRange(caret, in: result, stage: .confirmCaret)
-                result.selection = caret
+                result.selection = try await placeCaret(caret, in: result)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -349,6 +340,25 @@ final class AccessibilityEditor {
         }
         WriteTrace.note(.verified)
         return EditorSnapshot(text: text, isSelection: snapshot.isSelection, field: result, target: inserted)
+    }
+
+    /// Call only after the text is verified. An editor may leave the caret elsewhere, which
+    /// doesn't make the edit wrong. Return where it really is, so the next check can still
+    /// tell whether the user moved it.
+    private func placeCaret(_ caret: NSRange, in field: AccessibilityField) async throws -> NSRange {
+        WriteTrace.note(.positionCaret)
+        try access.select(caret, in: field)
+        do {
+            try await confirmRange(caret, in: field, stage: .confirmCaret)
+            return caret
+        } catch EditorError.changed {
+            guard let current = try transientRead(until: .now + .milliseconds(100)) else { throw EditorError.changed }
+            try sameField(field, current)
+            guard current.selection.length == 0, current.value.utf8.elementsEqual(field.value.utf8) else {
+                throw EditorError.changed
+            }
+            return current.selection
+        }
     }
 
     private func confirmRange(_ range: NSRange, in field: AccessibilityField,

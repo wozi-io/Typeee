@@ -13,6 +13,8 @@ private final class IncrementalField: AccessibilityAccess {
     var board: NSPasteboard?
     var newerClipboard = false
     var corruptWrite = false
+    /// Never put the caret after a trailing line break.
+    var stopsBeforeFinalBreak = false
     private(set) var ranges: [NSRange] = []
     private(set) var payloads: [String] = []
     private(set) var moves: [NSRange] = []
@@ -31,6 +33,13 @@ private final class IncrementalField: AccessibilityAccess {
         try field.check(read())
         moves.append(range)
         selection = range
+        settleCaret()
+    }
+
+    private func settleCaret() {
+        guard stopsBeforeFinalBreak, text.hasSuffix("\n"),
+              selection == NSRange(location: text.utf16.count, length: 0) else { return }
+        selection.location -= 1
     }
 
     private func apply(_ value: String, to field: AccessibilityField) throws {
@@ -41,6 +50,7 @@ private final class IncrementalField: AccessibilityAccess {
         text.replaceSubrange(range, with: value)
         if corruptWrite { text += "!" }
         selection = NSRange(location: selection.location + value.utf16.count, length: 0)
+        settleCaret()
     }
 
     func replaceSelection(with value: String, in field: AccessibilityField) throws -> PasteboardLease? {
@@ -177,6 +187,24 @@ struct IncrementalEditorTests {
         try await editor.restoreSelection(of: original, after: restored)
         try editor.verify(original)
         #expect(host.selection == range && host.payloads.count == 2)
+    }
+
+    @Test func caretStoppedBeforeFinalBreakIsNotAFailedEdit() async throws {
+        let text = "teh fox\n"
+        let insertion = NSRange(location: 2, length: 0)
+        let host = IncrementalField(text, selection: insertion)
+        host.stopsBeforeFinalBreak = true
+        let editor = AccessibilityEditor(access: host)
+        let original = try editor.capture()
+        let step = try await editor.replaceIncrement(original, with: "the fox\n")
+        let done = try await editor.finishIncrement(step)
+        #expect(host.text == "the fox\n" && host.selection == NSRange(location: 7, length: 0))
+        try editor.verify(done)
+        // Undo replaces the whole target, so its caret stops early too.
+        let undone = try await editor.replace(done, with: original.text)
+        #expect(host.text == text && host.payloads.count == 2)
+        try await editor.restoreSelection(of: original, after: undone)
+        #expect(host.selection == insertion)
     }
 
     @Test func rollbackCannotMoveAUserCaretOrCrossFields() async throws {

@@ -427,9 +427,17 @@ final class FixController {
         if !hovered || undo == nil { schedule() }
     }
 
-    func performMenuAction() {
-        guard menuStatus != nil else { return }
-        action?()
+    /// The status can expire while its menu is open, so the item keeps its own action.
+    func recoveryItem(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(recover), keyEquivalent: "")
+        item.target = self
+        item.representedObject = action
+        return item
+    }
+
+    @objc private func recover(_ item: NSMenuItem) {
+        guard !model.working else { return }
+        (item.representedObject as? () -> Void)?()
     }
 
     private func hover(_ over: Bool) {
