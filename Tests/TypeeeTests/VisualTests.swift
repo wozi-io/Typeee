@@ -1,0 +1,256 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import Testing
+import TypeeeCore
+@testable import Typeee
+
+@MainActor
+@Test func hudKeepsItsAvatarAndPanelStationary() throws {
+    _ = NSApplication.shared
+    let hud = HUD()
+    let content = hud.preview(.working)
+    let panel = try #require(content.window)
+    let material = try #require(panel.contentView)
+    #expect(!panel.canBecomeKey && !panel.canBecomeMain)
+    if #available(macOS 27, *) {
+        let glass = try #require(material as? NSGlassEffectView)
+        #expect(glass.contentView === content)
+        #expect(glass.style == .regular)
+        #expect(glass.cornerRadius == 16)
+    } else {
+        let frost = try #require(material as? NSVisualEffectView)
+        #expect(frost.material == .popover)
+        #expect(frost.blendingMode == .behindWindow)
+    }
+
+    let button = try #require(content.subviews.compactMap { $0 as? NSButton }.first)
+    #expect(button.isHidden)
+    let workingSize = panel.frame.size
+    let avatar = try #require(content.subviews.compactMap { $0 as? HUDFace }.first)
+    let start = avatar.convert(avatar.bounds, to: nil)
+    #expect(workingSize == NSSize(width: 167, height: 48))
+    #expect(!panel.hasShadow)
+    let states: [HUD.State] = [
+        .fixed, .unchanged, .notice("Original restored"), .notice("Cancelled"),
+        .notApplied("Select text first", detail: "Select text and try again."),
+        .notApplied("Text changed", "Copy Original"), .notApplied("Not applied", "Copy Fix"),
+        .failed("Your OpenAI key isn’t working", "Check API Key"), .failed("You’re offline", nil),
+    ]
+    for state in states {
+        _ = hud.preview(state)
+        material.layoutSubtreeIfNeeded()
+        #expect(panel.frame.size == workingSize)
+        #expect(avatar.convert(avatar.bounds, to: nil) == start)
+        let title = try #require(content.subviews.compactMap { $0 as? NSTextField }.first)
+        if !title.isHidden { #expect(title.intrinsicContentSize.width <= title.frame.width) }
+        if !button.isHidden {
+            if title.isHidden { #expect(button.toolTip?.isEmpty == false) }
+            let hit = NSPoint(x: button.frame.midX, y: button.frame.midY)
+            #expect(material.hitTest(content.convert(hit, to: material.superview)) === button)
+        }
+    }
+    for phase in [0.0, 0.5, 0.95] {
+        let working = hud.preview(.working, phase: phase)
+        #expect(working.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixing…"])
+        #expect(panel.frame.size == workingSize && button.isHidden)
+    }
+    var acted = false
+    hud.onAction = { acted = true }
+    let fixed = hud.preview(.fixed)
+    material.layoutSubtreeIfNeeded()
+    #expect(fixed === content)
+    #expect(panel.contentView === material)
+    #expect(content.bounds.size == material.bounds.size)
+    #expect(content.bounds.size == workingSize)
+    #expect(content.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixed"])
+    #expect(!button.isHidden && button.title == "Undo")
+    let point = NSPoint(x: button.frame.midX, y: button.frame.midY)
+    #expect(material.hitTest(content.convert(point, to: material.superview)) === button)
+    button.performClick(nil)
+    #expect(acted)
+    #expect(!panel.isVisible)
+}
+
+/// Run with TYPEEE_RENDER_UI=1 swift test --filter VisualTests.
+/// Renders only in-process views in hidden windows. No screen capture or credentials required.
+@MainActor
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["TYPEEE_RENDER_UI"] == "1"))
+struct VisualTests {
+    @Test func renderWindows() async throws {
+        _ = NSApplication.shared
+        let output = FileManager.default.temporaryDirectory.appending(path: "Typeee-UI-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        print("Typeee previews at \(output.path)")
+        let suite = "Typeee.VisualTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = output.appending(path: "Words")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(preferences: defaults, credentials: PreviewCredentials(), wordsDirectory: directory)
+        model.launchAtLogin = true
+        let names = ["Aadhya", "Aarav", "Aditya", "Aiko", "Ainsley", "Akari", "Alina", "Amara", "Anika", "Anushka", "Arjun"]
+        let vocabulary = try #require(Vocabulary(spellings: names))
+        try model.vault.save(vocabulary, for: Preset.openAI.defaults.identity)
+        let pages: [(String, Stage, AccessStatus, Preset, CGFloat)] = [
+            ("permission", .permission, .missing, .openAI, 460),
+            ("permission-retry", .permission, .missing, .openAI, 460),
+            ("permission-checking", .permission, .missing, .openAI, 460),
+            ("permission-broken", .permission, .broken, .openAI, 460),
+            ("permission-shortcut", .permission, .shortcutUnavailable, .openAI, 460),
+            ("provider", .provider, .working, .openAI, 460),
+            ("provider-apple", .provider, .working, .foundationModels, 460),
+            ("bedrock", .provider, .working, .bedrock, 460),
+            ("custom", .provider, .working, .custom, 460),
+            ("practice", .practice, .working, .openAI, 460),
+            ("finished", .finished, .working, .openAI, 460),
+            ("settings", .settings, .working, .openAI, 354),
+            ("settings-apple", .settings, .working, .foundationModels, 354),
+            ("access-help", .settings, .broken, .openAI, 474),
+            ("access-retry", .settings, .missing, .openAI, 474),
+            ("access-checking", .settings, .missing, .openAI, 474),
+            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, 474),
+        ]
+        for dark in [false, true] {
+            let theme = dark ? "dark" : "light"
+            let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            for (name, stage, access, preset, height) in pages {
+                model.stage = stage
+                model.access = access
+                model.requestedAccess = access != .working && name != "permission"
+                model.checkingAccess = name.hasSuffix("-checking")
+                model.preset = preset
+                model.provider = preset.defaults
+                model.provider.instructions = "Use British spelling. Keep my lowercase “i” in casual messages."
+                if stage == .settings { #expect(SettingsPage.height(for: access) == height) }
+                let size = NSSize(width: 480, height: height)
+                // Forcing an active appearance on a hidden window can blank glass button snapshots.
+                let content = RootView(model: model).environment(\.colorScheme, dark ? .dark : .light)
+                    .environment(\.appearsActive, stage == .settings)
+                let host = NSHostingView(rootView: content)
+                host.sizingOptions = []
+                host.safeAreaRegions = []
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                      styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                                      backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.titlebarAppearsTransparent = true
+                window.titleVisibility = .hidden
+                window.appearance = appearance
+                window.contentView = host
+                window.setFrame(NSRect(origin: .zero, size: size), display: false)
+                try await Task.sleep(for: .milliseconds(35))
+                if stage == .finished {
+                    model.practiceView?.string = "Typeee fixes the words you mistype, so you can keep your hands on the keyboard."
+                }
+                #expect(host.bounds.size == size)
+                try snapshot(host, to: output.appending(path: "\(name)-\(theme).png"))
+                #expect(!window.isVisible)
+                window.close()
+            }
+
+            func renderSheet(_ name: String, _ view: some View) async throws {
+                let host = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light)
+                    .environment(\.appearsActive, true))
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                                      styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = appearance
+                window.contentView = host
+                try await Task.sleep(for: .milliseconds(50))
+                window.setContentSize(host.fittingSize)
+                #expect(host.bounds.width == 440)
+                try snapshot(host, to: output.appending(path: "\(name)-\(theme).png"))
+                window.close()
+            }
+
+            model.access = .working
+            try await renderSheet("style", WritingStyleSheet(model: model))
+            try await renderSheet("about", AboutSheet(model: model))
+            try await renderSheet("dictionary", WordsSheet(model: model))
+            try await renderSheet("paste", PasteWordsSheet(provider: .openAI, existing: ["Aiko"],
+                text: "Tanjong\nAiko\nTypeee\nKira42\nYūki") { _ in })
+            for preset in Preset.allCases {
+                model.preset = preset
+                model.provider = preset.defaults
+                if preset == .openAI { model.provider.model = "gpt-4.1-mini" }
+                if preset == .openRouter {
+                    model.provider.model = "openai/gpt-4.1-mini"
+                    model.provider.extraJSON = "{}"
+                    try await renderSheet("empty-dictionary", WordsSheet(model: model))
+                }
+                try await renderSheet("sheet-" + preset.rawValue, ProviderForm(model: model, setup: false))
+            }
+
+            let help = NSHostingView(rootView: AppleModelHelp().background(Color(nsColor: .windowBackgroundColor)))
+            let helpWindow = NSWindow(contentRect: NSRect(origin: .zero, size: help.fittingSize),
+                                      styleMask: .borderless, backing: .buffered, defer: false)
+            helpWindow.isReleasedWhenClosed = false
+            helpWindow.appearance = appearance
+            helpWindow.contentView = help
+            try snapshot(help, to: output.appending(path: "apple-help-\(theme).png"))
+            helpWindow.close()
+
+            let hud = HUD()
+            let states: [(String, HUD.State)] = [
+                ("working", .working),
+                ("fixed", .fixed),
+                ("fixed-saving", .fixed),
+                ("saving", .unchanged),
+                ("unchanged", .unchanged),
+                ("cancelled", .notice("Cancelled")),
+                ("not-applied", .notApplied("Can’t replace text here", "Copy Fix")),
+                ("error", .failed("Your OpenAI key isn’t working", "Check API Key")),
+            ]
+            for (name, state) in states {
+                let saving = name == "fixed-saving" || name == "saving"
+                if saving { hud.learned = "Typeee" }
+                let view = hud.preview(state, appearance: appearance)
+                #expect(view.window?.isVisible == false)
+                #expect(view.bounds.height == 48)
+                let labels = view.subviews.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: " ")
+                let help = view.subviews.compactMap { ($0 as? NSTextField)?.toolTip }
+                #expect(help.contains("Saving Typeee") == saving)
+                #expect(view.bounds.width == 167)
+                #expect(hud.learned == nil)
+                if case .working = state { #expect(labels == "Fixing…") }
+                if case .unchanged = state { #expect(labels == "No changes") }
+                let material = try #require(view.window?.contentView)
+                try snapshot(material, to: output.appending(path: "hud-\(name)-\(theme).png"))
+            }
+
+            let icons = NSView(frame: NSRect(x: 0, y: 0, width: 144, height: 32))
+            icons.wantsLayer = true
+            icons.layer?.backgroundColor = NSColor(white: dark ? 0.14 : 0.94, alpha: 1).cgColor
+            let iconWindow = NSWindow(contentRect: icons.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            iconWindow.appearance = appearance
+            iconWindow.isReleasedWhenClosed = false
+            iconWindow.contentView = icons
+            for (i, name) in ["Ready", "Working", "Paused", "NeedsAttention"].enumerated() {
+                let icon = NSImageView(image: typeeeImage("MenuBarIcon" + name))
+                icon.frame = NSRect(x: 9 + 36 * i, y: 7, width: 18, height: 18)
+                icons.addSubview(icon)
+            }
+            try snapshot(icons, to: output.appending(path: "menu-\(theme).png"))
+            iconWindow.close()
+        }
+    }
+
+    private func snapshot(_ view: NSView, to file: URL) throws {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let center = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        #expect(center.alphaComponent > 0, "Blank preview in \(file.lastPathComponent)")
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: file, options: .atomic)
+    }
+}
+
+private struct PreviewCredentials: CredentialStore {
+    func read(_ identity: String) throws -> String {
+        identity == "vocabulary-key-v1" ? Data(repeating: 5, count: 32).base64EncodedString() : "preview-only"
+    }
+    func save(_ key: String, for identity: String) throws { throw CredentialError.unavailable }
+}
+#endif

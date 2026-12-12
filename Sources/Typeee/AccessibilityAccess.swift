@@ -1,0 +1,491 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Foundation
+
+/// AppKit can report -1 for a running editor. Resolve only the focused
+/// application's metadata, then match its identity before reading any field.
+@MainActor
+enum ForegroundApplication {
+    static var currentPID: pid_t? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        return pid(of: app)
+    }
+
+    static func pid(of app: NSRunningApplication, trace: Bool = false) -> pid_t? {
+        guard !app.isTerminated, let bundle = app.bundleIdentifier,
+              NSWorkspace.shared.frontmostApplication == app else { return nil }
+        let reported = app.processIdentifier
+        if trace && reported <= 0 { WriteTrace.note(.focusResolve) }
+        let result = resolve(reported: reported, focused: focusedApplicationPID) { pid in
+            guard let owner = NSRunningApplication(processIdentifier: pid) else { return false }
+            return owner == app && owner.bundleIdentifier == bundle && !owner.isTerminated
+                && NSWorkspace.shared.frontmostApplication == app
+        }
+        if trace && reported <= 0 && result != nil { WriteTrace.note(.focusResolved) }
+        return result
+    }
+
+    static func resolve(reported: pid_t, focused: () -> pid_t?,
+                        matches: (pid_t) -> Bool) -> pid_t? {
+        if reported > 0 { return reported }
+        guard let pid = focused(), pid > 0, matches(pid) else { return nil }
+        return pid
+    }
+
+    private static func focusedApplicationPID() -> pid_t? {
+        guard !IsSecureEventInputEnabled() else { return nil }
+        let root = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(root, 0.08)
+        defer { AXUIElementSetMessagingTimeout(root, 0) }
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(root, kAXFocusedApplicationAttribute as CFString, &value)
+        guard status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            WriteTrace.note(.focusMissingApp, status: status)
+            return nil
+        }
+        var pid: pid_t = 0
+        let result = AXUIElementGetPid(value as! AXUIElement, &pid)
+        guard result == .success, pid > 0 else {
+            WriteTrace.note(.focusMismatch, status: result)
+            return nil
+        }
+        return pid
+    }
+}
+
+/// A batch read can succeed while returning an error for the individual key.
+enum AttributeReadback {
+    static func decode(_ slots: [AnyObject]?) -> (AXError, CFTypeRef?) {
+        guard let slots, slots.count == 1 else { return (.failure, nil) }
+        let slot = slots[0]
+        if CFGetTypeID(slot) == CFNullGetTypeID() { return (.failure, nil) }
+        if CFGetTypeID(slot) == AXValueGetTypeID() {
+            let box = slot as! AXValue
+            if AXValueGetType(box) == .axError {
+                var error = AXError.failure
+                guard AXValueGetValue(box, .axError, &error), error != .success else { return (.failure, nil) }
+                return (error, nil)
+            }
+        }
+        return (.success, slot)
+    }
+
+    static let optionalKeys: Set<String> = [
+        kAXSubroleAttribute, kAXSelectedTextRangesAttribute, kAXIsEditableAttribute,
+        kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXDOMIdentifierAttribute,
+    ]
+
+    static func unlistedOptional(_ key: String, supported: [String]) -> Bool {
+        optionalKeys.contains(key) && supported.contains(kAXRoleAttribute) && !supported.contains(key)
+    }
+}
+
+/// Standalone terminals are rejected before requesting even the focused element (G7).
+enum AccessibilityPolicy {
+    private static let terminals: Set<String> = [
+        "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty",
+        "dev.warp.warp-stable", "dev.warp.warp-preview", "net.kovidgoyal.kitty",
+        "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "com.termius-dmg.mac",
+        "com.termius.mac", "com.cmuxterm.app", "com.github.eugeny.tabby", "com.panic.prompt3",
+    ]
+
+    static func checkApp(_ bundleIdentifier: String, pid: pid_t, secureInput: Bool, name: String? = nil) throws {
+        guard !secureInput else { throw EditorError.secure }
+        guard pid > 0, pid != ProcessInfo.processInfo.processIdentifier, !bundleIdentifier.isEmpty else {
+            throw EditorError.unfocused
+        }
+        guard !terminals.contains(bundleIdentifier.lowercased()) else { throw EditorError.terminal }
+        try checkMetadata([bundleIdentifier, name])
+    }
+
+    // A terminal pane can be exposed as an ordinary editable AXTextArea.
+    // Use accessibility labels and identifiers only, never window titles or field values.
+    static func checkMetadata(_ labels: [String?]) throws {
+        for case let label? in labels {
+            if label.contains(/(?i)terminal|xterm|vterm|konsole|console|shell|command[ _-]?line|vt[0-9]{2,3}|(?:^|[^a-z0-9])(?:vt|pty|tty|ssh|bash|zsh|iterm2?|term|termux|cmdline|readline|repl)(?:$|[^a-z0-9])/) {
+                throw EditorError.terminal
+            }
+        }
+    }
+
+    // Custom controls can expose a plain text role even for credentials.
+    // Inspect just the field's labels, never its value or the app's name.
+    static func checkSensitiveField(_ labels: [String?]) throws {
+        for case let label? in labels {
+            if label.contains(/(?i)password|passphrase|passcode|secure[ _-]?text[ _-]?field|one[ _-]?time[ _-]?(code|pin)|verification[ _-]?code|api[ _-]?key|(?:^|[^a-z0-9])(pin|otp|cvv|cvc)(?:$|[^a-z0-9])|密码|密碼|验证码|驗證碼/) {
+                throw EditorError.secure
+            }
+        }
+    }
+
+    static func checkRole(_ role: String?, subrole: String?, editable: Bool? = nil, enabled: Bool? = nil) throws {
+        guard role != kAXSecureTextFieldSubrole, subrole != kAXSecureTextFieldSubrole else {
+            throw EditorError.secure
+        }
+        guard enabled != false, editable != false, let role, !role.isEmpty else { throw EditorError.unsupported }
+        // An unmarked web page or group is not itself a text input. Custom
+        // editors can opt in by exposing editability and a usable text range.
+        guard role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole
+                || role == kAXSearchFieldSubrole || editable == true else { throw EditorError.unsupported }
+    }
+}
+
+/// The direct AX path requires an identifiable, editable field and readable selection.
+/// Uses one verified text write or one native Paste command for the selected target.
+@MainActor
+struct SystemAccessibilityAccess: AccessibilityAccess {
+    private let allowedApplication: NSRunningApplication?
+
+    /// The integration test pins the adapter to its disposable host process.
+    init(only application: NSRunningApplication? = nil) {
+        allowedApplication = application
+    }
+
+    func readForCapture() throws -> AccessibilityField { try read(capturing: true) }
+    func readForCapture(within duration: Duration) throws -> AccessibilityField {
+        let parts = duration.components
+        let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        return try read(capturing: true, budget: min(0.5, seconds))
+    }
+    func read() throws -> AccessibilityField { try read(capturing: false) }
+
+    func read(within duration: Duration) throws -> AccessibilityField {
+        let parts = duration.components
+        let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        return try read(capturing: false, budget: min(0.5, seconds))
+    }
+
+    private func read(capturing: Bool, budget: TimeInterval = 0.5) throws -> AccessibilityField {
+        let request = Request(budget: budget)
+        let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
+        let setRange = try request.canSet(kAXSelectedTextRangeAttribute, on: element)
+        let setText = try request.canSet(kAXSelectedTextAttribute, on: element)
+        if capturing {
+            WriteTrace.detail(.capabilities, .canSetRange(setRange), .canSetText(setText),
+                              .host(EditorHost(identifier)))
+        }
+        // Both direct edits and Paste need a range we can select and verify
+        // for each change, rollback and Undo. Direct text writes are optional.
+        guard setRange else { throw EditorError.rejected }
+        if let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
+           ranges.count > 1 { throw EditorError.unsupported }
+        let (value, range) = try request.contents(of: element)
+        let frame = try? request.windowFrame(of: element)
+        guard request.remaining > 0 else { throw EditorError.unreadable }
+        guard ForegroundApplication.currentPID == pid,
+              !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
+        return AccessibilityField(pid: pid, bundleIdentifier: identifier, element: element,
+                                  frame: frame, value: value, selection: range, canSetText: setText)
+    }
+
+    func select(_ range: NSRange, in field: AccessibilityField) throws {
+        var span = CFRange(location: range.location, length: range.length)
+        guard let value = AXValueCreate(.cfRange, &span) else { throw EditorError.rejected }
+        try set(kAXSelectedTextRangeAttribute, value: value, in: field)
+    }
+
+    func replaceSelection(with text: String, in field: AccessibilityField) throws {
+        try set(kAXSelectedTextAttribute, value: text as CFString, in: field)
+    }
+
+    func pasteSelectionIfSupported(_ text: String, in field: AccessibilityField) throws -> PasteboardLease? {
+        guard field.usesPaste else { return nil }
+        guard allowedApplication == nil else { throw EditorError.rejected }
+        guard field.selection.length > 0, PasteAction.inputIsClear(pid: field.pid) else {
+            throw EditorError.cancelled
+        }
+        WriteTrace.note(.pasteLookup)
+        let action = try PasteAction.find(in: field.pid)
+        let shortcut = action == nil ? PasteShortcut.prepare() : nil
+        guard action != nil || shortcut != nil else {
+            WriteTrace.note(.noPaste)
+            throw EditorError.rejected
+        }
+        try field.check(read())
+        guard PasteAction.inputIsClear(pid: field.pid) else { throw EditorError.cancelled }
+        let lease: PasteboardLease
+        do {
+            lease = try PasteboardLease.prepare(text)
+        } catch {
+            let reason: WriteTrace.ClipboardFailure = switch error as? PasteboardLease.Failure {
+            case .busy: .busy
+            case .denied: .denied
+            case .unreadable: .unreadable
+            case .promised: .promised
+            case .tooLarge: .tooLarge
+            case .changed: .changed
+            case .writeFailed: .writeFailed
+            case .restoreFailed: .restoreFailed
+            case .none: .other
+            }
+            WriteTrace.detail(.pasteFailed, .clipboard(reason))
+            // Do not silently revert to an unreliable AX setter. The user can
+            // still explicitly copy the fix without risking a duplicate edit.
+            if reason == .denied { throw EditorError.pasteAccessDenied }
+            throw EditorError.rejected
+        }
+        do {
+            try field.check(read())
+            try Task.checkCancellation()
+            guard lease.isCurrent, PasteAction.inputIsClear(pid: field.pid) else { throw EditorError.cancelled }
+            if let action {
+                try action.perform(using: lease)
+            } else {
+                guard let shortcut, shortcut.send(to: field.pid, using: lease) else {
+                    WriteTrace.note(.noShortcut)
+                    throw EditorError.rejected
+                }
+                WriteTrace.note(.shortcutPaste)
+            }
+            return lease
+        } catch {
+            WriteTrace.restore(lease)
+            throw error
+        }
+    }
+
+    private func set(_ key: String, value: CFTypeRef, in field: AccessibilityField) throws {
+        let request = Request()
+        let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
+        guard pid == field.pid, identifier == field.bundleIdentifier, CFEqual(field.element, element) else {
+            throw EditorError.cancelled
+        }
+        let (text, range) = try request.contents(of: element)
+        guard range == field.selection, text.utf8.elementsEqual(field.value.utf8) else { throw EditorError.changed }
+        guard ForegroundApplication.currentPID == pid,
+              !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
+        try request.limitTimeout(on: element)
+        let result = AXUIElementSetAttributeValue(element, key as CFString, value)
+        WriteTrace.note(key == kAXSelectedTextAttribute ? .axWrite : .axSelect, status: result)
+        if result == .cannotComplete && key == kAXSelectedTextAttribute {
+            // The write may have landed. Proceed to read-only verification.
+            return
+        }
+        guard result == .success else { throw EditorError.rejected }
+    }
+
+    @MainActor
+    private struct Request {
+        private let deadline: TimeInterval
+        init(budget: TimeInterval = 0.5) { deadline = ProcessInfo.processInfo.systemUptime + budget }
+        var remaining: Double { deadline - ProcessInfo.processInfo.systemUptime }
+
+        func limitTimeout(on element: AXUIElement) throws {
+            let seconds = remaining
+            guard seconds > 0, AXUIElementSetMessagingTimeout(element, Float(seconds)) == .success else {
+                throw EditorError.unreadable
+            }
+        }
+
+        func focusedField(only allowed: NSRunningApplication?) throws -> (pid_t, String, AXUIElement) {
+            guard let app = NSWorkspace.shared.frontmostApplication, let identifier = app.bundleIdentifier else {
+                WriteTrace.note(.focusMissingApp)
+                throw EditorError.unfocused
+            }
+            if let allowed, allowed.isTerminated || app != allowed { throw EditorError.cancelled }
+            guard let pid = ForegroundApplication.pid(of: app) else {
+                WriteTrace.note(.focusMismatch)
+                throw EditorError.cancelled
+            }
+            try AccessibilityPolicy.checkApp(identifier, pid: pid, secureInput: IsSecureEventInputEnabled(),
+                                             name: app.localizedName)
+            // Some AppKit editors briefly expose only the window on the
+            // application root. Ask the system for its actual focused element,
+            // never search the window for an arbitrary editable descendant.
+            do {
+                return (pid, identifier, try focusedElement(on: AXUIElementCreateApplication(pid), owner: pid,
+                                                            host: EditorHost(identifier)))
+            } catch let failure as EditorError where failure == .unfocused || failure == .unreadable {
+                guard remaining > 0 else { throw failure }
+                guard ForegroundApplication.currentPID == pid,
+                      !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
+                WriteTrace.note(.focusSystem)
+                let root = AXUIElementCreateSystemWide()
+                // Setting the timeout on this particular element is process-wide.
+                defer { AXUIElementSetMessagingTimeout(root, 0) }
+                return (pid, identifier, try focusedElement(on: root, owner: pid, host: EditorHost(identifier)))
+            }
+        }
+
+        private func focusedElement(on root: AXUIElement, owner pid: pid_t, host: EditorHost) throws -> AXUIElement {
+            guard let ref = try attribute(kAXFocusedUIElementAttribute, of: root),
+                  CFGetTypeID(ref) == AXUIElementGetTypeID() else {
+                WriteTrace.note(.focusMissing)
+                throw EditorError.unfocused
+            }
+            let element = ref as! AXUIElement
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(element, &owner) == .success, owner == pid else {
+                WriteTrace.note(.changedFocus)
+                throw EditorError.cancelled
+            }
+            try checkContext(element, host: host)
+            return element
+        }
+
+        private func checkContext(_ element: AXUIElement, host: EditorHost) throws {
+            var node = element
+            // Bound traversal for deep web accessibility trees and malformed parent cycles.
+            for level in 0..<8 {
+                let role = try attribute(kAXRoleAttribute, of: node) as? String
+                if role == kAXWindowRole || role == kAXApplicationRole {
+                    guard level > 0 else {
+                        WriteTrace.note(.focusContainer)
+                        throw EditorError.unfocused
+                    }
+                    break
+                }
+                let subrole = try attribute(kAXSubroleAttribute, of: node) as? String
+                if role == kAXSecureTextFieldSubrole || subrole == kAXSecureTextFieldSubrole { throw EditorError.secure }
+                if level == 0 {
+                    try AccessibilityPolicy.checkRole(role, subrole: subrole,
+                        editable: attribute(kAXIsEditableAttribute, of: node) as? Bool,
+                        enabled: attribute(kAXEnabledAttribute, of: node) as? Bool)
+                    // TextEdit's native document view has no embedded terminal.
+                    // Accessing its optional ancestor metadata can
+                    // fail even when the document's text API is available.
+                    if host == .textEdit && role == kAXTextAreaRole {
+                        WriteTrace.note(.axDocument)
+                        return
+                    }
+                }
+                let labels = try [
+                    role, subrole,
+                    attribute(kAXRoleDescriptionAttribute, of: node) as? String,
+                    attribute(kAXDescriptionAttribute, of: node) as? String,
+                    attribute(kAXIdentifierAttribute, of: node) as? String,
+                ]
+                try AccessibilityPolicy.checkMetadata(labels)
+                if level == 0 {
+                    try AccessibilityPolicy.checkSensitiveField(labels + [
+                        attribute(kAXPlaceholderValueAttribute, of: node) as? String,
+                        attribute(kAXDOMIdentifierAttribute, of: node) as? String,
+                    ])
+                }
+                guard let parent = try attribute(kAXParentAttribute, of: node),
+                      CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+                node = parent as! AXUIElement
+            }
+        }
+
+        func contents(of element: AXUIElement) throws -> (String, NSRange) {
+            guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
+            var selection = CFRange()
+            guard try value(kAXSelectedTextRangeAttribute, of: element, type: .cfRange, into: &selection),
+                  selection.location >= 0, selection.length >= 0 else {
+                WriteTrace.note(.invalidSelection)
+                throw EditorError.unreadable
+            }
+            let selected = try attribute(kAXSelectedTextAttribute, of: element) as? String
+            guard let text = try attribute(kAXValueAttribute, of: element) as? String,
+                  selection.location <= text.utf16.count,
+                  selection.length <= text.utf16.count - selection.location else {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            }
+            let range = NSRange(location: selection.location, length: selection.length)
+            guard let indices = AccessibilityField.exactRange(range, in: text) else {
+                WriteTrace.note(.invalidBoundary)
+                throw EditorError.unreadable
+            }
+            if let selected, !text[indices].utf8.elementsEqual(selected.utf8) {
+                WriteTrace.note(.inconsistentSelection)
+                throw EditorError.changed
+            }
+            return (text, range)
+        }
+
+        func attribute(_ key: String, of element: AXUIElement) throws -> CFTypeRef? {
+            try limitTimeout(on: element)
+            var result: CFTypeRef?
+            var status = AXUIElementCopyAttributeValue(element, key as CFString, &result)
+            #if TYPEEE_LOCAL_DIAGNOSTICS
+            if status != .success {
+                switch key {
+                case kAXFocusedUIElementAttribute: WriteTrace.note(.focusMissing, status: status)
+                case kAXSelectedTextRangeAttribute: WriteTrace.note(.axReadRange, status: status)
+                case kAXValueAttribute: WriteTrace.note(.axReadValue, status: status)
+                case kAXSelectedTextAttribute: WriteTrace.note(.axReadSelection, status: status)
+                default:
+                    if status != .noValue && status != .attributeUnsupported {
+                        let step: WriteTrace.Step = switch key {
+                        case kAXRoleAttribute: .axRole
+                        case kAXSubroleAttribute: .axSubrole
+                        case kAXDescriptionAttribute: .axDescription
+                        case kAXRoleDescriptionAttribute: .axRoleDescription
+                        case kAXIdentifierAttribute: .axIdentifier
+                        case kAXParentAttribute: .axParent
+                        case kAXSelectedTextRangesAttribute: .axReadRanges
+                        default: .axRead
+                        }
+                        WriteTrace.note(step, status: status)
+                    }
+                }
+            }
+            #endif
+            if status == .failure {
+                // Retry this single key on the same element. Never combine a
+                // metadata check with a read of the document's contents.
+                try limitTimeout(on: element)
+                var values: CFArray?
+                status = AXUIElementCopyMultipleAttributeValues(element, [key] as CFArray, [], &values)
+                if status == .success {
+                    (status, result) = AttributeReadback.decode(values as? [AnyObject])
+                }
+                WriteTrace.note(.axAlternate, status: status)
+                if status == .failure && AttributeReadback.optionalKeys.contains(key) {
+                    try limitTimeout(on: element)
+                    var names: CFArray?
+                    if AXUIElementCopyAttributeNames(element, &names) == .success,
+                       let supported = names as? [String], AttributeReadback.unlistedOptional(key, supported: supported) {
+                        WriteTrace.note(.axUnlisted)
+                        return nil
+                    }
+                }
+            }
+            switch status {
+            case .success: return result
+            case .attributeUnsupported, .noValue: return nil
+            default: throw EditorError.unreadable
+            }
+        }
+
+        func canSet(_ key: String, on element: AXUIElement) throws -> Bool {
+            try limitTimeout(on: element)
+            var settable: DarwinBoolean = false
+            let status = AXUIElementIsAttributeSettable(element, key as CFString, &settable)
+            if status != .success {
+                WriteTrace.note(key == kAXSelectedTextRangeAttribute ? .axRangeSettable : .axTextSettable,
+                                status: status)
+            }
+            switch status {
+            case .success: return settable.boolValue
+            case .attributeUnsupported, .noValue: return false
+            case .failure where key == kAXSelectedTextAttribute: return false
+            default: throw EditorError.unreadable
+            }
+        }
+
+        func value<T: BitwiseCopyable>(_ key: String, of element: AXUIElement,
+                                       type: AXValueType, into result: inout T) throws -> Bool {
+            guard let ref = try attribute(key, of: element), CFGetTypeID(ref) == AXValueGetTypeID() else {
+                return false
+            }
+            return AXValueGetValue(ref as! AXValue, type, &result)
+        }
+
+        func windowFrame(of element: AXUIElement) throws -> NSRect? {
+            guard let ref = try attribute(kAXWindowAttribute, of: element),
+                  CFGetTypeID(ref) == AXUIElementGetTypeID(), let primary = NSScreen.screens.first else { return nil }
+            let window = ref as! AXUIElement
+            var origin = CGPoint.zero
+            var size = CGSize.zero
+            guard try value(kAXPositionAttribute, of: window, type: .cgPoint, into: &origin),
+                  try value(kAXSizeAttribute, of: window, type: .cgSize, into: &size) else { return nil }
+            // AX measures down from the primary display's upper left. AppKit measures up.
+            return NSRect(x: origin.x, y: primary.frame.maxY - origin.y - size.height,
+                          width: size.width, height: size.height)
+        }
+    }
+}

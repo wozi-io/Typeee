@@ -1,0 +1,105 @@
+# Typeee for Mac
+
+Typeee proofreads the text in the field where you’re writing. It runs in the menu bar on Apple silicon Macs with macOS 26 or later. See the [2.0.0 release notes](docs/releases/2.0.0.html) for setup and changes from v1.
+
+## Run locally
+
+Use an Apple silicon Mac with Xcode and Swift 6.2 or later. Run these commands from the repository root.
+
+```sh
+bash scripts/build-local.sh
+open .build/Typeee.app
+```
+
+The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an existing Typeee installation and its Keychain entries alone. Quit the running development copy before rebuilding it. The default ad-hoc signature can change with each build, which can invalidate the old permission entry. If you have an Apple Development identity, set `TYPEEE_LOCAL_SIGN_IDENTITY` to that same identity on each build to keep the signing identity consistent.
+
+1. Open System Settings from the welcome screen and allow Typeee to access other apps. Setup checks once a second and when you return. Click the refresh arrow to check immediately. If access is already on, choose Relaunch Typeee. If the entry is stale after a rebuild, use Show in Finder to locate this copy. Remove the old Typeee entry in System Settings, drag the current app into the list, and enable it. On versions that offer per-app access, allow the apps you write in.
+2. Choose **Apple Foundation Models** to proofread on this Mac without a key, server address or model ID. On macOS 26, enable Apple Intelligence in System Settings. On macOS 27, it’s included automatically on eligible Macs.
+
+   If the model isn’t ready, match Siri’s language to your Mac’s primary language, including the regional variant. You can leave **Region** unchanged. See [how to check the languages, finish the download and retest](docs/apple-foundation-models.md).
+
+   For OpenAI, OpenRouter, Amazon Bedrock or another OpenAI-compatible server, enter your key and an available model ID. For Bedrock, enter the region. Use a short-term key where possible. Long-term keys expire on the date chosen in AWS and should have only the permissions the model requires. A local server on `localhost`, `127.0.0.1` or `::1` may use HTTP and omit the key.
+3. **Test** proofreads a sample and shows the result and elapsed time. **Connect** saves the provider and any required key. To switch later, open **Settings → AI provider**. Click the practice text and double-tap **Right Shift**. You can change the shortcut later in Settings.
+
+Select part of a field to limit the fix to that selection. With no selection, Typeee attempts the whole editable field. The limit is 4,000 characters.
+
+## Settings
+
+Open **Settings** from the menu bar to change the double-tap shortcut or turn on **Open at login**. Choose **Writing style** to edit your instructions, reset them or read the full prompt. **About & Updates** shows the version, privacy details and update options.
+
+In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word and ⌘G or ⇧⌘G to move between matches. **Copy All** copies the full list. To merge a list, choose **Paste…** or **Paste Words…**, paste with ⌘V, then review the skipped lines. Choose **Add Words** and **Save** to keep the additions for this provider. ⌘Return confirms either step. **Clear All…** asks for confirmation before deleting saved words.
+
+## Live corrections in the text field
+
+The floating bubble shows **Fixing…** while words change directly in your editor. As the model responds, Typeee matches the corrected passage to the text that follows it, leaving the unfinished part in place. If the match is ambiguous, Typeee waits for more text. A short correction may appear all at once.
+
+- **Apple Foundation Models** streams the correction on this Mac.
+- **OpenAI, OpenRouter and compatible servers** can stream a single text response through Chat Completions. Typeee waits for the complete reply when Extra JSON requests multiple choices, non-text output, `audio` or `best_of`. A server may also send one ordinary JSON reply to a streaming request.
+- **Amazon Bedrock** needs a model that supports streaming. The setup test uses `Converse` with `bedrock:InvokeModel`. Live corrections use `ConverseStream` with `bedrock:InvokeModelWithResponseStream`. Check [both AWS permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html) if the sample works but a live fix fails.
+
+Typeee sends at most one request per fix. If the provider rejects streaming, Typeee reports the error without retrying or switching models. When the whole reply arrives before a usable partial, Typeee may apply separate word changes in sequence after validation.
+
+Typing, clicking in your editor or switching apps cancels the fix. After an interruption or a failed response, Typeee tries to restore the original passage and selection only if the same field still matches its last verified edit. If that check fails, review the field. **Copy Original** lets you recover the passage without overwriting newer typing.
+
+When **Fixed** appears, double-tap your shortcut again or click **Undo** to restore the entire passage in one step. Hovering over the bubble pauses the five-second timer. Your editor’s own Undo command may step through individual changes.
+
+The [local activity log](#local-activity-log) records `First inline correction verified` and `firstPreviewMs` for the first intermediate edit. Compare it with `Received correction` to see whether the field changed before the full reply arrived. Later intermediate edits show `Inline correction updated`. If the fix stops, look for `Restored original after interrupted correction` or `Editor changed during correction, original available`. The log omits partial text.
+
+## Privacy and editing limits
+
+With **Apple Foundation Models**, Typeee creates a fresh on-device session for each fix. The text, instructions and matching spelling hints stay on your Mac. After the system model downloads, proofreading works offline. If the model is unavailable or declines the request, Typeee stops. It never switches to a cloud provider automatically.
+
+When you choose a server, Typeee sends the target text, instructions and any matching spelling hints directly to that server. That provider’s terms and account settings govern what it retains. OpenRouter supports requiring zero data retention through the account or individual request options. Keep credentials in the key field. Extra JSON and your writing instructions are stored as ordinary settings.
+
+Typeee saves settings, credentials in this Mac’s Keychain and encrypted dictionary spellings for each provider endpoint. **Local development builds automatically save original and corrected text** in the [local activity log](#local-activity-log). Distribution builds omit that log. They use Sparkle to check GitHub for updates automatically by default. GitHub can see request metadata such as your IP address and app version. System profiling is disabled. Sparkle keeps update settings and the last check time. Sparkle and macOS can write operational diagnostics to the system log.
+
+The personal dictionary saves only starred spellings by default. A star after an unusual word, as in `Typeee*`, teaches the spelling. A final correction such as `Try type today. *Typeee` can replace an unambiguous earlier word locally. Undo cancels a pending addition. Review, edit, delete or clear entries under Personal dictionary in Settings. Automatic learning is optional and off by default. With the dictionary disabled, star commands still work for the current fix without saving words or sending spelling hints.
+
+Typeee checks the focused field, selection and text before sending a request and before each edit. It reads the field back after every change and checks the complete reply before finishing. If the editor cannot apply a complete correction, Typeee may offer **Copy Fix**. Changes use plain text, so styling, links and interactive mentions in the replaced range may be lost.
+
+When AppKit reports no process ID for the active editor, Typeee asks Accessibility for the focused application. The process must match the original app and its bundle before Typeee reads a field.
+
+Typeee can work in any app that exposes an editable text field, its text and a selection range that Typeee can set and verify. This includes editable combo boxes and custom controls that report they are editable. VS Code and Cursor support multiline selections and whole fields under the same rules.
+
+Typeee skips macOS Secure Input, secure text controls and fields labelled as sensitive, such as passwords, PINs, verification codes and API keys. It checks field metadata before reading the text. An app that exposes an unlabelled secret as ordinary text can defeat this check.
+
+When a field allows selection but blocks direct writes, Typeee uses one Paste command per verified change. It prefers an enabled **Edit → Paste** menu item. When that menu item is unavailable, it can send Command-V directly to the same app if it can identify the correct key for the current keyboard layout. It never sends Return. If neither method is safe, Typeee stops pasting.
+
+For each paste, Typeee temporarily places the changed text on the clipboard with transient and concealed markers. It restores the saved formats unless something newer was copied. Clipboard managers may ignore these markers. macOS can ask for clipboard access. Typeee never automatically replays an attempted edit.
+
+| Context | Local behavior and reason |
+| --- | --- |
+| TextEdit, Messages, Paseo and Codex | These editors can expose writable selections while a direct text write leaves the field unchanged. Typeee verifies each pasted change before continuing. |
+| WeChat | The message field allows Typeee to select text but rejects direct text writes. Typeee verifies each pasted change. |
+| Terminal, iTerm, Ghostty, Warp, Termius and other known terminals | Blocked before focus lookup to avoid reading shell history or editing commands. |
+| Embedded terminals | Checks Accessibility metadata on the field and its ancestors before reading. Terminal, shell, REPL and console indicators block editing. Unlabelled or localized panes may evade this check. |
+
+## Local activity log
+
+In the development build, choose **Typeee → Debug Log → Open Log**. Everything is in `~/Library/Logs/Typeee-Local/activity.private.jsonl`. **Show in Finder** reveals the file. **Delete Log** clears both the correction history and usage details. The next event starts a new file.
+
+Each line is one JSON object. For evaluation, filter for `event == "fix"` with both `original` and `corrected`. The row includes the selected passage or full field you triggered, the suggestion, provider, model ID when applicable, outcome, duration in milliseconds and diagnostic steps. Review the suggestion before treating it as a reference answer.
+
+Usage events such as startup, access checks, failed requests and cancellations carry no text pair. An Undo row links back to the correction through `fixID` without saving the text again. Ordinary typing, partial results and setup tests are excluded.
+
+This owner-only **plain text** file stays on the Mac and grows until deleted. It is excluded from backup. Any sensitive details in the passage are saved as written. Typeee never uploads the log. Build with `bash scripts/build-local.sh release --no-diagnostics` to omit the logger. Run `swift test -Xswiftc -DTYPEEE_LOCAL_DIAGNOSTICS` to test it.
+
+## Local verification
+
+```sh
+swift test -Xswiftc -warnings-as-errors
+TYPEEE_RENDER_UI=1 swift test --filter VisualTests
+TYPEEE_TEST_APPLE_MODEL=1 swift test --filter liveAppleProviderTest
+TYPEEE_TEST_APPLE_STREAM=1 swift test --filter inlineAppleStreamingTiming
+sh scripts/test-ax.sh
+sh scripts/test-provider.sh
+```
+
+The tests use synthetic fixtures. Visual tests render offscreen windows, menu icons and the HUD into a temporary folder. The Accessibility smoke test uses a controlled text view. Cross-process checks run only when macOS permits the test runner to control the fixture. Both opt-in Apple tests require a [ready on-device model](docs/apple-foundation-models.md). The provider test checks repeated corrections with and without automatic learning. The streaming test uses a hidden text editor to measure the first change, validation and final application in milliseconds. It reports the write count and checks that Undo restores the original sample. The server provider test uses a private loopback server and Python 3’s standard library. No cloud credentials are needed.
+
+## Before release
+
+See the [release guide](docs/distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify the signed v1 upgrade and clean install, settle the paid-user transition, review privacy requirements and complete the editor, live provider, quality and latency [acceptance checks](docs/mvp-requirements.md).
+
+[MIT license](LICENSE)
+

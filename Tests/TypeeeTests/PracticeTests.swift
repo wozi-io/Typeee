@@ -1,0 +1,275 @@
+import AppKit
+import Testing
+import TypeeeCore
+@testable import Typeee
+
+@MainActor
+private final class PracticeWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+}
+
+private struct TestCredentials: CredentialStore {
+    func read(_ identity: String) throws -> String {
+        #expect(identity != Preset.foundationModels.defaults.identity)
+        return ""
+    }
+    func save(_ key: String, for identity: String) throws { Issue.record("Practice must never store a credential") }
+}
+
+@MainActor
+private final class TestHUD: FixHUD {
+    var onHover: ((Bool) -> Void)?
+    var onAction: (() -> Void)?
+    var containsMouse = false
+    var triggerName = ""
+    var learned: String?
+    var state: HUD.State?
+    func show(_ state: HUD.State, near: NSRect?) { self.state = state }
+    func hide() { state = nil }
+}
+
+@MainActor
+struct PracticeTests {
+    @Test func providerLabelsFollowTheirActualEndpoint() {
+        var storage = Preset.openRouter.defaults
+        #expect(Preset.resolve(storage) == .openRouter)
+        storage.baseURL = "https://example.org/v1"
+        #expect(Preset.resolve(storage) == .custom)
+        #expect(Preset.resolve(Preset.bedrock.defaults) == .bedrock)
+    }
+
+    @Test func dictionaryDefaultsAndOptOut() throws {
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        #expect(model.dictionaryEnabled)
+        #expect(!model.learning)
+        model.learning = true
+        model.dictionaryEnabled = false
+        #expect(!model.learning)
+        let reopened = AppModel(preferences: preferences, credentials: TestCredentials())
+        #expect(!reopened.learning)
+        #expect(!reopened.dictionaryEnabled)
+    }
+
+    @Test func appleProviderPersistsWithoutSavingAnAPIKey() throws {
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.stage = .provider
+        var settings = Preset.foundationModels.defaults
+        #expect(settings.baseURL.isEmpty && settings.model.isEmpty && settings.extraJSON.isEmpty)
+        #expect(Preset.foundationModels.keyPage == nil)
+        settings.instructions = "Use British spelling."
+        #expect(throws: ProviderError.invalidURL) {
+            try model.connect(settings, preset: .custom, key: "")
+        }
+        try model.connect(settings, preset: .foundationModels, key: "")
+        #expect(model.stage == .practice)
+        let reopened = AppModel(preferences: preferences, credentials: TestCredentials())
+        #expect(reopened.preset == .foundationModels)
+        #expect(reopened.provider == settings)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TYPEEE_TEST_APPLE_MODEL"] == "1"))
+    func liveAppleProviderTest() async throws {
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        let original = model.provider
+        let settings = Preset.foundationModels.defaults
+        let client = ProviderClient()
+        for _ in 0..<3 {
+            let sample = try await model.test(settings, preset: .foundationModels, key: "")
+            #expect(!sample.isEmpty)
+            let question = "Are you free tomorrow? 😊"
+            #expect(try await client.correct(question, settings: settings, key: "") == question)
+            let learned = try await client.proofread(
+                "  Please send teh file to @alex at 5:30.\n", settings: settings, key: "", knownWords: []
+            )
+            #expect(learned.text == "  Please send the file to @alex at 5:30.\n")
+        }
+        #expect(model.provider == original)
+    }
+
+    enum PreviewOutcome: CaseIterable { case success, interrupt, invalidReply, userTyping }
+
+    @Test(arguments: PreviewOutcome.allCases)
+    func streamingUpdatesOnlyTheSelectionAndProtectsSubsequentTyping(outcome: PreviewOutcome) async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.preset = .foundationModels
+        model.provider = Preset.foundationModels.defaults
+        model.stage = .practice
+        model.access = .working
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "Try teh example 👋🏾"
+        #expect(window.makeFirstResponder(field))
+        let original = NSRange(location: 4, length: 11)
+        field.setSelectedRange(original)
+        model.practiceView = field
+
+        let hud = TestHUD()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var late: FixController.Preview?
+        var requests = 0
+        let flow = FixController(model: model, hud: hud) { text, _, _, _, _, preview in
+            requests += 1
+            #expect(text == "teh example")
+            late = preview
+            preview?("the exam")
+            for await _ in gate { break }
+            if outcome == .invalidReply { throw ProviderError.unusableReply }
+            return ("the example", [])
+        }
+        defer { release.finish(); flow.interrupt(silent: true) }
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        flow.activityLog = ReplacementLog(directory: directory)
+        #endif
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(3)
+        // Only “the exam” has arrived. The untouched suffix and the surrounding field
+        // must remain in place while the request is still suspended.
+        let partial = "Try the example 👋🏾"
+        while model.working && field.string != partial && .now < until { await Task.yield() }
+        try #require(field.string == partial)
+        #expect(model.working)
+        guard case .working = hud.state else { Issue.record("Expected the working indicator"); return }
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #expect(!flow.activityLog.hasFile)
+        #endif
+        switch outcome {
+        case .userTyping:
+            // The host can process the key before the passive listener reports it.
+            field.insertText("!", replacementRange: NSRange(location: NSMaxRange(original), length: 0))
+            try #require(field.string == "Try the example! 👋🏾")
+            flow.interrupt()
+        case .interrupt:
+            flow.interrupt()
+        case .success, .invalidReply:
+            break
+        }
+        release.finish()
+        while model.working && .now < until { await Task.yield() }
+        try #require(!model.working)
+        late?("stale preview ")
+        await Task.yield()
+        #expect(requests == 1)
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        let samples = try flow.activityLog.entries()
+        if outcome != .success {
+            #expect(samples.allSatisfy { $0.original == nil && $0.corrected == nil })
+        } else {
+            try #require(samples.count == 1)
+            #expect(samples[0].original == "teh example")
+            #expect(samples[0].corrected == "the example")
+            #expect(samples[0].outcome == .applied)
+            #expect(samples[0].provider == Preset.foundationModels.rawValue)
+        }
+        #endif
+        switch outcome {
+        case .userTyping:
+            #expect(field.string == "Try the example! 👋🏾")
+            #expect(field.selectedRange() == NSRange(location: NSMaxRange(original) + 1, length: 0))
+            #expect(!model.complete)
+        case .interrupt, .invalidReply:
+            #expect(field.string == "Try teh example 👋🏾")
+            #expect(field.selectedRange() == original)
+            #expect(!model.complete)
+        case .success:
+            #expect(field.string == "Try the example 👋🏾")
+            #expect(model.complete)
+            guard case .fixed = hud.state else { Issue.record("No Undo offer"); return }
+            flow.trigger()
+            while model.working && .now < until { await Task.yield() }
+            try #require(!model.working)
+            #expect(field.string == "Try teh example 👋🏾")
+            #expect(requests == 1)
+            guard case .notice("Original restored") = hud.state else { Issue.record("No undo confirmation"); return }
+            #if TYPEEE_LOCAL_DIAGNOSTICS
+            #expect(try flow.activityLog.entries().filter { $0.original != nil }.count == 1)
+            #endif
+        }
+    }
+
+    @Test(arguments: [Preset.openAI, .foundationModels])
+    func fullPracticeAndSecondTapUndo(_ preset: Preset) async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.preset = preset
+        model.provider = preset.defaults
+        model.stage = .practice
+        model.access = .working
+        let hud = TestHUD()
+        var requests = 0
+        let flow = FixController(model: model, hud: hud) { text, settings, key, _, _, _ in
+            #expect(settings.kind == preset.defaults.kind)
+            #expect(key.isEmpty)
+            #expect(text == "teh")
+            requests += 1
+            return ("the", [])
+        }
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        flow.activityLog = ReplacementLog(directory: directory)
+        #endif
+        var openedSetup = false
+        flow.showSettings = { openedSetup = true }
+        flow.trigger()
+        #expect(openedSetup)
+        #expect(requests == 0)
+
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "Try teh example 👋🏾"
+        #expect(window.makeFirstResponder(field))
+        field.setSelectedRange(NSRange(location: 4, length: 3))
+        model.practiceView = field
+        flow.trigger()
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(2)
+        while model.working && .now < until { await Task.yield() }
+        #expect(requests == 1)
+        #expect(model.complete)
+        #expect(model.stage == .finished)
+        #expect(field.string == "Try the example 👋🏾")
+        #expect(field.selectedRange() == NSRange(location: 7, length: 0))
+        guard case .fixed = hud.state else { Issue.record("No Undo offer"); return }
+        flow.trigger()
+        while model.working && .now < until { await Task.yield() }
+        #expect(field.string == "Try teh example 👋🏾")
+        #expect(requests == 1)
+        guard case .notice("Original restored") = hud.state else { Issue.record("No undo confirmation"); return }
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        let samples = try flow.activityLog.entries()
+        try #require(samples.count == 2)
+        #expect(samples[0].event == "fix" && samples[1].event == "undo")
+        #expect(samples[1].fixID == samples[0].id)
+        #expect(samples[0].steps.contains { $0.contains(WriteTrace.Step.accepted.rawValue) })
+        #expect(samples[1].outcome == .restored && samples[1].original == nil)
+        #expect(samples[0].original == "teh")
+        #expect(samples[0].corrected == "the")
+        #expect(samples[0].outcome == .applied)
+        #expect(samples[0].provider == preset.rawValue)
+        #endif
+        flow.interrupt(silent: true)
+    }
+}
+

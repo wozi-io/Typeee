@@ -1,0 +1,317 @@
+import AppKit
+import SwiftUI
+import TypeeeCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let model = AppModel()
+    private let listener = KeyListener()
+    private lazy var fixes = FixController(model: model)
+    private var status: NSStatusItem!
+    private var window: NSWindow?
+    private var watch: Task<Void, Never>?
+    private var suspensions = Set<Notification.Name>()
+    private var locked: Bool { !suspensions.isEmpty }
+    private var lastIcon: String?
+    private var checkedAccess = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installEditingCommands()
+        WriteTrace.event(.launched)
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        ReplacementLog.shared.onChange = { [weak self] in
+            self?.lastIcon = nil
+            self?.refreshMenu()
+        }
+        #endif
+        listener.key = model.trigger
+        listener.onTrigger = { [weak self] in
+            guard let self, !self.locked else { return }
+            self.fixes.trigger()
+        }
+        listener.onInterrupt = { [weak self] mouse in self?.fixes.interrupt(mouse: mouse) }
+        fixes.showSettings = { [weak self] in self?.present() }
+        fixes.statusChanged = { [weak self] in self?.refreshMenu() }
+        #if TYPEEE_DISTRIBUTION
+        model.updates.start(whenIdle: { [weak self] in
+            guard let self else { return false }
+            return !locked && !model.working
+        }, refreshMenu: { [weak self] in
+            self?.lastIcon = nil
+            self?.refreshMenu()
+        })
+        #endif
+        model.onChange = { [weak self] in
+            guard let self else { return }
+            self.listener.key = self.model.trigger
+            self.refreshMenu()
+            self.resize()
+        }
+        model.onDictionaryChange = { [weak self] in self?.fixes.interrupt(silent: true) }
+        model.close = { [weak self] in self?.window?.performClose(nil) }
+        model.refreshAccess = { [weak self] in self?.refreshAccess() }
+        model.relaunch = { [weak self] in self?.relaunch() }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(suspend), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(suspend), name: NSWorkspace.willSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(resume), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(self, selector: #selector(suspend), name: .init("com.apple.screenIsLocked"), object: nil)
+        distributed.addObserver(self, selector: #selector(resume), name: .init("com.apple.screenIsUnlocked"), object: nil)
+        center.addObserver(self, selector: #selector(resume), name: NSWorkspace.didWakeNotification, object: nil)
+        checkAccess()
+        refreshMenu()
+        if !model.complete { present() }
+        watch = Task {
+            while !Task.isCancelled {
+                let interval = Access.pollInterval(visible: window?.isVisible == true, status: model.access)
+                do { try await Task.sleep(for: interval) } catch { break }
+                if !locked { checkAccess() }
+            }
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard status != nil, !locked else { return }
+        checkAccess()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        PasteboardLease.restoreOutstanding()
+        listener.stop()
+        fixes.interrupt(silent: true)
+        watch?.cancel()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        present()
+        return true
+    }
+
+    @objc private func appChanged(_ notification: Notification) {
+        if model.working { fixes.interrupt(focusChanged: true) }
+    }
+
+    @objc private func suspend(_ notification: Notification) {
+        suspensions.insert(notification.name)
+        listener.stop()
+        fixes.interrupt(silent: true)
+    }
+
+    @objc private func resume(_ notification: Notification) {
+        switch notification.name {
+        case NSWorkspace.didWakeNotification: suspensions.remove(NSWorkspace.willSleepNotification)
+        case NSWorkspace.sessionDidBecomeActiveNotification: suspensions.remove(NSWorkspace.sessionDidResignActiveNotification)
+        default: suspensions.remove(.init("com.apple.screenIsLocked"))
+        }
+        if !locked { checkAccess() }
+    }
+
+    private func checkAccess(logRequest: Bool = false) {
+        guard !locked else { return }
+        let trusted = AXIsProcessTrusted()
+        let readable = Access.canRead()
+        let next = Access.status(
+            trusted: trusted, readable: readable, paused: model.paused,
+            startListener: { listener.start() }
+        )
+        if next != .working {
+            listener.stop()
+            if model.access == .working { fixes.interrupt(silent: true) }
+        }
+        let previous = model.access
+        model.receiveAccess(next)
+        if !checkedAccess || logRequest || previous != next {
+            checkedAccess = true
+            let step: WriteTrace.Step = switch next {
+            case .working: .permissionGranted
+            case .broken: .permissionBroken
+            case .missing: .permissionMissing
+            case .shortcutUnavailable: .shortcutUnavailable
+            }
+            WriteTrace.event(step, .access(trusted: trusted, readable: readable, listening: listener.running, paused: model.paused))
+        }
+        if previous != next {
+            lastIcon = nil
+            refreshMenu()
+            resize()
+        }
+    }
+
+    private func refreshAccess() {
+        guard !locked, !model.checkingAccess else { return }
+        model.requestedAccess = true
+        model.checkingAccess = true
+        model.relaunchFailed = false
+        Task { [weak self] in
+            guard let self else { return }
+            self.checkAccess(logRequest: true)
+            // Keep feedback visible for a fast unsuccessful check. A successful
+            // read advances onboarding immediately, without waiting for animation.
+            if self.model.access != .working {
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            self.model.checkingAccess = false
+        }
+    }
+
+    private func relaunch() {
+        guard !model.working else { return }
+        model.relaunchFailed = false
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        Task {
+            do {
+                let replacement = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
+                guard replacement.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+                    model.relaunchFailed = true
+                    return
+                }
+                NSApp.terminate(nil)
+            } catch { model.relaunchFailed = true }
+        }
+    }
+
+    // Accessory apps have no default Edit menu. Route shortcuts through the
+    // first responder so SecureField, TextEditor and the practice view keep native editing.
+    private func installEditingCommands() {
+        let main = NSMenu()
+        let application = NSMenu(title: "Typeee")
+        application.addItem(withTitle: "Settings…", action: #selector(present), keyEquivalent: ",").target = self
+        application.addItem(withTitle: "Quit Typeee", action: #selector(quit), keyEquivalent: "q").target = self
+        main.addItem(withTitle: "Typeee", action: nil, keyEquivalent: "").submenu = application
+        let file = NSMenu(title: "File")
+        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        main.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        NSApp.mainMenu = main
+    }
+
+    private func refreshMenu() {
+        let attention = model.access != .working
+        let icon = model.paused ? "Paused" : attention ? "NeedsAttention" : model.working ? "Working" : "Ready"
+        if lastIcon == icon { return }
+        lastIcon = icon
+        if let button = status.button {
+            let image = typeeeImage("MenuBarIcon" + icon)
+            image.size = NSSize(width: 18, height: 18)
+            button.image = image
+            button.toolTip = "Typeee"
+            button.setAccessibilityLabel("Typeee")
+        }
+        let menu = NSMenu()
+        func add(_ title: String, _ selector: Selector, _ shortcut: String = "") {
+            menu.addItem(withTitle: title, action: selector, keyEquivalent: shortcut).target = self
+        }
+        if attention {
+            add("Fix Typeee’s Access…", #selector(present))
+            menu.addItem(.separator())
+        }
+        add(model.paused ? "Resume Typeee" : "Pause Typeee", #selector(pause))
+        add("Settings…", #selector(present), ",")
+        #if TYPEEE_DISTRIBUTION
+        if model.updates.reminder && !model.working { add("Update Available…", #selector(showUpdate)) }
+        #endif
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        addDebugMenu(to: menu)
+        #endif
+        menu.addItem(.separator())
+        add("Quit Typeee", #selector(quit), "q")
+        status.menu = menu
+    }
+
+    #if TYPEEE_LOCAL_DIAGNOSTICS
+    private func addDebugMenu(to menu: NSMenu) {
+        let log = ReplacementLog.shared
+        let submenu = NSMenu(title: "Debug Log")
+        menu.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
+        if log.fileError {
+            submenu.addItem(withTitle: "Couldn’t update the local log", action: nil, keyEquivalent: "").isEnabled = false
+            submenu.addItem(.separator())
+        }
+        if log.hasFile {
+            submenu.addItem(withTitle: "Open Log", action: #selector(openLog), keyEquivalent: "").target = self
+            submenu.addItem(withTitle: "Show in Finder", action: #selector(revealLog), keyEquivalent: "").target = self
+            submenu.addItem(withTitle: "Delete Log", action: #selector(deleteLog), keyEquivalent: "").target = self
+        } else {
+            submenu.addItem(withTitle: "No attempts yet", action: nil, keyEquivalent: "").isEnabled = false
+        }
+    }
+
+    @objc private func openLog() {
+        guard let editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
+            revealLog()
+            return
+        }
+        NSWorkspace.shared.open([ReplacementLog.shared.file], withApplicationAt: editor,
+                                configuration: NSWorkspace.OpenConfiguration())
+    }
+    @objc private func revealLog() { NSWorkspace.shared.activateFileViewerSelecting([ReplacementLog.shared.file]) }
+    @objc private func deleteLog() { ReplacementLog.shared.delete() }
+    #endif
+
+    #if TYPEEE_DISTRIBUTION
+    @objc private func showUpdate() { model.updates.check() }
+    #endif
+
+    @objc private func pause() {
+        model.paused.toggle()
+        if model.paused { listener.stop(); fixes.interrupt(silent: true) }
+        else { checkAccess() }
+        refreshMenu()
+    }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func present() {
+        if model.complete { model.stage = .settings }
+        if window == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 460),
+                                  styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.title = "Typeee"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.isReleasedWhenClosed = false
+            window.isRestorable = false
+            window.delegate = self
+            let host = NSHostingView(rootView: RootView(model: model))
+            host.sizingOptions = []
+            host.safeAreaRegions = []
+            window.contentView = host
+            self.window = window
+            resize()
+            window.center()
+        }
+        resize()
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        if model.stage == .practice, let field = model.practiceView { window?.makeFirstResponder(field) }
+    }
+
+    private func resize() {
+        guard let window else { return }
+        let settings = model.stage == .settings
+        window.title = settings ? "Typeee Settings" : "Typeee"
+        let height = settings ? SettingsPage.height(for: model.access) : 460
+        let old = window.frame
+        window.setFrame(NSRect(x: old.midX - 240, y: old.maxY - height, width: 480, height: height), display: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        self.window = nil
+        if model.complete {
+            model.stage = .settings
+        }
+    }
+}
+

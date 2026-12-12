@@ -1,0 +1,341 @@
+import AppKit
+
+/// One nonactivating panel follows the screen of the original edit, even in full screen.
+@MainActor
+final class HUD {
+    enum State {
+        case working
+        case fixed
+        case unchanged
+        case notice(String)
+        case failed(String, String?, detail: String? = nil)
+        case notApplied(String, String? = nil, detail: String? = nil)
+    }
+
+    var onHover: ((Bool) -> Void)?
+    var onAction: (() -> Void)?
+    var triggerName = "Right Shift"
+    /// A single eligible spelling proposed for the next result. Saving is deferred until dismissal.
+    var learned: String?
+    var containsMouse: Bool {
+        panel.isVisible && !panel.ignoresMouseEvents && panel.frame.contains(NSEvent.mouseLocation)
+    }
+
+    // Reserve the complete Fixed + Undo row from the very first frame.
+    private static let size = NSSize(width: 167, height: 48)
+    private let panel = HUDPanel()
+    private let surface = HUDSurface()
+    private let face = HUDFace()
+    private let title = NSTextField(labelWithString: "")
+    private let action = HUDButton()
+    private var animation: Task<Void, Never>?
+    private var hovering = false
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    init() {
+        panel.contentView = surface.wrappedInMaterial()
+        surface.hoverChanged = { [weak self] in self?.updateHover() }
+
+        title.lineBreakMode = .byTruncatingTail
+        title.usesSingleLineMode = true
+        surface.addSubview(title)
+        surface.addSubview(face)
+        action.target = self
+        action.action = #selector(performAction)
+        action.font = .hudFont(13)
+        action.isBordered = false
+        action.focusRingType = .none
+        surface.addSubview(action)
+    }
+
+    func show(_ state: State, near rect: NSRect?) {
+        let screen = rect.flatMap { target in
+            NSScreen.screens.filter { $0.frame.intersects(target) }
+                .max { $0.frame.intersection(target).area < $1.frame.intersection(target).area }
+        } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { hide(); return }
+
+        animation?.cancel()
+        let first = !panel.isVisible
+        let initialAlpha = first ? 0.35 : panel.alphaValue
+        let text = configure(state)
+        let origin = NSPoint(x: round(visible.midX - Self.size.width / 2), y: visible.minY + 44)
+        position(at: origin)
+        let moving = !reduceMotion
+        let working: Bool
+        if case .working = state { working = true } else { working = false }
+        let transition = !first && moving
+        if transition {
+            face.settle = 0
+            title.alphaValue = 0
+            action.alphaValue = 0.02
+        }
+        panel.ignoresMouseEvents = false
+        if first {
+            panel.alphaValue = initialAlpha
+            panel.orderFrontRegardless()
+        }
+        action.isEnabled = !action.isHidden
+        updateHover()
+        let start = CACurrentMediaTime()
+        animation = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let elapsed = CACurrentMediaTime() - start
+                if elapsed < 0.30 || panel.alphaValue < 1 {
+                    panel.alphaValue = initialAlpha + (1 - initialAlpha) * easeOut(elapsed / 0.14)
+                }
+                if transition {
+                    let opacity = easeOut(elapsed / 0.14)
+                    title.alphaValue = opacity
+                    action.alphaValue = max(0.02, opacity)
+                    if !working { face.settle = min(elapsed / 0.25, 1) }
+                }
+                if working && moving {
+                    let phase = (elapsed / 1.4).truncatingRemainder(dividingBy: 1)
+                    face.phase = phase
+                    animateLabel(text, phase: phase)
+                } else if elapsed >= 0.25 { return }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    func hide() {
+        animation?.cancel()
+        learned = nil
+        guard panel.isVisible else { return }
+        panel.ignoresMouseEvents = true
+        updateHover()
+        action.isEnabled = false
+        let start = CACurrentMediaTime()
+        let alpha = panel.alphaValue
+        animation = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let t = easeOut((CACurrentMediaTime() - start) / 0.10)
+                panel.alphaValue = alpha * (1 - t)
+                if t == 1 {
+                    panel.orderOut(nil)
+                    title.stringValue = ""
+                    title.toolTip = nil
+                    title.setAccessibilityHelp(nil)
+                    action.toolTip = nil
+                    action.setAccessibilityHelp(nil)
+                    updateHover()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    @objc private func performAction() {
+        action.isEnabled = false
+        onAction?()
+    }
+
+    private func updateHover() {
+        let inside = containsMouse
+        guard hovering != inside else { return }
+        hovering = inside
+        onHover?(inside)
+    }
+
+    private func configure(_ state: State) -> String {
+        defer { learned = nil }
+        let message: String
+        var button: String?
+        var detail: String?
+        switch state {
+        case .working:
+            face.name = "FaceFixing"
+            message = "Fixing…"
+        case .fixed, .unchanged:
+            if case .fixed = state {
+                face.name = "FaceFixed"
+                message = "Fixed"
+                button = "Undo"
+            } else {
+                face.name = "FaceNoChanges"
+                message = "No changes"
+            }
+            if let learned, !learned.isEmpty { detail = "Saving \(learned)" }
+        case .notice(let value):
+            face.name = "FaceNeutral"
+            message = value
+        case .failed(let value, let label, let explanation):
+            face.name = "FaceError"
+            message = label == nil ? value : ""
+            button = label
+            detail = explanation ?? (label == nil ? nil : value)
+        case .notApplied(let value, let label, let explanation):
+            face.name = "FaceNotApplied"
+            message = label == nil ? value : ""
+            button = label
+            detail = explanation ?? (label == nil ? nil : value)
+        }
+        // A recovery action occupies the whole label slot. Retain the cause for hover and VoiceOver.
+        title.toolTip = detail
+        title.setAccessibilityHelp(detail)
+        title.isHidden = message.isEmpty
+        let help = button == "Undo" ? "Double-tap \(triggerName) to undo" : detail
+        action.toolTip = help
+        action.setAccessibilityHelp(help)
+        title.stringValue = message
+        title.font = .hudFont(13, .medium)
+        title.textColor = .labelColor
+        title.alphaValue = 1
+        action.title = button ?? ""
+        action.alphaValue = 1
+        action.isHidden = button == nil
+        return message
+    }
+
+    #if DEBUG
+    /// Render the same panel content offscreen, without ordering a window or starting a timer.
+    func preview(_ state: State, phase: Double = 0.35, appearance: NSAppearance? = nil) -> NSView {
+        panel.appearance = appearance
+        let text = configure(state)
+        position(at: .zero)
+        if case .working = state {
+            face.phase = phase
+            animateLabel(text, phase: phase)
+        }
+        return surface
+    }
+    #endif
+
+    private func position(at origin: NSPoint) {
+        let frame = NSRect(origin: origin, size: Self.size)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        face.frame = NSRect(x: 2, y: 2, width: 44, height: 44)
+        title.frame = NSRect(x: 48, y: 16, width: action.isHidden ? 109 : 44, height: 17)
+        // Twelve extra points on each side of the visible button are clickable.
+        let left: CGFloat = title.isHidden ? 38 : 86
+        action.frame = NSRect(x: left, y: 0, width: frame.width - left, height: frame.height)
+    }
+
+    private func animateLabel(_ text: String, phase: Double) {
+        let label = NSMutableAttributedString(string: text, attributes: [.font: NSFont.hudFont(13, .medium)])
+        let dark = surface.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let base = NSColor(white: dark ? 1 : 0, alpha: dark ? 0.70 : 0.58)
+        let full = NSColor(white: dark ? 1 : 0, alpha: dark ? 0.95 : 0.85)
+        let blue = dark ? NSColor(srgbRed: 0.64, green: 0.75, blue: 1, alpha: 1)
+                        : NSColor(srgbRed: 0.21, green: 0.39, blue: 0.95, alpha: 1)
+        for index in 0..<label.length {
+            let p = phase - Double(index) * 0.09 / 1.4
+            let color: NSColor?
+            switch p {
+            case 0.08..<0.17: color = base.blended(withFraction: (p - 0.08) / 0.09, of: blue)
+            case 0.17..<0.26: color = blue.blended(withFraction: (p - 0.17) / 0.09, of: full)
+            case 0.26..<0.48: color = full.blended(withFraction: (p - 0.26) / 0.22, of: base)
+            default: color = base
+            }
+            label.addAttribute(.foregroundColor, value: color ?? base, range: NSRange(location: index, length: 1))
+        }
+        title.attributedStringValue = label
+    }
+}
+
+private extension NSRect {
+    var area: CGFloat { width * height }
+}
+
+private extension NSFont {
+    static func hudFont(_ size: CGFloat, _ weight: Weight = .regular) -> NSFont {
+        let font = systemFont(ofSize: size, weight: weight)
+        guard let desc = font.fontDescriptor.withDesign(.rounded) else { return font }
+        return NSFont(descriptor: desc, size: size) ?? font
+    }
+}
+
+private final class HUDPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+        level = .statusBar
+        isFloatingPanel = true
+        animationBehavior = .none
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isMovable = false
+        isRestorable = false
+        isReleasedWhenClosed = false
+        acceptsMouseMovedEvents = true
+    }
+}
+
+private final class HUDSurface: NSView {
+    var hoverChanged: (() -> Void)?
+    override var isFlipped: Bool { true }
+    override var allowsVibrancy: Bool { false }
+
+    /// Keep the same content and tracking area as the panel resizes between states.
+    func wrappedInMaterial() -> NSView {
+        autoresizingMask = [.width, .height]
+        let radius: CGFloat = 16
+        if #available(macOS 27, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = radius
+            glass.contentView = self
+            return glass
+        }
+
+        let frost = FrostedHUDView()
+        frost.material = .popover
+        frost.blendingMode = .behindWindow
+        frost.state = .active
+        frost.wantsLayer = true
+        frost.layer?.cornerRadius = radius
+        frost.layer?.cornerCurve = .continuous
+        frost.layer?.masksToBounds = true
+        frost.addSubview(self)
+        return frost
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if !trackingAreas.contains(where: { $0.owner === self }) {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { hoverChanged?() }
+    override func mouseExited(with event: NSEvent) { hoverChanged?() }
+}
+
+private final class FrostedHUDView: NSVisualEffectView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer?.borderColor = NSColor.white.withAlphaComponent(dark ? 0.18 : 0.7).cgColor
+        layer?.borderWidth = 1
+    }
+}
+
+private final class HUDButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+    private var attributes: [NSAttributedString.Key: Any] {
+        [.font: NSFont.hudFont(13), .foregroundColor: NSColor.labelColor]
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let box = bounds.insetBy(dx: 12, dy: bounds.midY - 12)
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let alpha = dark ? (isHighlighted ? 0.24 : 0.14) : (isHighlighted ? 0.16 : 0.08)
+        NSColor(white: dark ? 1 : 0, alpha: alpha).setFill()
+        NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
+        let size = (title as NSString).size(withAttributes: attributes)
+        (title as NSString).draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),
+                                  withAttributes: attributes)
+    }
+}

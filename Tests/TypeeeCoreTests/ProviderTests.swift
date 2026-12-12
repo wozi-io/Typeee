@@ -1,0 +1,256 @@
+import Foundation
+import Testing
+@testable import TypeeeCore
+
+private func settings(_ kind: ProviderKind = .openAI) -> ProviderSettings {
+    var value = ProviderSettings()
+    value.kind = kind
+    value.model = kind == .bedrock ? "us.example.test-v1:0" : "vendor/example"
+    return value
+}
+
+private func response(
+    _ kind: ProviderKind, _ text: String, finish: String? = nil
+) throws -> Data {
+    let object: [String: Any]
+    switch kind {
+    case .foundationModels: throw ProviderError.unusableReply
+    case .openAI:
+        object = ["choices": [["message": ["content": text], "finish_reason": finish ?? "stop"]]]
+    case .bedrock:
+        object = [
+            "output": ["message": ["content": [["text": text]]]],
+            "stopReason": finish ?? "end_turn",
+        ]
+    }
+    return try JSONSerialization.data(withJSONObject: object)
+}
+
+private func reply(
+    _ text: String, original: String = "helo", kind: ProviderKind = .openAI,
+    learning: Bool = false, finish: String? = nil
+) throws -> (text: String, terms: [String]) {
+    try ProviderReply.parse(
+        response(kind, text, finish: finish), status: 200, kind: kind, original: original, learning: learning
+    )
+}
+
+private func json(_ request: URLRequest) throws -> [String: Any] {
+    let data = try #require(request.httpBody)
+    return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+}
+
+@Test func openAIRequestPreservesTextAndSeparatesSystemInstructions() throws {
+    var value = settings()
+    let originalIdentity = value.identity
+    value.baseURL = "https://openrouter.ai/api/v1/chat/completions/"
+    value.instructions = "Keep contractions."
+    value.extraJSON = #"{"temperature":0,"provider":{"zdr":true},"max_completion_tokens":800}"#
+    #expect(value.identity == originalIdentity)
+    let request = try value.request("  hi 🦦\n", key: "test")
+    #expect(request.httpMethod == "POST")
+    #expect(request.url?.absoluteString == "https://openrouter.ai/api/v1/chat/completions")
+    #expect(request.timeoutInterval == 15)
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test")
+    let body = try json(request)
+    #expect(Set(body.keys) == ["model", "messages", "stream", "temperature", "provider", "max_completion_tokens"])
+    #expect(body["stream"] as? Bool == false)
+    #expect(body["model"] as? String == value.model)
+    #expect((body["provider"] as? [String: Bool])?["zdr"] == true)
+    let messages = try #require(body["messages"] as? [[String: String]])
+    #expect(messages == [
+        ["role": "system", "content": value.prompt],
+        ["role": "user", "content": "<text>  hi 🦦\n</text>"],
+    ])
+    #expect(value.prompt.contains(value.instructions))
+    #expect(!value.prompt.contains("<names>"))
+}
+
+@Test func bedrockRequestKeepsModelIDInsideThePath() throws {
+    var value = settings(.bedrock)
+    let request = try value.request("teh", key: "test", learning: true)
+    let url = try #require(request.url)
+    #expect(url.scheme == "https")
+    #expect(url.host() == "bedrock-runtime.us-east-1.amazonaws.com")
+    #expect(url.path(percentEncoded: false) == "/model/us.example.test-v1:0/converse")
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test")
+    let body = try json(request)
+    #expect(Set(body.keys) == ["system", "messages"])
+    #expect(body["system"] as? [[String: String]] == [["text": value.learningPrompt]])
+    #expect(value.learningPrompt.contains("<names>"))
+    let messages = try #require(body["messages"] as? [[String: Any]])
+    #expect(messages.first?["role"] as? String == "user")
+    #expect(messages.first?["content"] as? [[String: String]] == [["text": "<text>teh</text>"]])
+    let identity = value.identity
+    value.model = "arn:aws:bedrock:us-east-1:000000000000:inference-profile/demo"
+    let profile = try value.request("teh", key: "test", knownWords: [])
+    #expect(profile.url?.absoluteString.contains("inference-profile%2Fdemo/converse") == true)
+    #expect(value.identity == identity)
+    value.region = "eu-west-1"
+    #expect(value.identity != identity)
+    for bad in ["x@elsewhere.invalid/", "us-east-1.elsewhere.invalid#", "us-east-1:8080", "", "../"] {
+        value.region = bad
+        #expect(value.identity == "")
+        #expect(throws: ProviderError.invalidRegion) { try value.validate(key: "test") }
+    }
+}
+
+@Test func onlyLoopbackAllowsHTTPAndOmittedKey() throws {
+    var value = settings()
+    for host in ["localhost", "127.0.0.1", "[::1]"] {
+        value.baseURL = "http://\(host):8080/v1/"
+        let request = try value.request("teh", key: "")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+    for bad in [
+        "http://localhost.example.com", "http://localhost@other.invalid", "https://a:b@example.com",
+        "https://example.com?a=b", "https://example.com/#abc", "http://127.0.0.1.example",
+        "file:///tmp", "https://", "https://example.com:65536",
+    ] {
+        value.baseURL = bad
+        #expect(throws: ProviderError.invalidURL) { try value.validate(key: "test") }
+        #expect(value.identity == "")
+    }
+    value.baseURL = "https://example.org/v1"
+    #expect(throws: ProviderError.missingKey) { try value.validate(key: "") }
+    #expect(throws: ProviderError.invalidKey) { try value.validate(key: "bad\r\nX-Test: bogus") }
+}
+
+@Test func configurationRejectsOverridesAndCredentials() throws {
+    var value = settings()
+    for invalid in [
+        "[]", "oops", #"{"model":"elsewhere"}"#, #"{"messages":[]}"#, #"{"stream":true}"#,
+        #"{"system":"override"}"#, #"{"api_key":"test"}"#, #"{"Authorization":"test"}"#,
+        #"{"provider":{"values":[{"token":"test"}]}}"#, #"{"note":"https://a:b@example.org"}"#,
+        #"{"other":"https://example.org?token=test"}"#,
+    ] {
+        value.extraJSON = invalid
+        #expect(throws: ProviderError.invalidExtraJSON) { try value.validate(key: "test") }
+    }
+    value.extraJSON = ""
+    value.instructions = String(repeating: "a", count: 2_001)
+    #expect(throws: ProviderError.instructionsTooLong) { try value.validate(key: "test") }
+    value.instructions = ""
+    #expect(throws: ProviderError.emptyText) { _ = try value.request(" \t\n", key: "test") }
+    let long = String(repeating: "🌊", count: 4_001)
+    #expect(throws: ProviderError.tooLong(4_001)) { _ = try value.request(long, key: "test") }
+}
+
+private let httpProviders: [ProviderKind] = [.openAI, .bedrock]
+
+@Test(arguments: httpProviders)
+func malformedResponsesNeverProduceReplacement(_ kind: ProviderKind) throws {
+    for reason in ["length", "content_filter", "error", "guardrail_intervened", "max_tokens", "content_filtered"] {
+        #expect(throws: ProviderError.unusableReply) { _ = try reply("Hi", kind: kind, finish: reason) }
+    }
+    for empty in ["", "  \n ", "\"\""] {
+        #expect(throws: ProviderError.unusableReply) { _ = try reply(empty, kind: kind) }
+    }
+    #expect(throws: ProviderError.server(200)) {
+        _ = try ProviderReply.parse(
+            Data(#"{"error":{"message":"sensitive"}}"#.utf8),
+            status: 200, kind: kind, original: "teh", learning: false
+        )
+    }
+    #expect(throws: ProviderError.unusableReply) {
+        _ = try ProviderReply.parse(Data("{}".utf8), status: 200, kind: kind, original: "teh", learning: false)
+    }
+}
+
+@Test(arguments: httpProviders)
+func failureMappingIsSafeAndDoesNotRetry(_ kind: ProviderKind) async throws {
+    let cases: [(Int, ProviderError)] = [
+        (307, .redirect), (400, .badRequest), (401, .unauthorized), (402, .noCredit), (403, .unauthorized),
+        (404, .unknownModel), (408, .timeout), (429, .rateLimited), (503, .server(503)),
+    ]
+    for (status, expected) in cases {
+        let client = ProviderClient { _ in
+            (Data(#"{"error":{"message":"sensitive"}}"#.utf8), status)
+        }
+        await #expect(throws: expected) {
+            try await client.correct("sensitive", settings: settings(kind), key: "sensitive")
+        }
+        #expect(!expected.localizedDescription.contains("sensitive"))
+    }
+    let offline = ProviderClient { _ in throw URLError(.notConnectedToInternet) }
+    let timeout = ProviderClient { _ in throw URLError(.timedOut) }
+    let cancelled = ProviderClient { _ in throw URLError(.cancelled) }
+    await #expect(throws: ProviderError.offline) {
+        try await offline.correct("teh", settings: settings(kind), key: "test")
+    }
+    await #expect(throws: ProviderError.timeout) {
+        try await timeout.correct("teh", settings: settings(kind), key: "test")
+    }
+    await #expect(throws: CancellationError.self) {
+        try await cancelled.correct("teh", settings: settings(kind), key: "test")
+    }
+}
+
+@Test(arguments: httpProviders)
+func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
+    let fence = String(repeating: "\u{60}", count: 3)
+    #expect(try reply("\(fence)text\nHello\n\(fence)", original: "  helo\n", kind: kind).text == "  Hello\n")
+    #expect(try reply(" “Hello”  ", kind: kind).text == "Hello")
+    #expect(try reply("“Hello”", original: "“Helo”", kind: kind).text == "“Hello”")
+    let original = "This is already correct."
+    #expect(try reply(original, original: original, kind: kind).text == original)
+    for bad in ["Hi", String(repeating: original, count: 3)] {
+        #expect(throws: ProviderError.unsafeReply(bad)) { _ = try reply(bad, original: original, kind: kind) }
+    }
+}
+
+@Test func guardsRejectChangesToProtectedTokens() throws {
+    for (input, output) in [
+        ("https://abc.io", "https://example.org"), ("Hi @Sam", "Hi @Sarah"),
+        ("a@example.org", "b@example.org"), ("5.25", "525"), ("12", "13"),
+    ] {
+        #expect(throws: ProviderError.unsafeReply(output)) { _ = try reply(output, original: input) }
+    }
+    #expect(try reply("See https://abc.io.", original: "see https://abc.io").text == "See https://abc.io.")
+}
+
+@Test(arguments: httpProviders)
+func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
+    let client = ProviderClient { request in
+        let body = try json(request)
+        let system: String?
+        switch kind {
+        case .foundationModels: throw ProviderError.unusableReply
+        case .openAI: system = (body["messages"] as? [[String: String]])?.first?["content"]
+        case .bedrock: system = (body["system"] as? [[String: String]])?.first?["text"]
+        }
+        let prompt = try #require(system)
+        #expect(prompt.hasSuffix("Known words: Typeee"))
+        #expect(!prompt.contains("<names>"))
+        #expect(!prompt.contains("Secret123"))
+        return (try response(kind, "Ask Typeee."), 200)
+    }
+    let text = try await client.correct("ask typee", settings: settings(kind), key: "test",
+                                        knownWords: ["Typeee", "Secret123"])
+    #expect(text == "Ask Typeee.")
+    #expect(throws: ProviderError.unusableReply) {
+        _ = try reply("Ask Typeee.\n<names>Typeee</names>", kind: kind, learning: false)
+    }
+}
+
+@Test(arguments: httpProviders)
+func namesAreParsedBeforeCleanupAndNeverCopied(_ kind: ProviderKind) async throws {
+    let client = ProviderClient { _ in
+        (try response(kind, "Ask Agrima about Typeee.\n<names>Agrima, Typeee</names>"), 200)
+    }
+    let result = try await client.proofread(
+        "ask agrima about typeee.", settings: settings(kind), key: "test", knownWords: ["Typeee"]
+    )
+    #expect(result.terms == ["Agrima", "Typeee"])
+    #expect(result.text == "Ask Agrima about Typeee.")
+    #expect(try reply("Hi\n<names></names>", kind: kind, learning: true).terms.isEmpty)
+    for bad in [
+        "Hi", "Hi<names></names>", "Hi\n<names>Joe", "Hi\n<names>A,</names>",
+        "Hi\n<names>A</names>\n<names>B</names>", "Hi\n<names>A</names>\nextra",
+    ] {
+        #expect(throws: ProviderError.unusableReply) { _ = try reply(bad, kind: kind, learning: true) }
+    }
+    #expect(throws: ProviderError.unsafeReply("Ask Sam at 3")) {
+        _ = try reply("Ask Sam at 3\n<names>Sam</names>", original: "Ask Sam at 2", kind: kind, learning: true)
+    }
+}

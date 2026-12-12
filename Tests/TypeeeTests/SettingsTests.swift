@@ -1,0 +1,118 @@
+import AppKit
+import SwiftUI
+import Testing
+import TypeeeCore
+@testable import Typeee
+
+struct SettingsTests {
+    @Test func pasteReviewsEachLineWithoutReplacingExistingSpellings() throws {
+        let entries = WordList(" Tanjong \r\nAiko\n\nTypeee\nKira42\rYu\u{304}ki\nTypeee\nA\npasscode",
+                               existing: ["Aiko", "Akari"])
+        #expect(entries.words == ["Tanjong", "Typeee", "Yūki"])
+        #expect(entries.issues == [1: .saved, 4: .characters, 6: .duplicate, 7: .length, 8: .unsafe])
+        #expect(entries.firstError == "Line 2 · Already saved")
+        let updated = try #require(Vocabulary(spellings: ["Aiko", "Akari"] + entries.words))
+        #expect(updated.words.map(\.spelling) == ["Aiko", "Akari", "Tanjong", "Typeee", "Yūki"])
+        #expect(Vocabulary(spellings: ["Typeee", "Typeee"]) == nil)
+        #expect(Vocabulary(spellings: ["Kira42"]) == nil)
+        #expect(WordList("Yūki\nYu\u{304}ki").issues == [1: .duplicate])
+    }
+
+    @Test func findUsesWholeLineRangesForAppKit() {
+        let text = "😀\r\nAiko\n\nYūki\nKiko\n"
+        let lines = WordList.matches(" iK ", in: text).map { (text as NSString).substring(with: $0) }
+        #expect(lines == ["Aiko", "Kiko"])
+        #expect(WordList.matches("ū", in: text).count == 1)
+        #expect(WordList.matches(" ", in: text).isEmpty)
+        #expect(WordList.matches("unused", in: text).isEmpty)
+    }
+
+    @MainActor @Test func editorKeepsDraftAndSelectionWhenReviewingAPaste() throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var draft = "Aiko\nTypeee"
+        var incoming: String?
+        var found = false
+        let control = WordEditor.Control()
+        let field = WordEditor(text: Binding(get: { draft }, set: { draft = $0 }),
+                               control: control, onPaste: { incoming = $0 }, onFind: { found = true })
+        let host = NSHostingView(rootView: field.frame(width: 400, height: 190))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 190),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        let editor = try #require(control.view)
+        let selection = try #require(WordList.matches("typ", in: draft).first)
+        control.select(selection, focus: true)
+        #expect(editor.selectedRange() == selection)
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "f",
+            charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        #expect(editor.performKeyEquivalent(with: event))
+        #expect(found)
+        board.setString("Akari\nAiko", forType: .string)
+        #expect(editor.reviewIfNeeded(from: board))
+        #expect(incoming == "Akari\nAiko")
+        #expect(editor.string == draft && editor.selectedRange() == selection)
+        board.clearContents()
+        board.setString("Tanjong", forType: .string)
+        #expect(!editor.reviewIfNeeded(from: board))
+        editor.insertText("Tanjong", replacementRange: selection)
+        #expect(draft == "Aiko\nTanjong")
+        editor.selectAll(nil)
+        #expect(editor.reviewIfNeeded(from: board))
+        #expect(incoming == "Tanjong")
+        #expect(draft == "Aiko\nTanjong")
+    }
+
+    @Test func largeTransferHasNoEntryCap() throws {
+        let words = (0..<10_000).map { index in
+            "Xyz" + String([0, 1, 2].map { power in
+                Character(Unicode.Scalar(97 + (index / [1, 26, 676][power]) % 26)!)
+            })
+        }
+        let entries = WordList(words.joined(separator: "\n"))
+        #expect(entries.issues.isEmpty)
+        #expect(entries.words == words)
+        let dictionary = try #require(Vocabulary(spellings: entries.words))
+        #expect(dictionary.count == 10_000)
+        let copied = dictionary.words.map(\.spelling).joined(separator: "\n")
+        #expect(Vocabulary(spellings: WordList(copied).words) == dictionary)
+    }
+
+    @MainActor @Test func savesAndClearsOnlyTheActiveEncryptedDictionary() throws {
+        let name = "Typeee.SettingsTests." + UUID().uuidString
+        let directory = FileManager.default.temporaryDirectory.appending(path: name)
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let model = AppModel(preferences: defaults, credentials: TestKey(), wordsDirectory: directory)
+        let openAI = model.provider.identity
+        let words = try #require(Vocabulary(spellings: ["Typeee", "Yūki"]))
+        try model.saveDictionary(words, for: openAI)
+        #expect(model.dictionaryCount == 2)
+        model.provider = Preset.foundationModels.defaults
+        model.refreshDictionaryCount()
+        #expect(model.dictionaryCount == 0)
+        #expect(throws: CredentialError.self) { try model.saveDictionary(words, for: openAI) }
+        try model.saveDictionary(words, for: model.provider.identity)
+        try model.saveDictionary(Vocabulary(), for: model.provider.identity)
+        #expect(model.dictionaryCount == 0)
+        #expect(try model.vault.load(model.provider.identity).count == 0)
+        #expect(try model.vault.load(openAI) == words)
+    }
+
+    private struct TestKey: CredentialStore {
+        func read(_ identity: String) throws -> String {
+            #expect(identity == "vocabulary-key-v1")
+            return Data(repeating: 7, count: 32).base64EncodedString()
+        }
+
+        func save(_ key: String, for identity: String) throws { Issue.record("Unexpected credential write") }
+    }
+}

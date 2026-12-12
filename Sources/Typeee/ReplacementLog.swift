@@ -1,0 +1,441 @@
+import ApplicationServices
+import Foundation
+
+/// Trace steps use typed stages and measurements, never arbitrary errors or editor contents.
+@MainActor
+enum WriteTrace {
+    enum Step: String {
+        case selection = "Target is a selection"
+        case wholeField = "Target is the whole field"
+        case preflight = "Rechecking focus, text and range"
+        case select = "Selecting the target"
+        case confirmSelection = "Verifying the target selection"
+        case write = "Requesting a single text replacement"
+        case axWrite = "AXSelectedText write"
+        case axSelect = "AXSelectedTextRange write"
+        case readBack = "Reading the field after replacement"
+        case changedFocus = "The focused field changed"
+        case unchanged = "The value still matches the original"
+        case normalization = "The value is Unicode-equivalent but differs in encoding"
+        case different = "The value differs from the expected and original values"
+        case matched = "The corrected text was verified"
+        case positionCaret = "Moving the caret after the verified replacement"
+        case confirmCaret = "Verifying the caret and field again"
+        case caretMismatch = "The caret did not reach the requested position"
+        case changedAgain = "The previously verified text changed"
+        case invalidSelection = "Selected range unavailable or invalid"
+        case invalidValue = "Value unavailable or incompatible with the selected range"
+        case invalidBoundary = "Range splits a character"
+        case inconsistentSelection = "Selected text disagrees with the value at the selected range"
+        case axRead = "AX attribute read"
+        case axReadRange = "AXSelectedTextRange read"
+        case axReadValue = "AXValue read"
+        case axReadSelection = "AXSelectedText read"
+        case unreadable = "Field could not be read"
+        case changed = "Text or selection changed"
+        case cancelled = "Target no longer available"
+        case rejected = "Operation rejected"
+        case uncertain = "Could not confirm the result"
+        case blocked = "Operation stopped by a safety check"
+        case verified = "Replacement and caret verified"
+        case identical = "No write needed"
+        case fix = "Correction triggered"
+        case undo = "Undo requested"
+        case launched = "Development app started"
+        case permissions = "Access state changed"
+        case capture = "Reading focused field"
+        case captured = "Captured target"
+        case verifiedBeforeSend = "Target verified before provider request"
+        case requesting = "Sending correction request"
+        case firstPreview = "First inline correction verified"
+        case streamStep = "Inline correction updated"
+        case rolledBack = "Restored original after interrupted correction"
+        case recoveryNeeded = "Editor changed during correction, original available"
+        case providerFailed = "Provider failed"
+        case received = "Received correction"
+        case valid = "Reply accepted and current edit verified"
+        case prepareWrite = "Preparing the write"
+        case postWrite = "Reading replacement result"
+        case waiting = "Waiting for host to update"
+        case oldValue = "Host still reports the original after deadline"
+        case pendingSelection = "Waiting for the host selection"
+        case pasteLookup = "Looking up native Paste command"
+        case pasteUnavailable = "No verified Paste command, using direct AX"
+        case pasteFailed = "No safe pasteboard snapshot or command"
+        case paste = "Invoking Paste"
+        case clipboardRestored = "Restored the pasteboard"
+        case clipboardChanged = "New clipboard contents won, skipped restoration"
+        case clipboardRestoreFailed = "Could not restore the saved clipboard"
+        case recheck = "Rechecking captured value, selection and focus"
+        case interrupted = "Cancelled during operation"
+        case unchangedReply = "No correction needed"
+        case end = "End"
+        case accepted = "Correction applied"
+        case restored = "Original restored"
+        case ignored = "Trigger ignored"
+        case notSubmitted = "Nothing submitted"
+        case internalPractice = "Practice field"
+        case invalidReply = "Correction rejected by response guard"
+        case empty = "Focused input is empty"
+        case unfocused = "No focused text input"
+        case focusHost = "Checking foreground app"
+        case focusResolve = "AppKit has no process ID, checking the focused application"
+        case focusResolved = "Verified focused process against the foreground app"
+        case focusMismatch = "Focused process did not match the foreground app"
+        case axRole = "Reading AXRole"
+        case axSubrole = "Reading AXSubrole"
+        case axDescription = "Reading AXDescription"
+        case axRoleDescription = "Reading AXRoleDescription"
+        case axIdentifier = "Reading AXIdentifier"
+        case axParent = "Reading AXParent"
+        case axReadRanges = "Reading AXSelectedTextRanges"
+        case axRangeSettable = "Checking whether AXSelectedTextRange can be set"
+        case axTextSettable = "Checking whether AXSelectedText can be set"
+        case axAlternate = "Rechecking the same attribute with a batch read"
+        case axUnlisted = "Optional attribute absent from the supported attributes"
+        case axDocument = "Verified a native TextEdit text area"
+        case focusMissingApp = "No foreground process with a bundle identifier"
+        case focusSelf = "Typeee is the foreground app"
+        case focusMissing = "No focused UI element"
+        case focusContainer = "Focus points at the app or window"
+        case focusSystem = "Checking system-wide focus for the same app"
+        case focusRetry = "Rechecking focus in the same app"
+        case credentials = "Looking up provider key"
+        case credentialsReady = "Key lookup finished"
+        case shortcutPaste = "Dispatching a single Paste shortcut to the target process"
+        case noPaste = "No safe paste command available"
+        case noShortcut = "Paste shortcut layout is unavailable or changed"
+        case clipboardPermission = "Clipboard permission unavailable"
+        case confirmedSelection = "Verified selected range"
+        case secure = "Protected field"
+        case terminal = "Terminal blocked"
+        case tooLong = "Target exceeds limit"
+        case unsupported = "Unsupported editor"
+        case permissionMissing = "Awaiting access"
+        case permissionBroken = "Access check failed"
+        case permissionGranted = "Access verified"
+        case shortcutUnavailable = "Shortcut unavailable"
+        case interruptKey = "Input interrupted the active operation"
+        case interruptClick = "Click interrupted the active operation"
+        case interruptFocus = "Focus or session changed"
+        case prevented = "Edit skipped"
+        case capabilities = "Field capabilities"
+        case captureDetail = "Observed field"
+        case transport = "Provider configuration"
+    }
+
+    enum Metric {
+        case range(NSRange)
+        case field(Int)
+        case input(Int)
+        case output(Int)
+        case selection(Bool)
+        case canSetRange(Bool)
+        case canSetText(Bool)
+        case attempt(Int)
+        case learning(Bool)
+        case dictionary(Bool)
+        case openAI, bedrock, foundationModels
+        case host(EditorHost)
+        case status(AXError)
+        case practice(Bool)
+        case duration(Int)
+        case cause(Failure)
+        case access(trusted: Bool, readable: Bool, listening: Bool, paused: Bool)
+        case http(Int)
+        case clipboard(ClipboardFailure)
+
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        var value: String {
+            switch self {
+            case .range(let span): "rangeUTF16=\(span.location)+\(span.length)"
+            case .field(let count): "fieldUTF16=\(count)"
+            case .input(let count): "inputUTF16=\(count)"
+            case .output(let count): "outputUTF16=\(count)"
+            case .selection(let selected): "selected=\(selected)"
+            case .canSetRange(let allowed): "setRange=\(allowed)"
+            case .canSetText(let allowed): "setText=\(allowed)"
+            case .attempt(let index): "attempt=\(index)"
+            case .learning(let enabled): "learning=\(enabled)"
+            case .dictionary(let enabled): "dictionary=\(enabled)"
+            case .openAI: "protocol=openai-compatible"
+            case .bedrock: "protocol=bedrock"
+            case .foundationModels: "protocol=foundation-models"
+            case .host(let host): "adapter=" + host.rawValue
+            case .status(let status): "axStatus=\(status.rawValue)"
+            case .practice(let enabled): "practice=\(enabled)"
+            case .duration(let ms): "elapsedMS=\(ms)"
+            case .cause(let cause): "reason=\(cause.rawValue)"
+            case let .access(trusted, readable, listening, paused):
+                "trusted=\(trusted) readable=\(readable) listening=\(listening) paused=\(paused)"
+            case .http(let status): "httpStatus=\(status)"
+            case .clipboard(let failure): "pasteboard=\(failure.rawValue)"
+            }
+        }
+        #endif
+    }
+
+    enum ClipboardFailure: String {
+        case busy, denied, unreadable, promised, tooLarge, changed, writeFailed, restoreFailed, other
+    }
+
+    enum Failure: String {
+        case configuration, authentication, credit, rateLimited, model, request, server, redirect
+        case offline, timeout, network, unusable, unsafe, credentials, dictionary, other
+    }
+
+    static func event(_ step: Step, _ metrics: Metric...) {
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        if Bundle.main.bundleIdentifier == "io.wozi.typeee-mac.local" {
+            ReplacementLog.shared.event(step, metrics: metrics)
+        }
+        #endif
+    }
+
+    static func restore(_ lease: PasteboardLease) {
+        let current = lease.isCurrent
+        let success = lease.restore()
+        note(success ? .clipboardRestored : current ? .clipboardRestoreFailed : .clipboardChanged)
+    }
+
+    static func note(_ step: Step, status: AXError? = nil) {
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        current?.append(step, status: status)
+        #endif
+    }
+
+    static func detail(_ step: Step, _ metrics: Metric...) {
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        current?.append(step, metrics: metrics)
+        #endif
+    }
+
+    static func failure(_ error: Error) {
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        if error is CancellationError { note(.interrupted); return }
+        switch error as? EditorError {
+        case .unreadable: note(.unreadable)
+        case .changed: note(.changed)
+        case .cancelled: note(.cancelled)
+        case .rejected: note(.rejected)
+        case .pasteAccessDenied: note(.clipboardPermission)
+        case .unexpectedResult: note(.uncertain)
+        case .unchangedAfterWrite: note(.oldValue)
+        case .secure: note(.secure)
+        case .terminal: note(.terminal)
+        case .empty: note(.empty)
+        case .unfocused: note(.unfocused)
+        case .tooLong: note(.tooLong)
+        case .unsupported: note(.unsupported)
+        case .none: note(.blocked)
+        }
+        #endif
+    }
+
+    #if TYPEEE_LOCAL_DIAGNOSTICS
+    @TaskLocal static var current: Attempt?
+
+    @MainActor
+    final class Attempt {
+        private let started = ContinuousClock.now
+        var entry: ReplacementLog.Entry
+
+        init(_ start: Step, metrics: [Metric] = []) {
+            let kind: String = switch start {
+            case .fix: "fix"
+            case .undo: "undo"
+            case .launched: "launch"
+            case .prepareWrite: "write"
+            case .ignored: "ignored"
+            case .interruptClick, .interruptFocus, .interruptKey, .interrupted: "interrupt"
+            case .permissionMissing, .permissionGranted, .permissionBroken, .shortcutUnavailable, .permissions: "access"
+            default: "event"
+            }
+            entry = .init(id: UUID().uuidString,
+                          timestamp: Date.now.ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true)),
+                          event: kind)
+            append(start, metrics: metrics)
+        }
+
+        func append(_ step: Step, status: AXError? = nil, metrics: [Metric] = []) {
+            let duration = started.duration(to: .now).components
+            let ms = duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000
+            entry.durationMs = ms
+            if step == .firstPreview { entry.firstPreviewMs = ms }
+            if step == .restored { entry.outcome = .restored }
+            if step == .cancelled || step == .interrupted { entry.outcome = .cancelled }
+            var line = "+\(ms)ms | " + step.rawValue
+            if step == .launched {
+                let os = ProcessInfo.processInfo.operatingSystemVersion
+                line += " macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion) logFormat=3"
+            }
+            if let status {
+                let label: String = switch status {
+                case .success: "success"
+                case .failure: "failure"
+                case .cannotComplete: "cannotComplete"
+                case .attributeUnsupported: "attributeUnsupported"
+                case .apiDisabled: "apiDisabled"
+                case .invalidUIElement: "invalidUIElement"
+                case .illegalArgument: "illegalArgument"
+                case .noValue: "noValue"
+                default: "AXError"
+                }
+                line += " — \(label) (\(status.rawValue))"
+            }
+            for metric in metrics {
+                if case .host(let host) = metric { entry.adapter = host.rawValue }
+                line += " " + metric.value
+            }
+            entry.steps.append(line)
+        }
+    }
+    #endif
+}
+
+#if TYPEEE_LOCAL_DIAGNOSTICS
+/// A single local JSON line per operation. Only a completed proofreading response
+/// may supply text. Low-level editor events carry measurements alone.
+@MainActor
+final class ReplacementLog {
+    static let shared = ReplacementLog(directory: FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Logs/Typeee-Local", directoryHint: .isDirectory))
+
+    enum Outcome: String, Codable {
+        case applied, unchanged, unconfirmed, rejected, cancelled, failed, restored
+    }
+
+    struct Entry: Codable {
+        let id: String
+        let timestamp: String
+        let event: String
+        var fixID: String?
+        var durationMs: Int64 = 0
+        var firstPreviewMs: Int64?
+        var adapter: String?
+        var provider: String?
+        var model: String?
+        var original: String?
+        var corrected: String?
+        var outcome: Outcome?
+        var steps: [String] = []
+    }
+
+    let file: URL
+    private var directoryPath: String {
+        var path = file.deletingLastPathComponent().path
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+
+    private func openDirectory() throws -> Int32 {
+        let dir = open(directoryPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dir >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        var info = stat()
+        guard fstat(dir, &info) == 0, info.st_uid == geteuid() else {
+            _ = close(dir)
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        return dir
+    }
+
+    private func ownsFile(in dir: Int32) -> Bool {
+        var info = stat()
+        return fstatat(dir, file.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0
+            && (info.st_mode & S_IFMT) == S_IFREG && info.st_nlink == 1 && info.st_uid == geteuid()
+    }
+
+    var hasFile: Bool {
+        guard let dir = try? openDirectory() else { return false }
+        defer { _ = close(dir) }
+        return ownsFile(in: dir)
+    }
+    private(set) var fileError = false
+    var onChange: (() -> Void)?
+
+    init(directory: URL) {
+        file = directory.appending(path: "activity.private.jsonl")
+    }
+
+    func event(_ step: WriteTrace.Step, metrics: [WriteTrace.Metric] = []) {
+        let attempt = WriteTrace.Attempt(step, metrics: metrics)
+        save(attempt)
+    }
+
+    func capture<T>(_ start: WriteTrace.Step = .prepareWrite, _ operation: @MainActor () async throws -> T) async rethrows -> T {
+        if WriteTrace.current != nil { return try await operation() }
+        let attempt = WriteTrace.Attempt(start)
+        defer {
+            if Task.isCancelled {
+                attempt.append(.interrupted)
+                attempt.entry.original = nil
+                attempt.entry.corrected = nil
+                attempt.entry.outcome = .cancelled
+            } else if (start == .fix || start == .undo), attempt.entry.outcome == nil {
+                attempt.entry.outcome = .failed
+            }
+            attempt.append(.end)
+            save(attempt)
+            // Child tasks may inherit the trace while the Undo offer is visible.
+            attempt.entry.original = nil
+            attempt.entry.corrected = nil
+        }
+        return try await WriteTrace.$current.withValue(attempt) {
+            do { return try await operation() }
+            catch {
+                WriteTrace.failure(error)
+                throw error
+            }
+        }
+    }
+
+    private func save(_ attempt: WriteTrace.Attempt) {
+        // Only the installed local app owns the user's log. Tests and CLI
+        // fixtures must inject a separate log in a temporary directory.
+        if self === Self.shared && Bundle.main.bundleIdentifier != "io.wozi.typeee-mac.local" { return }
+        let changed = !hasFile || fileError
+        defer { if changed || fileError { onChange?() } }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+            var bytes = try encoder.encode(attempt.entry)
+            bytes.append(0x0A)
+            var directory = file.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            // Keep the directory open so a redirected path can't move the text log.
+            let dir = try openDirectory()
+            defer { _ = close(dir) }
+            var options = URLResourceValues()
+            options.isExcludedFromBackup = true
+            try directory.setResourceValues(options)
+            let fd = openat(dir, file.lastPathComponent,
+                            O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+            guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+                  info.st_nlink == 1, info.st_uid == geteuid(), fchmod(fd, 0o600) == 0 else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            try handle.write(contentsOf: bytes)
+            fileError = false
+        } catch { fileError = true }
+    }
+
+    func delete() {
+        do {
+            if hasFile {
+                let dir = try openDirectory()
+                defer { _ = close(dir) }
+                guard ownsFile(in: dir), unlinkat(dir, file.lastPathComponent, 0) == 0 else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+            }
+            fileError = false
+        } catch { fileError = true }
+        onChange?()
+    }
+}
+#endif

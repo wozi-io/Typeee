@@ -1,0 +1,442 @@
+import ApplicationServices
+import Foundation
+import Testing
+@testable import Typeee
+
+@MainActor
+struct AccessibilityEditorTests {
+    @Test func selectionAndUndoPreserveSurroundingUnicode() async throws {
+        let prefix = "🙋🏽‍♀️ e\u{301}\n"
+        let suffix = "\n\nhttps://example.org "
+        let original = "  teh 👋  "
+        let correction = "  the 👋!  "
+        let host = FakeField(prefix + original + suffix,
+                             selection: NSRange(location: prefix.utf16.count, length: original.utf16.count))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        #expect(target.isSelection)
+        #expect(target.text == original)
+        let undo = try await editor.replace(target, with: correction)
+        #expect(host.text == prefix + correction + suffix)
+        #expect(host.selection == NSRange(location: (prefix + correction).utf16.count, length: 0))
+        #expect(undo.text == correction)
+        _ = try await editor.replace(undo, with: original)
+        #expect(host.text.utf8.elementsEqual((prefix + original + suffix).utf8))
+        #expect(host.writes == 2)
+    }
+
+    @Test func collapsedCaretTargetsWholeField() async throws {
+        let host = FakeField("  helllo\n", selection: NSRange(location: 3, length: 0))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        #expect(!target.isSelection)
+        #expect(target.text == host.text)
+        let fixed = try await editor.replace(target, with: "  hello\n")
+        #expect(host.text == "  hello\n")
+        #expect(host.selection == NSRange(location: host.text.utf16.count, length: 0))
+        _ = try await editor.replace(fixed, with: target.text)
+        #expect(host.text == target.text)
+    }
+
+    @Test func enforcesTargetLimitsAndRejectsBrokenUTF16Ranges() throws {
+        let host = FakeField(" \t\n")
+        let editor = host.makeEditor()
+        #expect(throws: EditorError.empty) { try editor.capture() }
+        host.text = String(repeating: "👋", count: 4_001)
+        #expect(throws: EditorError.tooLong(4_001)) { try editor.capture() }
+        host.selection = NSRange(location: 1, length: 1)
+        #expect(throws: EditorError.unreadable) { try editor.capture() }
+        host.selection = NSRange(location: 2, length: 8_000)
+        let target = try editor.capture()
+        #expect(target.text.count == 4_000)
+        host.text = "e\u{301}"
+        host.selection = NSRange(location: 0, length: 1)
+        #expect(throws: EditorError.unreadable) { try editor.capture() }
+        #expect(host.writes == 0)
+    }
+
+    @Test func refusesToOverwriteChangedTextFieldOrRange() async throws {
+        let host = FakeField("café")
+        let editor = host.makeEditor()
+        let snapshot = try editor.capture()
+        host.text = "cafe\u{301}"
+        await expectFailure(.changed, editor, snapshot, with: "coffee")
+        host.text = snapshot.text
+        host.selection = NSRange(location: 1, length: 0)
+        await expectFailure(.changed, editor, snapshot, with: "coffee")
+        host.selection = NSRange(location: 0, length: 0)
+        host.element = AXUIElementCreateSystemWide()
+        await expectFailure(.cancelled, editor, snapshot, with: "coffee")
+        #expect(host.writes == 0)
+    }
+
+    @Test func refusesUndoIfUserHasTyped() async throws {
+        let host = FakeField("teh")
+        let editor = host.makeEditor()
+        let undo = try await editor.replace(editor.capture(), with: "the")
+        host.text += " fox"
+        await expectFailure(.changed, editor, undo, with: "teh")
+        #expect(host.text == "the fox")
+        #expect(host.writes == 1)
+    }
+
+    @Test func refusesUnexpectedSelectionAndNeverRepeatsAnUnverifiedWrite() async throws {
+        let host = FakeField("teh")
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.ignoreSelection = true
+        await expectFailure(.changed, editor, target, with: "the")
+        #expect(host.writes == 0)
+        host.ignoreSelection = false
+        host.ignoreWrite = true
+        await expectFailure(.unchangedAfterWrite, editor, target, with: "the")
+        #expect(host.readBacks > 1)
+        #expect(host.writes == 1)
+    }
+
+    @Test func excludesPrivateAndNoneditableContexts() {
+        for identifier in [
+            "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty",
+            "dev.warp.Warp-Stable", "com.termius-dmg.mac", "com.cmuxterm.app",
+            "example.VirtualTerminal", "example.shell", "org.example.VT100",
+        ] {
+            #expect(throws: EditorError.terminal) {
+                try AccessibilityPolicy.checkApp(identifier, pid: 1, secureInput: false)
+            }
+        }
+        #expect(throws: EditorError.secure) {
+            try AccessibilityPolicy.checkApp("example", pid: 1, secureInput: true)
+        }
+        #expect(throws: EditorError.unfocused) {
+            try AccessibilityPolicy.checkApp("example", pid: ProcessInfo.processInfo.processIdentifier, secureInput: false)
+        }
+        #expect(throws: EditorError.secure) {
+            try AccessibilityPolicy.checkRole("AXTextField", subrole: "AXSecureTextField")
+        }
+        #expect(throws: EditorError.unsupported) {
+            try AccessibilityPolicy.checkRole("AXWebArea", subrole: nil)
+        }
+    }
+
+    @Test func acceptsEditableControlsAcrossAppsButRejectsReadOnlySurfaces() throws {
+        try AccessibilityPolicy.checkRole("AXTextField", subrole: "AXSearchField")
+        try AccessibilityPolicy.checkRole("AXComboBox", subrole: nil)
+        try AccessibilityPolicy.checkRole("AXGroup", subrole: nil, editable: true)
+        try AccessibilityPolicy.checkRole("AXWebArea", subrole: nil, editable: true)
+        for role in ["AXWebArea", "AXGroup", "AXStaticText", "AXButton"] {
+            #expect(throws: EditorError.unsupported) {
+                try AccessibilityPolicy.checkRole(role, subrole: nil)
+            }
+        }
+        #expect(throws: EditorError.unsupported) {
+            try AccessibilityPolicy.checkRole("AXTextArea", subrole: nil, editable: false)
+        }
+        #expect(throws: EditorError.unsupported) {
+            try AccessibilityPolicy.checkRole("AXTextField", subrole: nil, editable: true, enabled: false)
+        }
+    }
+
+    @Test func editableCredentialsAreStillProtected() throws {
+        for role in ["AXTextField", "AXComboBox", "AXGroup", "AXWebArea"] {
+            #expect(throws: EditorError.secure) {
+                try AccessibilityPolicy.checkRole(role, subrole: "AXSecureTextField", editable: true)
+            }
+        }
+        #expect(throws: EditorError.secure) {
+            try AccessibilityPolicy.checkRole("AXSecureTextField", subrole: nil, editable: true)
+        }
+        for label in ["currentPassword", "Secure text field", "Passcode", "Enter your PIN", "otp",
+                      "one-time-code", "API Key", "CVV", "登录密码", "驗證碼"] {
+            #expect(throws: EditorError.secure) {
+                try AccessibilityPolicy.checkSensitiveField([nil, "AXTextField", label])
+            }
+        }
+        try AccessibilityPolicy.checkSensitiveField(["Shopping list", "Write a message", "Pinboard", "Topic"])
+    }
+
+    @Test func rejectsEmbeddedTerminalMetadataInAnyHost() throws {
+        for label in [
+            "Terminal input", "xterm-helper-textarea", "Integrated Terminal", "PowerShell",
+            "Shell prompt", "debug console", "AXVT100View", "VT", "command line", "zsh",
+        ] {
+            #expect(throws: EditorError.terminal) {
+                try AccessibilityPolicy.checkMetadata(["AXTextArea", nil, "text area", label])
+            }
+        }
+        try AccessibilityPolicy.checkMetadata(["AXTextArea", nil, "Code editor", "Write a message"])
+        try AccessibilityPolicy.checkApp("com.microsoft.VSCode", pid: 1, secureInput: false)
+        #expect(throws: EditorError.terminal) {
+            try AccessibilityPolicy.checkApp("org.example", pid: 1, secureInput: false, name: "SSH Terminal")
+        }
+    }
+
+    @Test func codeEditorsAllowOrdinaryMultilineFieldsAndSelections() async throws {
+        for identifier in ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.todesktop.230313mzl4w4u92", "com.cursor.cursor"] {
+            let host = FakeField("teh\nnext!")
+            host.identifier = identifier
+            let editor = host.makeEditor()
+            let whole = try editor.capture()
+            #expect(!whole.isSelection && whole.text == "teh\nnext!")
+            let fixed = try await editor.replace(whole, with: "the\nnext!")
+            _ = try await editor.replace(fixed, with: whole.text)
+            host.selection = NSRange(location: 0, length: 8)
+            let target = try editor.capture()
+            #expect(target.isSelection && target.text == "teh\nnext")
+            let undo = try await editor.replace(target, with: "the\nnext line")
+            #expect(host.text == "the\nnext line!")
+            _ = try await editor.replace(undo, with: target.text)
+            #expect(host.text == whole.text)
+        }
+    }
+
+    @Test func delayedSelectionReplacementIsVerifiedAndUndoable() async throws {
+        let host = FakeField("👋 teh!", selection: NSRange(location: 3, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        // The setter accepts the edit but the next two AX reads see stale state.
+        host.ignoreWrite = true
+        host.afterWriteRead = { field in
+            if field.readBacks == 3 {
+                field.text = "👋 the fox!"
+                field.selection = NSRange(location: 10, length: 0)
+            }
+        }
+        let undo = try await editor.replace(target, with: "the fox")
+        #expect(host.readBacks >= 3)
+        #expect(host.writes == 1)
+        #expect(undo.text == "the fox")
+        #expect(host.selectionWrites == 0)
+        host.ignoreWrite = false
+        host.afterWriteRead = nil
+        _ = try await editor.replace(undo, with: target.text)
+        #expect(host.text == "👋 teh!")
+        #expect(host.writes == 2)
+    }
+
+    @Test func neverReplaysAnIgnoredSelectionWrite() async throws {
+        let host = FakeField("teh fox", selection: NSRange(location: 0, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.ignoreWrite = true
+        await expectFailure(.unchangedAfterWrite, editor, target, with: "the")
+        #expect(host.readBacks > 1)
+        #expect(host.writes == 1)
+        #expect(host.selectionWrites == 0)
+        #expect(host.text == "teh fox")
+    }
+
+    @Test func wholeFieldWriteWaitsForRequestedSelection() async throws {
+        let host = FakeField("teh", selection: NSRange(location: 1, length: 0))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.ignoreSelection = true
+        var observedRanges: [NSRange] = []
+        host.afterSelectionRead = { field in
+            observedRanges.append(field.selection)
+            #expect(field.writes == 0)
+            if observedRanges.count == 2 { field.selection = NSRange(location: 0, length: 3) }
+        }
+        _ = try await editor.replace(target, with: "the")
+        #expect(observedRanges.count == 2)
+        #expect(host.selectionWrites == 1)
+        #expect(host.writes == 1)
+        #expect(host.text == "the")
+    }
+
+    @Test func temporaryInconsistencyCanSettleWithoutRewriting() async throws {
+        let host = FakeField("teh", selection: NSRange(location: 0, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.afterWriteRead = { field in
+            if field.readBacks == 1 { throw EditorError.changed }
+            if field.readBacks == 2 { throw EditorError.unreadable }
+        }
+        _ = try await editor.replace(target, with: "the")
+        #expect(host.readBacks >= 3)
+        #expect(host.writes == 1)
+        #expect(host.text == "the")
+    }
+
+    @Test(arguments: [true, false])
+    func stopsPollingIfFocusOrTextChanges(changeFocus: Bool) async throws {
+        let host = FakeField("teh", selection: NSRange(location: 0, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.ignoreWrite = true
+        host.afterWriteRead = { field in
+            guard field.readBacks == 2 else { return }
+            if changeFocus { field.element = AXUIElementCreateSystemWide() }
+            else { field.text = "More typing" }
+        }
+        await expectFailure(.unexpectedResult, editor, target, with: "the")
+        #expect(host.readBacks == 2)
+        #expect(host.writes == 1)
+        #expect(host.selectionWrites == 0)
+        #expect(host.text == (changeFocus ? "teh" : "More typing"))
+    }
+
+    @Test func cancellationStopsPollingBeforeAnotherRead() async throws {
+        let host = FakeField("teh", selection: NSRange(location: 0, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.ignoreWrite = true
+        let operation = Task { @MainActor in
+            _ = try await editor.replace(target, with: "the")
+        }
+        host.afterWriteRead = { _ in
+            // Schedule cancellation on the next main-actor turn, during the wait.
+            Task { @MainActor in operation.cancel() }
+        }
+        defer { host.afterWriteRead = nil }
+        do {
+            try await operation.value
+            Issue.record("A cancelled replacement returned a snapshot")
+        } catch is CancellationError {}
+        #expect(host.readBacks == 1)
+        #expect(host.writes == 1)
+        #expect(host.selectionWrites == 0)
+    }
+
+    @Test func delayedCaretNeedsNoAdditionalTextWrite() async throws {
+        let host = FakeField("teh", selection: NSRange(location: 0, length: 3))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.afterWriteRead = { field in
+            // The host already reports corrected text but still shows the selection.
+            field.selection = field.readBacks < 3 ? NSRange(location: 0, length: 3)
+                                                  : NSRange(location: 3, length: 0)
+        }
+        let undo = try await editor.replace(target, with: "the")
+        #expect(host.readBacks >= 3)
+        #expect(host.writes == 1)
+        #expect(host.selectionWrites <= 1)
+        #expect(undo.text == "the")
+        try editor.verify(undo)
+    }
+
+    private func expectFailure(_ expected: EditorError, _ editor: AccessibilityEditor,
+                               _ target: EditorSnapshot, with text: String) async {
+        do {
+            _ = try await editor.replace(target, with: text)
+            Issue.record("Unexpectedly accepted replacement, expected \(expected)")
+        } catch { #expect((error as? EditorError) == expected) }
+    }
+
+    #if TYPEEE_LOCAL_DIAGNOSTICS
+    @Test func verifiedReplacementLogsOnlyStructuralDetails() async throws {
+        try await checkDiagnostic([.matched, .verified], error: nil)
+    }
+
+    @Test func unchangedReadBackIsReportedWithoutRetrying() async throws {
+        try await checkDiagnostic([.unchanged, .oldValue], error: .unchangedAfterWrite) { $0.ignoreWrite = true }
+    }
+
+    @Test func unexpectedTextIsClassifiedWithoutSavingIt() async throws {
+        try await checkDiagnostic([.different, .uncertain]) { host in
+            host.afterWriteRead = { $0.text = "PrivateHostValue635" }
+        }
+    }
+
+    @Test func unavailableReadBackIsDistinctFromAnUnchangedValue() async throws {
+        try await checkDiagnostic([.unreadable, .uncertain]) { host in
+            host.afterWriteRead = { _ in throw EditorError.unreadable }
+        }
+    }
+
+    @Test func caretFailureReportsThatTheTextWasAlreadyVerified() async throws {
+        try await checkDiagnostic([.matched, .positionCaret, .confirmCaret, .caretMismatch, .uncertain]) { host in
+            host.afterWriteRead = { $0.selection = NSRange(location: 0, length: 0) }
+        }
+    }
+
+    @Test func lostFocusCancelsBeforeAnyWrite() async throws {
+        try await checkDiagnostic([.cancelled], error: .cancelled) { $0.element = AXUIElementCreateSystemWide() }
+    }
+
+    private func checkDiagnostic(
+        _ outcome: [WriteTrace.Step], error: EditorError? = .unexpectedResult,
+        configure: (FakeField) -> Void = { _ in }
+    ) async throws {
+        let source = "PrivatePrefix418 PrivateSelection623 PrivateSuffix812"
+        let host = FakeField(source, selection: (source as NSString).range(of: "PrivateSelection623"))
+        host.identifier = "private.host.identifier"
+        let editor = host.makeEditor()
+        let snapshot = try editor.capture()
+        configure(host)
+        if let error {
+            await expectFailure(error, editor, snapshot, with: "PrivateReplacement734")
+        } else {
+            _ = try await editor.replace(snapshot, with: "PrivateReplacement734")
+        }
+        let cancelled = error == .cancelled
+        #expect(host.writes == (cancelled ? 0 : 1))
+        #expect(!editor.debugLog.fileError)
+        let report = try String(contentsOf: editor.debugLog.file, encoding: .utf8)
+        #expect(!report.lowercased().contains("private"))
+        #expect(report.contains("rangeUTF16="))
+        #expect(report.contains("inputUTF16="))
+        #expect(report.contains("outputUTF16="))
+        let start: [WriteTrace.Step] = cancelled ? [.selection, .preflight] : [.selection, .preflight, .write, .readBack]
+        for step in start + outcome {
+            #expect(report.contains(step.rawValue))
+        }
+    }
+    #endif
+}
+
+@MainActor
+private final class FakeField: AccessibilityAccess {
+    var text: String
+    var selection: NSRange
+    var element = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+    var identifier = "example"
+    var ignoreSelection = false
+    var ignoreWrite = false
+    var writes = 0
+    var selectionWrites = 0
+    var readBacks = 0
+    var afterSelectionRead: ((FakeField) -> Void)?
+    var afterWriteRead: ((FakeField) throws -> Void)?
+
+    #if TYPEEE_LOCAL_DIAGNOSTICS
+    private let scratch = FileManager.default.temporaryDirectory
+        .appending(path: "Typeee-Diagnostic-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    deinit { try? FileManager.default.removeItem(at: scratch) }
+    #endif
+
+    func makeEditor() -> AccessibilityEditor {
+        let editor = AccessibilityEditor(access: self)
+        #if TYPEEE_LOCAL_DIAGNOSTICS
+        editor.debugLog = ReplacementLog(directory: scratch)
+        #endif
+        return editor
+    }
+
+    init(_ text: String, selection: NSRange = NSRange(location: 0, length: 0)) {
+        self.text = text
+        self.selection = selection
+    }
+
+    func read() throws -> AccessibilityField {
+        if writes > 0 {
+            readBacks += 1
+            try afterWriteRead?(self)
+        } else if selectionWrites > 0 { afterSelectionRead?(self) }
+        return AccessibilityField(pid: 1, bundleIdentifier: identifier, element: element,
+                                  frame: nil, value: text, selection: selection)
+    }
+
+    func select(_ range: NSRange, in field: AccessibilityField) {
+        selectionWrites += 1
+        if !ignoreSelection { selection = range }
+    }
+
+    func replaceSelection(with replacement: String, in field: AccessibilityField) throws {
+        writes += 1
+        guard !ignoreWrite else { return }
+        let range = try #require(Range(selection, in: text))
+        text.replaceSubrange(range, with: replacement)
+        selection = NSRange(location: selection.location + replacement.utf16.count, length: 0)
+    }
+}

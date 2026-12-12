@@ -1,0 +1,101 @@
+name: Typeee macOS
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+# Serialize both channels from dispatch through publication. Never discard an
+# earlier merge just because the next one arrived while Apple was processing it.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'typeee-macos-releases' || format('check-{0}', github.run_id) }}
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Validate and test
+    if: github.repository == 'wozi-io/Typeee' && !github.event.deleted
+    runs-on: macos-26
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      channel: ${{ steps.route.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check promotion direction and identify merged PR
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/ci/route.py
+      - name: Test app, rehearsal DMG and release safeguards
+        run: bash scripts/ci/check.sh
+
+  release:
+    name: Sign and publish
+    needs: check
+    if: >-
+      github.event_name == 'push' && !github.event.created && !github.event.forced &&
+      ((github.ref == 'refs/heads/dev' && needs.check.outputs.channel == 'test') ||
+       (github.ref == 'refs/heads/main' && needs.check.outputs.channel == 'stable'))
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: macos-release
+    permissions:
+      contents: write
+    env:
+      CHANNEL: ${{ needs.check.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Assign version or recover an existing release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/ci/release.py plan
+      - name: Check signing configuration
+        if: steps.plan.outputs.mode == 'build'
+        env:
+          CONFIGURED: ${{ secrets.DEVELOPER_ID_P12_BASE64 != '' && secrets.DEVELOPER_ID_PASSWORD != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_KEY_P8_BASE64 != '' && secrets.SPARKLE_ED_KEY != '' }}
+        run: |
+          if [ "$CONFIGURED" != true ]; then
+            echo "::error::Configure the macos-release environment secrets listed in docs/distribution.md"
+            exit 1
+          fi
+      - name: Build and sign with the v1 Developer ID team
+        if: steps.plan.outputs.mode == 'build'
+        env:
+          TYPEEE_PREVIOUS_BUILD: ${{ steps.plan.outputs.previous }}
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+        run: bash scripts/ci/sign.sh
+      - name: Notarize, staple and check Gatekeeper
+        if: steps.plan.outputs.mode == 'build'
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          TYPEEE_NOTARY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          TYPEEE_NOTARY_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash scripts/ci/notary.sh
+      - name: Sign the final DMG with Sparkle
+        if: steps.plan.outputs.mode == 'build'
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/feed"
+          printf '%s\n' "$SPARKLE_ED_KEY" | env -u SPARKLE_ED_KEY TYPEEE_SPARKLE_KEY_STDIN=1 \
+            bash scripts/make-appcast.sh "$CHANNEL" "$RUNNER_TEMP/Typeee.dmg" "$RUNNER_TEMP/notes.html" "$RUNNER_TEMP/feed"
+          mv "$RUNNER_TEMP/feed/appcast.xml" "$RUNNER_TEMP/appcast.xml"
+      - name: Publish, verify public downloads and advance only this feed
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: python3 -B scripts/ci/release.py publish
