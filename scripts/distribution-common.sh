@@ -3,7 +3,8 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 readonly PRODUCT_ID=io.wozi.typeee-mac TEAM=FG3A7SZ6XU
-readonly PUBLIC_KEY='il1uNUNWN2aNf8PykYH4P9FXSWEPv/T4Z5W0qJLV86Y='
+# v2's own Sparkle key. v1 embeds a different one. Never change it once v2 has shipped.
+readonly PUBLIC_KEY='TvI3UFiE7cRWVLIHl1MeveuaTrmoskCCw1nPCgeTayk='
 readonly SITE=https://github.com/wozi-io/Typeee
 # The Pages custom domain can redirect to the v1 site. Never share v1's appcast.
 readonly FEED_BASE=https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2
