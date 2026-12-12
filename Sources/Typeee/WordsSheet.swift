@@ -30,7 +30,7 @@ struct WordsSheet: View {
     private var provider: String { model.preset == .custom ? "the custom server" : model.preset.rawValue }
 
     private var savingNote: String {
-        if !model.dictionaryEnabled { return "Stars still work for this fix. Saving and dictionary hints are off." }
+        if !model.dictionaryEnabled { return "Stars still work, but Typeee won’t save words or send hints." }
         let destination = model.preset == .foundationModels
             ? "Matching entries stay on this Mac." : "Only matching entries go to \(provider)."
         return "Add * after a word to save it. " + destination

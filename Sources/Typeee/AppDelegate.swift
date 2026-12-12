@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var locked: Bool { !suspensions.isEmpty }
     private var lastIcon: String?
     private var checkedAccess = false
+    private let launched = ContinuousClock.now
+    private var startupNotice = StartupNotice()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditingCommands()
@@ -29,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         listener.onTrigger = { [weak self] in
             guard let self, !self.locked else { return }
             self.fixes.trigger()
+        }
+        listener.onFirstTap = { [weak self] in
+            guard let self, !self.locked else { return }
+            self.fixes.prepare()
         }
         listener.onInterrupt = { [weak self] mouse in self?.fixes.interrupt(mouse: mouse) }
         fixes.showSettings = { [weak self] in self?.present() }
@@ -68,7 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             while !Task.isCancelled {
                 let interval = Access.pollInterval(visible: window?.isVisible == true, status: model.access)
                 do { try await Task.sleep(for: interval) } catch { break }
-                if !locked { checkAccess() }
+                guard !locked else { continue }
+                checkAccess()
+                if startupNotice.shouldOpen(model.access, complete: model.complete, elapsed: .now - launched) { present() }
             }
         }
     }
@@ -242,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if feedback != nil {
             let item = menu.addItem(withTitle: String(label.prefix(60)), action: nil, keyEquivalent: "")
             item.toolTip = label
-            if let recovery { add(recovery, #selector(recoverFix)) }
+            if let recovery { menu.addItem(fixes.recoveryItem(recovery)) }
             menu.addItem(.separator())
         }
         if attention {
@@ -295,8 +303,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     #if TYPEEE_DISTRIBUTION
     @objc private func showUpdate() { model.updates.check() }
     #endif
-
-    @objc private func recoverFix() { fixes.performMenuAction() }
 
     @objc private func pause() {
         model.paused.toggle()

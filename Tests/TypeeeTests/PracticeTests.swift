@@ -222,6 +222,98 @@ struct PracticeTests {
         }
     }
 
+    @Test func firstTapPreparesOnlyWhenASecondWouldStartAFix() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.provider = Preset.foundationModels.defaults
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh example"
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+        var prepared: [Bool] = []
+        let hud = TestHUD()
+        let flow = FixController(model: model, hud: hud, request: { _, _, _, _, _, _ in ("the example", []) },
+                                 prewarm: { settings, learning in
+            #expect(settings == model.provider)
+            prepared.append(learning)
+        })
+        defer { flow.interrupt(silent: true) }
+
+        flow.prepare()
+        model.access = .working
+        flow.prepare()
+        #expect(prepared.isEmpty, "Setup isn't ready for a fix")
+        model.stage = .practice
+        model.learning = true
+        model.paused = true
+        flow.prepare()
+        #expect(prepared.isEmpty)
+        model.paused = false
+        flow.prepare()
+        #expect(prepared == [false], "Practice never learns names")
+        #expect(hud.state == nil && field.string == "teh example")
+
+        flow.trigger()
+        flow.prepare()
+        let until = ContinuousClock.now + .seconds(3)
+        while model.working && .now < until { await Task.yield() }
+        try #require(!model.working)
+        guard case .fixed = hud.state else { Issue.record("No Undo offer"); return }
+        flow.prepare()
+        #expect(prepared.count == 1, "A fix is running, or a second tap would undo")
+        flow.interrupt(silent: true)
+        model.stage = .settings
+        flow.prepare()
+        #expect(prepared == [false, true])
+    }
+
+    @Test func recoveryItemStillWorksAfterItsStatusExpires() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.menuBarOnly = true
+        model.access = .working
+        model.stage = .practice
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh example"
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+        let flow = FixController(model: model, hud: TestHUD(), request: { _, _, _, _, _, _ in
+            throw ProviderError.unauthorized
+        })
+        var opened = 0
+        flow.showSettings = { opened += 1 }
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(2)
+        while model.working && .now < until { await Task.yield() }
+        guard case .failed(_, let title?, _) = flow.menuStatus else { Issue.record("No recovery offer"); return }
+
+        let menu = NSMenu()
+        menu.addItem(flow.recoveryItem(title))
+        flow.interrupt(silent: true)
+        #expect(flow.menuStatus == nil, "The status expired while the menu stayed open")
+        menu.update()
+        #expect(menu.items[0].title == title && menu.items[0].isEnabled)
+        menu.performActionForItem(at: 0)
+        #expect(opened == 1)
+        // A newer fix owns the status. An old menu must not disturb it.
+        model.working = true
+        menu.performActionForItem(at: 0)
+        #expect(opened == 1)
+        model.working = false
+    }
+
     @Test(arguments: [Preset.openAI, .foundationModels, .codex, .claudeCode], [false, true])
     func fullPracticeAndSecondTapUndo(_ preset: Preset, menuBarOnly: Bool) async throws {
         _ = NSApplication.shared

@@ -6,7 +6,7 @@ public enum AppleModelIssue: String, Sendable {
     case disabled = "Turn on Apple Intelligence in System Settings, then try again."
     case notReady = "Local model not ready. Check Siri’s language or wait for the download."
     case unavailable = "Apple Intelligence is unavailable. Try again later."
-    case tooLong = "This exceeds the model’s context. Select less text or shorten your instructions."
+    case tooLong = "Too long for this model. Select less text or shorten your instructions."
     case language = "Apple Intelligence doesn’t support this language."
     case declined = "Apple Intelligence declined this text. Nothing was changed."
     case failed = "Apple Intelligence couldn’t proofread this text. Try again."
@@ -33,6 +33,9 @@ struct AppleProofreader: Sendable {
     var timeout: Duration = .seconds(15)
     var availability: @Sendable () -> AppleModelIssue? = { AppleProofreader.issue }
     var generate: @Sendable (ProofreadingInput, Preview?) async throws -> Output = live
+    var warm: @Sendable (String) -> Void = { rules in
+        LanguageModelSession(model: SystemLanguageModel.default, instructions: rules).prewarm()
+    }
 
     static var issue: AppleModelIssue? { issue(for: SystemLanguageModel.default.availability) }
 
@@ -44,6 +47,16 @@ struct AppleProofreader: Sendable {
         case .unavailable(.modelNotReady): .notReady
         case .unavailable: .unavailable
         @unknown default: .unavailable
+        }
+    }
+
+    /// Load the model ahead of a likely fix. The model stays loaded after this session ends,
+    /// so the fix still gets its own. Runs off the caller's thread, which may be handling a key event.
+    @discardableResult
+    func prewarm(rules: String) -> Task<Void, Never> {
+        Task.detached(priority: .userInitiated) {
+            guard availability() == nil else { return }
+            warm(rules)
         }
     }
 
@@ -143,13 +156,8 @@ struct AppleProofreader: Sendable {
             throw Self.failure(error)
         }
         try Task.checkCancellation()
-        // Even guided generation can echo the delimiter. Remove only the pair we supplied.
-        let start = "<\(input.tag)>", end = "</\(input.tag)>"
-        var raw = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.hasPrefix(start), raw.hasSuffix(end) {
-            raw = String(raw.dropFirst(start.count).dropLast(end.count))
-        }
-        guard !raw.contains(start), !raw.contains(end) else { throw ProviderError.unusableReply }
+        // Even guided generation can echo the delimiters.
+        let raw = try ProviderReply.withoutDelimiters(result.text, tag: input.tag)
         let fixed = try ProviderReply.checkedText(raw, original: input.text, preserveLayout: true)
         return (fixed, input.learning ? result.terms : [])
     }

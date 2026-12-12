@@ -29,6 +29,7 @@ final class FixController {
     private let editor = AccessibilityEditor()
     private let hud: any FixHUD
     private let request: Request
+    private let prewarm: @MainActor (ProviderSettings, Bool) -> Void
     #if TYPEEE_LOCAL_DIAGNOSTICS
     var activityLog = ReplacementLog.shared
     #endif
@@ -46,10 +47,17 @@ final class FixController {
     private(set) var menuStatus: HUD.State?
     var statusChanged: (() -> Void)?
 
-    init(model: AppModel, hud: any FixHUD = HUD(), request: @escaping Request = FixController.send) {
+    private var usesDictionary: Bool { model.dictionaryEnabled && model.stage != .practice }
+    private var learns: Bool { usesDictionary && model.learning }
+
+    init(model: AppModel, hud: any FixHUD = HUD(), request: @escaping Request = FixController.send,
+         prewarm: @escaping @MainActor (ProviderSettings, Bool) -> Void = {
+             ProviderClient().prewarm(settings: $0, learning: $1)
+         }) {
         self.model = model
         self.hud = hud
         self.request = request
+        self.prewarm = prewarm
         hud.onHover = { [weak self] over in self?.hover(over) }
         hud.onAction = { [weak self] in self?.action?() }
     }
@@ -84,6 +92,14 @@ final class FixController {
         #else
         await operation()
         #endif
+    }
+
+    /// macOS starts unloading the on-device model seconds after a fix. Reload it between
+    /// the two taps, only when a second tap would start a new fix. Reads no text.
+    func prepare() {
+        guard !model.paused, !model.working, undo == nil, !KeyListener.secure, model.access == .working,
+              model.complete || model.stage == .practice else { return }
+        prewarm(model.provider, learns)
     }
 
     func trigger() {
@@ -171,12 +187,12 @@ final class FixController {
                     key = ""
                 } else {
                     WriteTrace.note(.credentials)
-                    key = try model.credentials.read(settings.identity)
+                    key = try model.key(for: settings)
                     WriteTrace.note(.credentialsReady)
                 }
                 try Task.checkCancellation()
-                let dictionary = model.dictionaryEnabled && model.stage != .practice
-                let automatic = dictionary && model.learning
+                let dictionary = usesDictionary
+                let automatic = learns
                 let transport: WriteTrace.Metric = switch settings.kind {
                 case .foundationModels: .foundationModels
                 case .codex, .claudeCode: .cli
@@ -291,7 +307,7 @@ final class FixController {
                     if stream.silent { clear(); return }
                     if !recovered {
                         WriteTrace.note(.recoveryNeeded)
-                        offerCopy("Correction stopped. Check your text.", text: stream.original.text, original: true)
+                        offerCopy("The fix stopped partway. Check your text.", text: stream.original.text, original: true)
                         return
                     }
                     if stream.interrupted || Task.isCancelled {
@@ -326,14 +342,14 @@ final class FixController {
             offerCopy(EditorError.changed.localizedDescription, text: text, original: false)
         } else if let issue = error as? EditorError {
             if issue == .cancelled || issue == .empty {
-                show(.notice(issue.localizedDescription), for: .milliseconds(1500))
+                show(.notice(issue.hudTitle), for: .milliseconds(1500))
             } else {
                 show(.notApplied(issue.hudTitle, detail: issue.localizedDescription), for: .seconds(8))
             }
         } else if case let ProviderError.unsafeReply(text) = error {
             offerCopy(error.localizedDescription, text: text, original: false)
         } else {
-            let detail = error is ProviderError || error is CredentialError ? error.localizedDescription : "Couldn’t access your learned words."
+            let detail = error is ProviderError || error is CredentialError ? error.localizedDescription : "Couldn’t open your saved words."
             let settings: String
             if let issue = error as? ProviderError {
                 if let status = issue.hudStatus {
@@ -341,7 +357,8 @@ final class FixController {
                     return
                 }
                 switch issue {
-                case .missingKey, .invalidKey, .unauthorized: settings = "Check API Key"
+                case .missingKey, .invalidKey, .unauthorized, .keyExpired, .keyFileUnreadable, .keyNotInFile:
+                    settings = "Check API Key"
                 case .unknownModel, .invalidModel, .onDevice: settings = "Check Model"
                 case .invalidRegion, .invalidURL, .redirect: settings = "Check Server"
                 default: settings = "Settings"
@@ -379,7 +396,7 @@ final class FixController {
                 } catch {
                     guard !Task.isCancelled else { return }
                     WriteTrace.failure(error)
-                    offerCopy("Couldn’t confirm Undo.", text: offer.original, original: true)
+                    offerCopy("Undo may not have worked. Check your text.", text: offer.original, original: true)
                 }
             }
         }
@@ -390,7 +407,7 @@ final class FixController {
             let board = NSPasteboard.general
             board.clearContents()
             let copied = board.setString(text, forType: .string)
-            self?.show(.notice(copied ? "Copied." : "Couldn’t copy."), for: .milliseconds(1500))
+            self?.show(.notice(copied ? "Copied" : "Couldn’t copy"), for: .milliseconds(1500))
         }
     }
 
@@ -410,9 +427,17 @@ final class FixController {
         if !hovered || undo == nil { schedule() }
     }
 
-    func performMenuAction() {
-        guard menuStatus != nil else { return }
-        action?()
+    /// The status can expire while its menu is open, so the item keeps its own action.
+    func recoveryItem(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(recover), keyEquivalent: "")
+        item.target = self
+        item.representedObject = action
+        return item
+    }
+
+    @objc private func recover(_ item: NSMenuItem) {
+        guard !model.working else { return }
+        (item.representedObject as? () -> Void)?()
     }
 
     private func hover(_ over: Bool) {
@@ -462,7 +487,8 @@ final class FixController {
 private extension ProviderError {
     var diagnosticCause: WriteTrace.Failure {
         switch self {
-        case .unauthorized, .invalidKey, .missingKey, .cliSignIn: .authentication
+        case .unauthorized, .invalidKey, .missingKey, .keyExpired, .keyFileUnreadable, .keyNotInFile,
+             .cliSignIn: .authentication
         case .invalidModel, .unknownModel, .onDevice: .model
         case .noCredit: .credit
         case .badRequest: .request
@@ -505,8 +531,9 @@ private extension ProviderError {
         case .offline: "You’re offline"
         case .timeout: "Timed out"
         case .noCredit: "Out of credit"
-        case .rateLimited: "Try again later"
-        case .server, .network: "Can’t connect"
+        case .rateLimited: "Rate limited"
+        case .server: "Provider error"
+        case .network: "Can’t connect"
         case .unusableReply: "Fix failed"
         case .emptyText: "Nothing to fix"
         case .tooLong: "Select less text"

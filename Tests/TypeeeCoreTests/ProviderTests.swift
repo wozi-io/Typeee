@@ -31,7 +31,8 @@ private func reply(
     learning: Bool = false, finish: String? = nil
 ) throws -> (text: String, terms: [String]) {
     try ProviderReply.parse(
-        response(kind, text, finish: finish), status: 200, kind: kind, original: original, learning: learning
+        response(kind, text, finish: finish), status: 200, kind: kind, original: original, tag: "text",
+        learning: learning
     )
 }
 
@@ -64,6 +65,18 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
     ])
     #expect(value.prompt.contains(value.instructions))
     #expect(!value.prompt.contains("<names>"))
+}
+
+@Test(arguments: ProviderKind.allCases) func replyFormatFollowsExamplesHintsAndInstructions(_ kind: ProviderKind) throws {
+    var value = settings(kind)
+    value.instructions = "Use British spelling."
+    for learning in [false, true] {
+        let rules = try value.input("helo", knownWords: ["Typeee"], learning: learning).rules
+        let parts = ["\nExamples:\n", "\nKnown words: Typeee\n", "\nUse British spelling.\n", "nclosing tags"]
+        let positions = try parts.map { try #require(rules.range(of: $0, options: .backwards)).lowerBound }
+        #expect(positions == positions.sorted())
+        #expect(!rules[positions[3]...].contains("\n\n"))
+    }
 }
 
 @Test func bedrockRequestKeepsModelIDInsideThePath() throws {
@@ -149,11 +162,11 @@ func malformedResponsesNeverProduceReplacement(_ kind: ProviderKind) throws {
     #expect(throws: ProviderError.server(200)) {
         _ = try ProviderReply.parse(
             Data(#"{"error":{"message":"sensitive"}}"#.utf8),
-            status: 200, kind: kind, original: "teh", learning: false
+            status: 200, kind: kind, original: "teh", tag: "text", learning: false
         )
     }
     #expect(throws: ProviderError.unusableReply) {
-        _ = try ProviderReply.parse(Data("{}".utf8), status: 200, kind: kind, original: "teh", learning: false)
+        _ = try ProviderReply.parse(Data("{}".utf8), status: 200, kind: kind, original: "teh", tag: "text", learning: false)
     }
 }
 
@@ -220,7 +233,7 @@ func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
         case .bedrock: system = (body["system"] as? [[String: String]])?.first?["text"]
         }
         let prompt = try #require(system)
-        #expect(prompt.hasSuffix("Known words: Typeee"))
+        #expect(prompt.contains("\n\nKnown words: Typeee\n\n"))
         #expect(!prompt.contains("<names>"))
         #expect(!prompt.contains("Secret123"))
         return (try response(kind, "Ask Typeee."), 200)
@@ -230,6 +243,38 @@ func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
     #expect(text == "Ask Typeee.")
     #expect(throws: ProviderError.unusableReply) {
         _ = try reply("Ask Typeee.\n<names>Typeee</names>", kind: kind, learning: false)
+    }
+}
+
+/// Reply with `{TAG}` replaced by the tag this request used.
+private func echo(_ kind: ProviderKind, _ template: String) -> ProviderClient {
+    ProviderClient { request in
+        let data = try #require(request.httpBody)
+        let body = String(decoding: data, as: UTF8.self)
+        let match = try #require(body.firstMatch(of: /between <(text[A-Za-z0-9\-]*)>/))
+        let text = template.replacingOccurrences(of: "{TAG}", with: String(match.output.1))
+        return (try response(kind, text), 200)
+    }
+}
+
+@Test(arguments: httpProviders)
+func echoedDelimitersNeverReachTheReplacement(_ kind: ProviderKind) async throws {
+    let value = settings(kind)
+    // The tag is unique when the passage already contains <text>, which must survive.
+    for (original, fixed) in [("  fix teh note\n", "fix the note"), ("  fix teh <text> tag\n", "fix the <text> tag")] {
+        let expected = "  " + fixed + "\n"
+        let wrapped = "<{TAG}>" + fixed + "</{TAG}>"
+        let plain = try await echo(kind, wrapped).correct(original, settings: value, key: "test")
+        #expect(plain == expected)
+        let learned = try await echo(kind, wrapped + "\n<names>Joe</names>")
+            .proofread(original, settings: value, key: "test", knownWords: [])
+        #expect(learned.text == expected)
+        #expect(learned.terms == ["Joe"])
+        for broken in ["<{TAG}>" + fixed, fixed + "</{TAG}>", "Here: " + wrapped] {
+            await #expect(throws: ProviderError.unusableReply) {
+                try await echo(kind, broken).correct(original, settings: value, key: "test")
+            }
+        }
     }
 }
 

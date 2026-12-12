@@ -2,6 +2,7 @@ import Foundation
 
 public enum ProviderError: LocalizedError, Equatable, Sendable {
     case invalidURL, invalidRegion, invalidModel, missingKey, invalidKey, invalidExtraJSON, instructionsTooLong
+    case keyExpired, keyFileUnreadable, keyNotInFile(String)
     case emptyText, tooLong(Int)
     case offline, timeout, unauthorized, noCredit, rateLimited, unknownModel, badRequest, server(Int)
     case unusableReply, unsafeReply(String), redirect, network
@@ -15,7 +16,10 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .invalidModel: "Enter a valid model ID."
         case .missingKey: "Enter your API key."
         case .invalidKey: "Check your API key for spaces or invalid characters."
-        case .invalidExtraJSON: "Extra JSON must be an object without credentials or reserved fields."
+        case .keyExpired: "Your Bedrock key has expired."
+        case .keyFileUnreadable: "Couldn’t read your key file."
+        case .keyNotInFile(let region): "Your key file has no short-term key for \(region)."
+        case .invalidExtraJSON: "Extra request options must be a JSON object without credentials or reserved fields."
         case .instructionsTooLong: "Keep instructions under 2,001 characters."
         case .emptyText: "Nothing to fix."
         case .tooLong(let count): "Too long (\(count.formatted()) characters, limit 4,000). Select a smaller part."
@@ -25,7 +29,7 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .noCredit: "The provider says you’re out of credit."
         case .rateLimited: "Rate limited. Try again in a moment."
         case .unknownModel: "That model isn’t available with this key."
-        case .badRequest: "The provider rejected the request. Check the model and Extra JSON."
+        case .badRequest: "The provider rejected the request. Check the model and extra request options."
         case .server(let code): "Provider error (\(code)). Nothing was changed."
         case .unusableReply: "The reply was unusable. Nothing was changed."
         case .unsafeReply: "The result looked wrong, so it wasn’t applied."
@@ -117,6 +121,13 @@ public struct ProviderClient: Sendable {
         ) async -> URLRequest? { nil }
     }
 
+    /// Loads the on-device model or finds the CLI. This never contacts a server or starts a CLI.
+    public func prewarm(settings: ProviderSettings, learning: Bool) {
+        if settings.kind.cli != nil, cli.paths == nil { Task { await CLILocator.shared.warm() } }
+        guard settings.kind == .foundationModels else { return }
+        apple.prewarm(rules: learning ? settings.learningPrompt : settings.prompt)
+    }
+
     public func correct(
         _ text: String, settings: ProviderSettings, key: String, knownWords: [String] = [],
         preview: (@Sendable (String) -> Void)? = nil
@@ -138,29 +149,27 @@ public struct ProviderClient: Sendable {
         preview: (@Sendable (String) -> Void)?
     ) async throws -> (text: String, terms: [String]) {
         try Task.checkCancellation()
+        if !settings.kind.usesServerSettings { try settings.validate(key: key) }
+        let input = try settings.input(text, knownWords: knownWords, learning: learning)
         if !settings.kind.usesServerSettings {
-            try settings.validate(key: key)
-            let input = try settings.input(text, knownWords: knownWords, learning: learning)
             if let tool = settings.kind.cli {
                 let content = try await cli.correct(input, with: tool, model: settings.model)
                 try Task.checkCancellation()
-                return try ProviderReply.validatedContent(content, original: text, learning: learning)
+                return try ProviderReply.validatedContent(content, original: text, tag: input.tag, learning: learning)
             }
             return try await apple.correct(input, preview: preview)
         }
-        let (request, streaming) = try settings.preparedRequest(
-            text, key: key, knownWords: knownWords, learning: learning, stream: preview != nil
-        )
+        let (request, streaming) = try settings.preparedRequest(input, key: key, stream: preview != nil)
         do {
             let response = try await send(request, settings.kind, streaming ? preview : nil)
             try Task.checkCancellation()
             switch response {
             case .data(let body, let status):
                 return try ProviderReply.parse(
-                    body, status: status, kind: settings.kind, original: text, learning: learning
+                    body, status: status, kind: settings.kind, original: text, tag: input.tag, learning: learning
                 )
             case .content(let content):
-                return try ProviderReply.validatedContent(content, original: text, learning: learning)
+                return try ProviderReply.validatedContent(content, original: text, tag: input.tag, learning: learning)
             }
         } catch let error as ProviderError {
             throw error

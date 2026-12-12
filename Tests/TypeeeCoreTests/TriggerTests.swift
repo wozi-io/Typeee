@@ -14,6 +14,21 @@ private func fires(_ samples: [(DoubleTap.Input, UInt64)]) -> [Int] {
     #expect(fires([(.down, 0), (.up, 10), (.down, 15)]).isEmpty)
 }
 
+@Test func awaitsSecondTapOnlyAfterOneCleanTap() {
+    func waits(_ samples: [(DoubleTap.Input, UInt64)]) -> [Bool] {
+        var recognizer = DoubleTap()
+        return samples.map {
+            _ = recognizer.receive($0.0, at: $0.1 * 1_000_000)
+            return recognizer.awaitsSecondTap
+        }
+    }
+    #expect(waits([(.down, 0), (.up, 80), (.down, 200), (.up, 280)]) == [false, true, false, false])
+    // A capital letter or a held key is not a tap.
+    #expect(waits([(.down, 0), (.interrupt, 40), (.up, 80)]) == [false, false, false])
+    #expect(waits([(.down, 0), (.up, 251)]) == [false, false])
+    #expect(waits([(.down, 0), (.up, 80), (.interrupt, 90)]) == [false, true, false])
+}
+
 @Test func rejectsLongPressAndLateSecondTap() {
     #expect(fires([(.down, 0), (.up, 251), (.down, 290), (.up, 320)]).isEmpty)
     #expect(fires([(.down, 0), (.up, 20), (.down, 321), (.up, 350)]).isEmpty)

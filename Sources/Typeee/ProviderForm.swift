@@ -14,6 +14,7 @@ struct ProviderForm: View {
     @State private var advanced = false
     @State private var showAppleHelp = false
     @State private var keyIdentity = ""
+    @State private var choosingFile = false
 
     init(model: AppModel, setup: Bool) {
         self.model = model
@@ -29,7 +30,7 @@ struct ProviderForm: View {
         }
         .font(.system(size: 13, design: .rounded))
         .onAppear {
-            guard !setup, model.provider.kind.usesServerSettings else { return }
+            guard !setup, model.provider.kind.usesServerSettings, model.provider.keyFile == nil else { return }
             keyIdentity = model.provider.identity
             if !keyIdentity.isEmpty {
                 do { apiKey = try model.credentials.read(keyIdentity) }
@@ -61,6 +62,22 @@ struct ProviderForm: View {
             apiKey = ""
             alert = nil
         }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { choice in
+            guard case .success(let file) = choice else { return }
+            apiKey = ""
+            alert = nil
+            draft.keyFile = file.path
+        }
+        // Tools usually keep keys in hidden folders, such as ~/.config.
+        .fileDialogBrowserOptions(.includeHiddenFiles)
+        .fileDialogDefaultDirectory(keyFolder)
+    }
+
+    private var keyFolder: URL {
+        if let file = draft.keyFile { return URL(filePath: file).deletingLastPathComponent() }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let raycast = home.appending(path: ".config/raycast/ai")
+        return FileManager.default.fileExists(atPath: raycast.path) ? raycast : home
     }
 
     private var picker: some View {
@@ -220,7 +237,9 @@ struct ProviderForm: View {
                     .disabled(loading != nil).padding(.top, 13)
                 }
                 if preset == .bedrock {
-                    Text("Long-term keys expire on the date you choose in AWS. Give them only the permissions they need.")
+                    Text(draft.keyFile == nil
+                         ? "Long-term keys expire on the date you choose in AWS. Give them only the permissions they need."
+                         : "Typeee reads the newest short-term key for this region from the file each time. Another tool must renew it.")
                         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
                 }
@@ -282,7 +301,7 @@ struct ProviderForm: View {
         if !draft.kind.usesServerSettings { return true }
         if preset == .custom && draft.identity.isEmpty { return false }
         return !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (preset == .custom || !apiKey.isEmpty)
+            && (preset == .custom || !apiKey.isEmpty || draft.keyFile != nil)
     }
 
     @ViewBuilder private var serverFields: some View {
@@ -299,16 +318,36 @@ struct ProviderForm: View {
             fieldDivider
         }
         Row("API key") {
-            SecureField(preset == .custom ? "If it needs one" : "Paste your key", text: Binding(
-                get: { apiKey }, set: { keyIdentity = draft.identity; apiKey = $0 }
-            ))
-                .textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                .accessibilityLabel("API key")
+            if let file = draft.keyFile {
+                Text((file as NSString).abbreviatingWithTildeInPath)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(file)
+            } else {
+                SecureField(preset == .custom ? "If it needs one" : "Paste your key", text: Binding(
+                    get: { apiKey }, set: { keyIdentity = draft.identity; apiKey = $0 }
+                ))
+                    .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                    .accessibilityLabel("API key")
+            }
+            if preset == .bedrock { keySource }
         }
         if setup || preset != .custom {
             fieldDivider
             field(preset == .bedrock ? "Model ID" : "Model", "Required", $draft.model)
         }
+    }
+
+    private var keySource: some View {
+        Menu {
+            Button(draft.keyFile == nil ? "Read from a File…" : "Choose Another File…") { choosingFile = true }
+            if draft.keyFile != nil {
+                Button("Paste a Key") { draft.keyFile = nil; alert = nil }
+            }
+        } label: { MenuChevron().contentShape(Rectangle()) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Choose where the API key comes from")
+            .accessibilityValue(draft.keyFile == nil ? "Pasted key" : "File")
+            .help("Paste a key, or read one that another tool keeps renewed in a file.")
     }
 
     private var fieldDivider: some View { Divider().padding(.horizontal, 10) }
@@ -325,7 +364,7 @@ struct ProviderForm: View {
             Text("Enter a JSON object. Keep credentials in the API key field.").font(.footnote)
             TextEditor(text: $draft.extraJSON).font(.system(.body, design: .monospaced))
                 .frame(height: 110).padding(6).background(.background, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel("Extra JSON")
+                .accessibilityLabel("Extra request options (JSON)")
             HStack { Spacer(); Button("Done") { advanced = false } }
         }
         .padding(16).frame(width: 320)
@@ -337,13 +376,21 @@ struct ProviderForm: View {
         settings.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.baseURL = draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if settings.baseURL.hasSuffix("/chat/completions") { settings.baseURL.removeLast("/chat/completions".count) }
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard key.isEmpty || (!settings.identity.isEmpty && keyIdentity == settings.identity) else {
+        alert = nil
+        let key: String
+        do {
+            key = settings.keyFile == nil ? apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                : try model.key(for: settings)
+        } catch {
+            result = nil
+            alert = error.localizedDescription
+            return
+        }
+        guard settings.keyFile != nil || key.isEmpty || (!settings.identity.isEmpty && keyIdentity == settings.identity) else {
             apiKey = ""
             alert = "Enter the key for this server."
             return
         }
-        alert = nil
         if !retest, result != nil, appleIssue == nil {
             do {
                 try model.connect(settings, preset: preset, key: key)
@@ -408,10 +455,18 @@ private struct ProviderTestIndicator: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Test passed. \(result.sample) \(result.time). \(result.speed.rawValue).")
             .help("Test passed. \(result.sample)\nFull sample response time. Fast up to 1.5 seconds, moderate up to 3 seconds. For slow results, try another model or provider.")
-            Button("Test again", action: retest)
+            Button("Test Again", action: retest)
                 .buttonStyle(.link).fixedSize()
                 .help("Send the same sample again and replace this timing.")
         }
+    }
+}
+
+private struct MenuChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.up.chevron.down")
+            .font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20)
+            .background(.primary.opacity(0.085), in: Circle())
     }
 }
 
@@ -495,9 +550,7 @@ private struct CLIFields: View {
                     if !enteringID {
                         Text(label(model)).lineLimit(1).truncationMode(.middle)
                     }
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20)
-                        .background(.primary.opacity(0.085), in: Circle())
+                    MenuChevron()
                 }.contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)

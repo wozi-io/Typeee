@@ -119,6 +119,48 @@ struct SettingsTests {
         #expect(try model.vault.load(openAI) == words)
     }
 
+    @MainActor @Test func keyFileIsReadAgainAndNeverCopied() throws {
+        func key(_ signed: String) -> String {
+            let url = "bedrock.amazonaws.com/?X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20991212%2Fus-east-1%2Fbedrock%2Faws4_request"
+                + "&X-Amz-Date=\(signed)&X-Amz-Expires=3600"
+            return "bedrock-api-key-" + Data(url.utf8).base64EncodedString()
+        }
+        let name = "TypeeeTests." + UUID().uuidString
+        let file = FileManager.default.temporaryDirectory.appending(path: name)
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let store = SavedKeys()
+        let model = AppModel(preferences: defaults, credentials: store)
+        var settings = Preset.bedrock.defaults
+        settings.model = "example-model"
+        try model.connect(settings, preset: .bedrock, key: "pasted")
+        #expect(store.keys == [settings.identity: "pasted"])
+        #expect(try model.key(for: model.provider) == "pasted")
+
+        settings.keyFile = file.path
+        let first = key("20991212T010000Z"), renewed = key("20991212T020000Z")
+        try "bedrock: \(first)".write(to: file, atomically: true, encoding: .utf8)
+        try model.connect(settings, preset: .bedrock, key: model.key(for: settings))
+        #expect(store.keys == [settings.identity: ""])
+        let saved = try #require(defaults.data(forKey: "provider"))
+        #expect(!String(decoding: saved, as: UTF8.self).contains("bedrock-api-key-"))
+
+        let reopened = AppModel(preferences: defaults, credentials: store)
+        #expect(reopened.provider.keyFile == file.path)
+        #expect(try reopened.key(for: reopened.provider) == first)
+        try "bedrock: \(renewed)".write(to: file, atomically: true, encoding: .utf8)
+        #expect(try reopened.key(for: reopened.provider) == renewed)
+    }
+
+    private final class SavedKeys: CredentialStore {
+        var keys: [String: String] = [:]
+        func read(_ identity: String) throws -> String { keys[identity] ?? "" }
+        func save(_ key: String, for identity: String) throws { keys[identity] = key }
+    }
+
     private struct TestKey: CredentialStore {
         func read(_ identity: String) throws -> String {
             #expect(identity == "vocabulary-key-v1")
