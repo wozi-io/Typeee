@@ -25,6 +25,7 @@ import TypeeeCore
     }
 
     let button = try #require(content.subviews.compactMap { $0 as? NSButton }.first)
+    let title = try #require(content.subviews.compactMap { $0 as? NSTextField }.first)
     #expect(button.isHidden)
     let workingSize = panel.frame.size
     let avatar = try #require(content.subviews.compactMap { $0 as? HUDFace }.first)
@@ -42,10 +43,13 @@ import TypeeeCore
         material.layoutSubtreeIfNeeded()
         #expect(panel.frame.size == workingSize)
         #expect(avatar.convert(avatar.bounds, to: nil) == start)
-        let title = try #require(content.subviews.compactMap { $0 as? NSTextField }.first)
         if !title.isHidden { #expect(title.intrinsicContentSize.width <= title.frame.width) }
         if !button.isHidden {
-            if title.isHidden { #expect(button.toolTip?.isEmpty == false) }
+            if title.isHidden {
+                #expect(button.toolTip?.isEmpty == false)
+                #expect(button.accessibilityHelp() == button.toolTip)
+            }
+            #expect(button.frame.maxX == workingSize.width)
             let hit = NSPoint(x: button.frame.midX, y: button.frame.midY)
             #expect(material.hitTest(content.convert(hit, to: material.superview)) === button)
         }
@@ -57,6 +61,8 @@ import TypeeeCore
     }
     var acted = false
     hud.onAction = { acted = true }
+    hud.triggerName = "Left Option"
+    hud.learned = "Typeee"
     let fixed = hud.preview(.fixed)
     material.layoutSubtreeIfNeeded()
     #expect(fixed === content)
@@ -65,10 +71,16 @@ import TypeeeCore
     #expect(content.bounds.size == workingSize)
     #expect(content.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixed"])
     #expect(!button.isHidden && button.title == "Undo")
+    #expect(button.accessibilityHelp() == "Double-tap Left Option to undo")
+    #expect(title.toolTip == "Saving Typeee")
+    #expect(title.accessibilityHelp() == title.toolTip)
     let point = NSPoint(x: button.frame.midX, y: button.frame.midY)
     #expect(material.hitTest(content.convert(point, to: material.superview)) === button)
     button.performClick(nil)
     #expect(acted)
+    _ = hud.preview(.working)
+    #expect(title.toolTip == nil && title.accessibilityHelp() == nil)
+    #expect(button.isHidden && button.toolTip == nil && button.accessibilityHelp() == nil)
     #expect(!panel.isVisible)
 }
 

@@ -79,23 +79,27 @@ final class HUD {
         updateHover()
         let start = CACurrentMediaTime()
         animation = Task { [weak self] in
+            var fading = initialAlpha < 1 || transition
             while !Task.isCancelled {
                 guard let self else { return }
                 let elapsed = CACurrentMediaTime() - start
-                if elapsed < 0.30 || panel.alphaValue < 1 {
-                    panel.alphaValue = initialAlpha + (1 - initialAlpha) * easeOut(elapsed / 0.14)
-                }
-                if transition {
+                if fading {
                     let opacity = easeOut(elapsed / 0.14)
-                    title.alphaValue = opacity
-                    action.alphaValue = max(0.02, opacity)
-                    if !working { face.settle = min(elapsed / 0.25, 1) }
+                    if initialAlpha < 1 { panel.alphaValue = initialAlpha + (1 - initialAlpha) * opacity }
+                    if transition {
+                        title.alphaValue = opacity
+                        action.alphaValue = max(0.02, opacity)
+                    }
+                    fading = opacity < 1
                 }
                 if working && moving {
                     let phase = (elapsed / 1.4).truncatingRemainder(dividingBy: 1)
                     face.phase = phase
                     animateLabel(text, phase: phase)
-                } else if elapsed >= 0.25 { return }
+                } else if transition {
+                    face.settle = min(elapsed / 0.25, 1)
+                    if elapsed >= 0.25 { return }
+                } else if !fading { return }
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
@@ -147,6 +151,7 @@ final class HUD {
         let message: String
         var button: String?
         var detail: String?
+        var actionHelp: String?
         switch state {
         case .working:
             face.name = "FaceFixing"
@@ -156,6 +161,7 @@ final class HUD {
                 face.name = "FaceFixed"
                 message = "Fixed"
                 button = "Undo"
+                actionHelp = "Double-tap \(triggerName) to undo"
             } else {
                 face.name = "FaceNoChanges"
                 message = "No changes"
@@ -179,9 +185,8 @@ final class HUD {
         title.toolTip = detail
         title.setAccessibilityHelp(detail)
         title.isHidden = message.isEmpty
-        let help = button == "Undo" ? "Double-tap \(triggerName) to undo" : detail
-        action.toolTip = help
-        action.setAccessibilityHelp(help)
+        action.toolTip = actionHelp ?? detail
+        action.setAccessibilityHelp(actionHelp ?? detail)
         title.stringValue = message
         title.font = .hudFont(13, .medium)
         title.textColor = .labelColor
@@ -276,7 +281,7 @@ private final class HUDSurface: NSView {
     override var isFlipped: Bool { true }
     override var allowsVibrancy: Bool { false }
 
-    /// Keep the same content and tracking area as the panel resizes between states.
+    /// Reuse one material and tracking area across all states.
     func wrappedInMaterial() -> NSView {
         autoresizingMask = [.width, .height]
         let radius: CGFloat = 16

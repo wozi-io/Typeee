@@ -6,7 +6,7 @@ Status: draft for owner review, 12 December 2026.
 
 ## 1. What v2 is
 
-Typeee v2 is a small Mac menu-bar app that does one thing. You double-tap a key, and the text you just wrote is proofread by an AI model and replaced where it sits, in whatever app you are in. A small floating panel (the "HUD") says what changed and lets you take it back.
+Typeee v2 is a small Mac menu-bar app that does one thing. You double-tap a key, and the text you just wrote is proofread by an AI model and replaced where it sits, in whatever app you are in. A small floating panel (the "HUD") confirms the result and lets you undo the fix.
 
 There is no window to type into, nothing happens while you type, and there is no account and no Typeee server. Choose Apple Foundation Models for on-device proofreading or connect directly to a server with your own credentials.
 
@@ -54,7 +54,7 @@ These came from the owner and are treated as fixed. Section 11 explains one that
 | Interaction | Fix existing text in place. No composer panel. No correcting while typing. |
 | Trigger | Manual, one shot, a customizable double-tap. |
 | Target | The selection, or the whole focused field when nothing is selected. |
-| After the fix | Replace the text right away, then show a HUD for a few seconds with what changed and a one-key undo. |
+| After the fix | Replace the text right away, then show “Fixed” and an Undo button for five seconds. |
 | Correction | Proofreading for clarity by default: fix mistakes, and also smooth garbled or awkward phrasing so it reads naturally, while keeping the meaning and the author's voice. The user can customize the prompt to focus on specific areas. English first. |
 | Architecture | No Typeee server. Use the system model on this Mac or contact the selected provider directly. |
 | Privacy | No logging, telemetry or usage tracking in distributed builds. This applies to Typeee and bundled components. |
@@ -80,7 +80,7 @@ This is the normal case. Section 4 gives the rules behind each step and section 
 7. The reply comes back. Typeee checks that it is usable.
 8. Typeee checks that nothing has changed since step 5: same app, same field, same text, and the user has not typed or clicked.
 9. Typeee replaces the target text with the corrected text.
-10. The HUD changes to "Fixed · 3 changes" with a short list of what changed and an Undo hint. It stays for 5 seconds (proposed).
+10. The HUD switches from “Fixing…” to “Fixed” with an Undo button. The avatar stays in the same spot.
 11. If the user double-taps again or clicks Undo while the offer is showing, the original text is put back exactly.
 12. When the HUD closes, Typeee discards the original, the reply and the temporary state for this fix. Only eligible dictionary entries can remain (L3, L6).
 
@@ -160,17 +160,19 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 ### 4.7 The HUD
 
 - **H1.** The HUD is a small floating panel at the bottom centre of the screen that holds the focused window. It never takes keyboard focus, shows above full-screen apps and on every Space, and can be clicked without the app underneath losing focus.
-- **H2.** It has five states: working, fixed, no changes, not applied, and error. Proposed wording is in the table below and in section 5.
-- **H3.** "Fixed" shows how many changes were made and up to three (proposed) of them as "before → after", then "+N more". Changes are compared word by word. If only punctuation or capitals changed, it says so instead of listing them.
-- **H4.** Timing (proposed): working appears within 100 ms of the trigger; fixed stays 5 s, paused while the pointer is over it; not-applied and error stay 8 s or until clicked; short confirmations stay 1.5 s. A new trigger replaces whatever is showing.
-- **H5.** The HUD has at most one button at a time: Undo, Copy fixed text, Copy original, or Open Settings.
+- **H2.** Every state uses the same 167 × 48 pt panel. The 32 × 32 pt avatar starts 8 pt from the top and left edges. Keep the tile and its soft shadow stationary. The panel has no window shadow. Use regular Liquid Glass on macOS 27 and later and the frosted surface on macOS 26.
+- **H3.** Use one line of SF Pro Rounded. Fade in the new label and action over 140 ms. The avatar can change expression in place over 250 ms. With Reduce Motion, switch the expression immediately and keep the working state still.
+- **H4.** Aim to show the working state within 100 ms. Keep “Fixed” for 5 s and pause the timer on hover. Keep recovery messages for 8 s or until clicked and short confirmations for 1.5 s.
+- **H5.** Show at most one button. For recovery, give the available action the full space beside the avatar. Provide longer explanations on hover and through accessibility help. The Undo button’s help names the configured shortcut.
 
-| State | Proposed wording |
+| State | Visible in the HUD |
 |---|---|
 | Working | Fixing… |
-| Fixed | Fixed · 3 changes<br>`teh → the` · `recieve → receive` · +1 more<br>Undo: double-tap Right Shift |
-| No changes | Looks good. No changes. |
-| Undone | Original restored. |
+| Fixed | Fixed and an Undo button |
+| No changes | No changes |
+| Undone | Original restored |
+| Not applied | Copy Fix or Copy Original when text is available, otherwise a short instruction |
+| Error | A short status such as “Timed out” or a button such as Check API Key |
 
 ### 4.8 Undo
 
@@ -252,7 +254,7 @@ Why B6: macOS has been moving toward asking the user before an app reads the cli
 
 Only the constraints that affect behaviour or testing are fixed here.
 
-- **N1.** The correction core (building the prompt and the request for each provider, reading the reply, clean-up, guards, and the word comparison for the HUD) is a separate module with no interface or Accessibility code in it. The app and the eval tool both use it (Q8).
+- **N1.** The correction core (building the prompt and the request for each provider, reading the reply, clean-up and guards) is a separate module with no interface or Accessibility code in it. The app and the eval tool both use it (Q8).
 - **N2.** Everything that touches other apps (reading, replacing, the clipboard, sending shortcuts, the key listener) sits behind an interface that tests can replace with a fake. v1's review found this layer was the least tested.
 - **N3.** Behaviour is chosen by what the focused field reports about itself, not by which app it belongs to. The only built-in app list is terminals (G7). Any other app-specific exception must be recorded in one table with its reason.
 - **N4.** Swift's strict concurrency checking is on from the first commit. v1's review recommended turning it on, which is far harder to do later.
@@ -265,7 +267,7 @@ Only the constraints that affect behaviour or testing are fixed here.
 - **L1a. Star after a word: keep it.** `Typeee*` (a star directly after a word, followed by a space, punctuation or the end of the text) means "this word is right as written". Typeee keeps the word exactly, removes the star and learns the word. Use it while typing, when the user already knows the word is unusual. It applies only to words that are not normal English words, so footnote stars such as `Free*` are left alone.
 - **L1b. Star before a word: correct it.** `*Typeee` (a single word starting with a star, with a space or line start before it and no closing star) means "an earlier word should be this". Typeee puts it in place of the earlier word it most plausibly replaces, removes the `*Typeee`, and learns the word if it is not a normal English word. Use it after seeing a wrong fix: the user types it where the cursor already is and triggers again. It also works for ordinary words (`*their`), which are corrected but not learned. If no earlier word plausibly matches, the text is left untouched, so footnote lines such as `*Terms apply` and code such as `*ptr` are safe.
 - **L1c. Checks.** A recognized star command must produce the exact spelling without its marker, or nothing is applied (F26). Keep proposed entries in memory until the fix succeeds and Undo expires. For an unchanged valid result, commit eligible entries when the HUD closes. Undo, failure or cancellation discards them without changing existing entries. Only words present in the user's input are eligible.
-- **L1d. Feedback.** The HUD previews an eligible new entry with “Saving Typeee”. Undo cancels the addition. When saving is disabled, never promise an addition.
+- **L1d. Feedback.** Hover over “Fixed” or “No changes” to preview an eligible new entry such as “Saving Typeee”. Accessibility help provides the same preview. Undo cancels the addition. When saving is disabled, never promise an addition.
 - **L2. When it learns.** Only from the target of a correction the user triggers. Setup, provider tests and background activity never add words. Typeee never records keystrokes (T4).
 - **L3. Modes.** Starred words (L1a, L1b) are the default. Automatic learning is optional and applies only to new fixes after the user enables it. It never scans previous text.
 - **L3a. Names and terms.** Only with the dictionary and automatic learning enabled, ask the model to identify names and terms in the same correction request (Appendix A). Strip the names list before comparing or replacing text. Reject an invalid format (F26). With automatic learning off, never request or save inferred names.
@@ -280,7 +282,7 @@ Only the constraints that affect behaviour or testing are fixed here.
 
 ## 5. When things go wrong
 
-The rule for every case: **the user's text and clipboard are left exactly as they were, and the HUD says what happened in one line.** Wording is proposed.
+Preserve the user’s text and clipboard. The tables below propose explanations for each case. The HUD shows a single short status or action and makes longer explanations available on hover and through accessibility help (H5).
 
 ### Before anything is sent
 
@@ -491,7 +493,7 @@ Other apps are best effort. Results for any that are tried are recorded but do n
 
 - **AC3.** Automated tests of the tap detector cover at least: a clean double-tap (fires); two capital letters typed with separate presses of the trigger key (does not fire); the key held too long; too long between taps; Shift-click between taps; a different modifier pressed between taps; three quick taps (fires once).
 - **AC4.** Typing a 500-word passage with many capitals, using the trigger key as Shift, causes no trigger.
-- **AC5.** With the trigger set to each of the other allowed keys, a double-tap works and the HUD names the right key.
+- **AC5.** With the trigger set to each of the other allowed keys, a double-tap works and the Undo button’s help names the right key. Check that the panel and avatar keep their screen positions as the state changes.
 - **AC6.** Removing the permission in System Settings while Typeee runs never freezes or delays the keyboard or mouse, and the menu bar shows "needs attention" within 5 seconds. Granting it again restores Typeee, after a relaunch if macOS requires one.
 
 ### Safety
