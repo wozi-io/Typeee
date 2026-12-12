@@ -38,8 +38,8 @@ button, a, summary { -webkit-tap-highlight-color: transparent; touch-action: man
 .skip:not(:focus) { transform: translateY(-150%); }
 nav a, .button, .brand, .text-link { text-decoration: none; }
 nav a, .text-link { transition: color 160ms ease; }
-.button, .shuffle, .hud button { transition: transform 150ms var(--out), background-color 160ms ease; }
-.button:active, .shuffle:active, .hud button:active { transform: scale(.96); }
+.button, .hud button { transition: transform 150ms var(--out), background-color 160ms ease; }
+.button:active, .hud button:active { transform: scale(.96); }
 .button, .brand, .text-link, nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .button { white-space: nowrap; line-height: 1.25; border-radius: 100px; color: white; justify-content: center; gap: 9px; font-size: 16px; font-weight: 750; }
 .brand { font-weight: 870; font-size: 28px; line-height: 1; letter-spacing: -.018em; color: var(--ink); gap: 9px; }
@@ -129,34 +129,83 @@ nav a { color: inherit; }
 @keyframes blink { 50% { opacity: 0; } }
 .message.corrected span { background: #d6f8e6; border-radius: 4px; position: relative; }
 .actions {
-  width: fit-content;
-  max-width: 100%;
+  display: flex;
+  width: min(394px, 100%);
+  gap: 8px;
+  padding: 9px;
   margin: 22px auto 0;
+  border-radius: 18px;
+  background: linear-gradient(165deg, #eff1f3, #c7cbd2 66%, #d5d8de);
+  box-shadow: inset 0 1px 1px white, inset 0 -1px 1px #0001, 0 1px 0 1px #98a0ab, 0 3px 5px #12203538, 0 10px 22px #121f3633;
+}
+.actions:has(noscript a) { width: fit-content; align-items: center; }
+
+/* Keep the switch and its shadow stationary. Only the top face travels. */
+.key {
+  --cap: linear-gradient(#fff, #f7f8f9);
+  --rim: #cdd0d6;
+  --edge: #858b94;
+  --shine: #fff;
+  --depth: 3px;
   position: relative;
+  height: 55px;
+  border-radius: 10px;
+  background: var(--rim);
+  color: #262b33;
+  box-shadow: 0 0 0 1px var(--edge), 0 1px 1px 1px #10182729, 0 3px 4px #18213038, inset 0 -1px 1px #0002;
+  font: 550 16px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  letter-spacing: -.015em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.keycap {
+  position: absolute;
+  inset: 0 0 var(--depth);
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 8px 10px 13px 6px;
-  border-radius: 21px;
-  background: oklch(.97 .014 249 / .95);
-  box-shadow: inset 0 0 0 1px #ffffffcf, 0 0 0 .5px #0002, 0 5px 22px #0b1e3133;
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  backdrop-filter: blur(22px) saturate(150%);
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  font: inherit;
+  letter-spacing: inherit;
+  border-radius: inherit;
+  background: var(--cap);
+  box-shadow: inset 0 1px 1px var(--shine), inset 0 -1px 1px #142b5012, 0 1px 1px #0001;
+  transition: transform 120ms var(--out), filter 120ms ease;
 }
-.shuffle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-right: -5px; border-radius: 50%; color: var(--ink); }
-.shortcut { font-size: 16px; font-weight: 720; display: inline-flex; align-items: center; gap: 14px; color: var(--ink); white-space: nowrap; }
-kbd { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; font: 680 14px/1 Nunito, ui-rounded, sans-serif; background: linear-gradient(white, #f6f7fa); color: #344054; padding: 6px 10px; border: 1px solid #d4d9e0; border-radius: 8px; box-shadow: 0 2px 0 #c8cfd9, 0 3px 4px #182d450d; }
-.shortcut kbd, .primary { border-radius: 13px; min-height: 48px; font-size: 17px; padding-inline: 22px; gap: 7px; }
-.shortcut kbd {
-  border: 0;
-  box-shadow: 0 0 0 1px #20304836, inset 0 2px 1px #fffb, 0 4px 0 1px #cad3de, 0 5px 0 1px #273b5459, 0 9px 12px #00225e1c;
+.shuffle { width: 55px; }
+.shortcut { flex: 1; }
+.shortcut .keycap { gap: 10px; padding-right: 20px; font-size: 13px; text-align: left; line-height: 1.2; color: var(--muted); }
+.shortcut svg { width: 24px; height: 24px; color: var(--ink); }
+.shortcut strong { display: block; font-size: 16px; font-weight: 620; color: var(--ink); }
+.indicators { display: flex; gap: 5px; position: absolute; right: 14px; }
+.indicators::before, .indicators::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #c6cbd3;
+  box-shadow: inset 0 1px 2px #0004, 0 1px var(--shine);
 }
-.shortcut svg { width: 18px; height: 18px; }
+.shortcut[data-taps] .indicators::before, .shortcut[data-taps="2"] .indicators::after {
+  background: #087aff;
+  box-shadow: 0 0 5px #087aff80, inset 0 1px 1px #0648c9;
+}
 .primary {
-  min-width: 115px;
-  padding-inline: 12px;
-  background: linear-gradient(175deg, #306bf4, #1753e8);
-  box-shadow: inset 0 0 0 1px #0b37b845, inset 0 2px 1px #fff4, 0 4px #113dab, 0 5px #06329b, 0 9px 14px #153d953b;
+  --cap: linear-gradient(#2d72f2, #1259df);
+  --rim: #1447b4;
+  --shine: #ffffff70;
+  --edge: #1444a0;
+  width: 106px;
+  font-weight: 640;
+  color: white;
+  text-shadow: 0 1px 1px #0c338d70;
+}
+.key:focus-visible { outline-offset: 1px; z-index: 1; }
+.key[aria-disabled] { cursor: default; }
+.key:active:not([aria-disabled]) .keycap, .key.held .keycap {
+  filter: brightness(.93);
+  transition-duration: 0ms;
 }
 .hud {
   width: 166px; height: 48px;
@@ -189,7 +238,7 @@ kbd { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; 
 @media (prefers-reduced-motion: no-preference) {
   .hero h1 svg { animation: highlight 450ms var(--out) 120ms backwards; }
   @keyframes highlight { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-  .primary:active, .shortcut .held { transform: translateY(4px); }
+  .key:active:not([aria-disabled]) .keycap, .key.held .keycap { transform: translateY(var(--depth)); }
   .demo .hud { --settle: cubic-bezier(.22,1,.36,1); animation: show-hud 240ms var(--settle); }
   /* Expand the glass from 113px to 166px without stretching the face or text. */
   .demo .fixed::before { animation: expand-hud 240ms var(--settle); }
@@ -233,8 +282,10 @@ kbd { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; 
 .selection { font-size: 19px; font-weight: 630; }
 .selection span { position: relative; background: #c9e1ff; border-right: 2px solid #1666f9; }
 .selection span::after { content: ""; position: absolute; inset: 0 auto 0 100%; width: 5px; margin-inline-start: -1.5px; border-block: 2px solid #1666f9; }
-.keys { gap: 7px; }
-.keys kbd { padding: 12px 14px; min-width: 83px; justify-content: end; box-shadow: 0 3px 0 #d5dae3, 0 7px 8px #182d4512; }
+.keys { gap: 10px; }
+.keys .key { width: 104px; height: 46px; border-radius: 9px; font-size: 15px; }
+.keys .keycap { align-items: flex-end; justify-content: flex-end; padding: 0 11px 9px 0; gap: 5px; }
+.keys svg { width: 16px; height: 16px; }
 .mini .hud::before { background: linear-gradient(165deg, #f7f8fc, #e2e7ef 62%, #f1f3f7); }
 .section p { margin: 13px 0 0; color: var(--muted); }
 .principles { border-block: 1px solid var(--rule); display: grid; grid-template-columns: repeat(2,1fr); column-gap: 9%; padding-block: 78px; }
@@ -275,8 +326,7 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   nav a:hover, .text-link:hover, summary:hover { color: var(--blue); }
   .text-link:hover { text-decoration: underline; }
   .github:hover { background: #2b3a52; }
-  .primary:hover { background: linear-gradient(175deg, #215ee8, #103bd0); }
-  .shuffle:hover { background: #1421390a; }
+  .key:hover:not([aria-disabled], :active, .held) .keycap { filter: brightness(.97); }
   .hud button:hover { background: #0002; }
 }
 @media (max-width: 960px) {
@@ -305,10 +355,6 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .hero-art svg:last-child { width: 36px; }
   .intro { width: 90%; margin-top: 28px; font-size: 18px; }
   .demo { margin-top: 36px; }
-  .actions { gap: 12px; }
-  .shortcut { gap: 10px; font-size: 15px; }
-  .shortcut kbd { padding-inline: 14px; font-size: 16px; }
-  .primary { min-width: 96px; font-size: 16px; }
   .principles { grid-template-columns: 1fr; row-gap: 50px; }
   .faq h2 { margin-bottom: 26px; }
   summary { font-size: 18px; }
@@ -322,19 +368,25 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .hero h1 span { display: table; margin: auto; }
   .intro { text-wrap: balance; max-width: 374px; font-size: 17px; margin-top: 28px; }
   .message { font-size: clamp(12px, 3.45vw, 14px); padding-bottom: 78px; }
-  .actions { margin-top: 18px; padding: 8px 9px 13px 5px; gap: 7px; }
-  .shortcut { font-size: 14px; gap: 7px; }
-  .shortcut kbd, .primary { padding-inline: 10px; font-size: 14px; min-height: 44px; gap: 4px; border-radius: 11px; }
-  .shortcut svg { width: 14px; height: 14px; }
-  .primary { min-width: 74px; padding-inline: 6px; }
+  .actions { margin-top: 18px; padding: 7px; gap: 6px; border-radius: 15px; }
+  .key { height: 50px; border-radius: 9px; font-size: 14px; }
+  .shuffle { width: 48px; }
+  .primary { width: 82px; }
+  .shortcut .keycap { padding-right: 19px; gap: 8px; font-size: 12px; }
+  .shortcut strong { font-size: 15px; }
+  .shortcut svg { width: 21px; height: 21px; }
+  .indicators { right: 11px; gap: 4px; }
   .section { padding-block: 58px; }
 }
 
 @media (max-width: 375px) {
-  .actions { gap: 5px; }
-  .shortcut { font-size: 12px; gap: 4px; }
-  .shortcut kbd, .primary { font-size: 13px; padding-inline: 6px; }
-  .primary { min-width: 65px; }
+  .key { font-size: 13px; }
+  .shuffle { width: 44px; }
+  .primary { width: 68px; }
+  .shortcut .keycap { padding-right: 17px; gap: 6px; }
+  .shortcut strong { font-size: 14px; }
+  .shortcut svg { width: 19px; height: 19px; }
+  .indicators { right: 9px; }
 }
 @media (max-width: 370px) {
   .intro br { display: none; }
@@ -342,6 +394,8 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
 @media (max-width: 359px) {
   .topbar { gap: 12px; }
   .topbar nav a:nth-child(2) { display: none; }
+}
+@media (max-width: 319px) {
   .shortcut svg { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -378,9 +432,8 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .intro { margin-top: 20px; }
   .demo { margin-top: 17px; }
   .message { font-size: 12px; line-height: 1.24; padding-bottom: 64px; }
-  .actions { margin-top: 12px; padding-block: 6px 11px; }
+  .actions { margin-top: 12px; }
   .demo .hud { bottom: 8px; }
-  .shortcut kbd { font-size: 12px; }
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -410,12 +463,25 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   }
   .lights i:nth-child(2) { background: radial-gradient(circle at 50% 95%, #ffec3b, #ffc000 52%, #eba000); box-shadow: inset 0 0 0 .6px #ffd330, inset 0 1px 1px #fff6; }
   .lights i:nth-child(3) { background: radial-gradient(circle at 50% 95%, #51f337, #05b900 48%, #098700 72%, #1bda18); box-shadow: inset 0 0 0 .6px #51dd43, inset 0 1px 1px #fff5; }
-  .actions { background: #182038f5; box-shadow: inset 0 0 0 1px #ffffff42, 0 0 0 .5px #0005, 0 4px 22px #0004; }
+  .actions {
+    background: linear-gradient(160deg, #676c73, #41444c);
+    box-shadow: inset 0 1px 1px #ffffff5c, 0 1px 0 1px #17191d, 0 3px 5px #0004, 0 10px 22px #0004;
+  }
+  .key:not(.primary) {
+    --cap: linear-gradient(#3c3d42, #292a2e);
+    --rim: #18191c;
+    --edge: #0d0d10;
+    --shine: #ffffff38;
+    color: #f7f8fa;
+  }
+  .indicators::before, .indicators::after { background: #16171b; }
+  .shortcut[data-taps] .indicators::before, .shortcut[data-taps="2"] .indicators::after {
+    background: #62c8ff;
+    box-shadow: 0 0 6px #62c8ff99;
+  }
   .message:not(.corrected) span { background-image: radial-gradient(circle, #ee7375 1.35px, transparent 1.6px); }
   .message::after { background: #168bff; }
   .message.corrected span { background-color: #1c624c; }
-  .shortcut kbd { box-shadow: inset 0 1px #ffffff50, 0 0 0 1px #05081599, 0 4px 0 1px #1b2332, 0 5px 0 1px #ffffff30; }
-  kbd, .keys kbd { background: linear-gradient(#414b5e, #363d4e); border-color: #586279; color: #eef1fa; box-shadow: 0 2px #151b2a, 0 3px #ffffff26; }
   .hud { color: white; }
   .hud::before, .mini .hud::before { background: linear-gradient(175deg, #424958ec, #363c49db 58%, #464b58f0); box-shadow: 0 0 0 .7px #0009, inset 0 0 0 1px #ffffff26, 0 4px 16px #0003; }
   .hud .undo, .hud button { background-color: #ffffff24; }
@@ -426,6 +492,6 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .interior p, .interior li { color: #c2cee5; }
   @media (hover: hover) and (pointer: fine) {
     .github:hover { background-color: #dfeaff; }
-    .hud button:hover, .shuffle:hover { background-color: #ffffff30; }
+    .hud button:hover { background-color: #ffffff30; }
   }
 }

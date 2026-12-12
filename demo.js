@@ -8,8 +8,9 @@ const examples = [
 const demo = document.querySelector(".demo");
 const message = demo.querySelector(".message");
 const action = demo.querySelector("#action");
+const actionLabel = action.querySelector(".keycap");
 const shuffle = demo.querySelector(".shuffle");
-const shiftKey = demo.querySelector(".shortcut kbd");
+const shiftKey = demo.querySelector(".shortcut");
 const hud = demo.querySelector(".hud");
 const statusText = hud.querySelector('[role="status"]');
 const face = hud.querySelector("img");
@@ -48,19 +49,20 @@ function reset() {
   state = "ready";
   hud.hidden = true;
   statusText.textContent = "";
-  action.textContent = "Try it";
+  actionLabel.textContent = "Try it";
   action.removeAttribute("aria-disabled");
+  shiftKey.removeAttribute("aria-disabled");
   renderMessage(false);
 }
 
 function resumeTimer() {
-  if (state !== "fixed" || deadline || hovering || hud.contains(document.activeElement)) return;
+  if (state !== "fixed" || deadline || hovering || document.hidden || hud.contains(document.activeElement)) return;
   deadline = performance.now() + remaining;
   timer = setTimeout(() => {
     state = "done";
     hud.hidden = true;
     statusText.textContent = "";
-    action.textContent = "Replay";
+    actionLabel.textContent = "Replay";
   }, remaining);
 }
 
@@ -76,7 +78,7 @@ function restore() {
   clearTimeout(timer);
   if (document.activeElement === undo) action.focus({ preventScroll: true });
   renderMessage(false);
-  action.textContent = "Try it";
+  actionLabel.textContent = "Try it";
   showHUD("restored", "Original restored", "undo");
   timer = setTimeout(() => {
     hovering = false;
@@ -91,12 +93,14 @@ function runExample() {
   clearTimeout(timer);
   if (state === "done") renderMessage(false);
   action.setAttribute("aria-disabled", "true");
-  action.textContent = "Fixing…";
+  shiftKey.setAttribute("aria-disabled", "true");
+  actionLabel.textContent = "Fixing…";
   showHUD("working", "Fixing…", "working");
   timer = setTimeout(() => {
     renderMessage(true);
     action.removeAttribute("aria-disabled");
-    action.textContent = "Undo";
+    shiftKey.removeAttribute("aria-disabled");
+    actionLabel.textContent = "Undo";
     showHUD("fixed", "Fixed", "fixed");
     remaining = 5000;
     deadline = 0;
@@ -105,17 +109,14 @@ function runExample() {
 }
 
 shuffle.addEventListener("click", () => {
+  cancelTaps();
   example = (example + 1) % examples.length;
   reset();
 });
 action.addEventListener("click", () => {
   if (state === "working") return;
-  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-    shiftKey.animate(
-      [{ transform: "translateY(0)" }, { transform: "translateY(4px)" }, { transform: "translateY(0)" }],
-      { duration: 230, iterations: 2, easing: "ease-in-out" }
-    );
-  }
+  cancelTaps();
+  demonstrateTaps();
   runExample();
 });
 undo.addEventListener("click", restore);
@@ -130,40 +131,90 @@ hud.addEventListener("pointerleave", () => {
 });
 hud.addEventListener("focusin", pauseTimer);
 hud.addEventListener("focusout", () => queueMicrotask(resumeTimer));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    cancelTaps();
+    pauseTimer();
+  } else {
+    resumeTimer();
+  }
+});
 
-// Match two short, uninterrupted Right Shift taps while the sample is visible.
+// A tap on the on-screen key can't complete a physical keyboard shortcut.
 let pressedAt = 0;
 let lastTap = 0;
+let source;
+let tapTimer;
+const tapWindow = 500;
+
 function cancelTaps() {
+  clearTimeout(tapTimer);
   shiftKey.classList.remove("held");
+  delete shiftKey.dataset.taps;
   pressedAt = lastTap = 0;
+  source = null;
 }
+
+function showTap(count) {
+  shiftKey.dataset.taps = count;
+  tapTimer = setTimeout(cancelTaps, count === 1 ? tapWindow : 320);
+}
+
+function tap(input) {
+  if (state === "working") return;
+  const now = performance.now();
+  const double = source === input && now - lastTap < tapWindow;
+  cancelTaps();
+  if (double) {
+    showTap(2);
+    runExample();
+  } else {
+    source = input;
+    lastTap = now;
+    showTap(1);
+  }
+}
+
+// Replay two presses on the same switch used for real input.
+function demonstrateTaps(count = 1) {
+  shiftKey.classList.add("held");
+  shiftKey.dataset.taps = count;
+  tapTimer = setTimeout(() => {
+    shiftKey.classList.remove("held");
+    if (count === 1) tapTimer = setTimeout(() => demonstrateTaps(2), 130);
+    else tapTimer = setTimeout(cancelTaps, 200);
+  }, 100);
+}
+
+shiftKey.addEventListener("click", () => tap("screen"));
 window.addEventListener("blur", cancelTaps);
-window.addEventListener("pointerdown", cancelTaps);
+window.addEventListener("pointerdown", event => {
+  if (!shiftKey.contains(event.target) || source !== "screen") cancelTaps();
+});
+window.addEventListener("pointercancel", cancelTaps);
 window.addEventListener("keydown", event => {
-  if (event.code !== "ShiftRight" || event.ctrlKey || event.altKey || event.metaKey || event.repeat) {
+  if (event.target === shiftKey && (event.key === "Enter" || event.key === " ")) {
+    if (event.repeat || event.isComposing) event.preventDefault();
+    if (source !== "screen") cancelTaps();
+    return;
+  }
+  if (event.code !== "ShiftRight" || event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.isComposing) {
     cancelTaps();
     return;
   }
+  if (source !== "physical") cancelTaps();
+  clearTimeout(tapTimer);
   shiftKey.classList.add("held");
   pressedAt = performance.now();
 });
 window.addEventListener("keyup", event => {
   if (event.code !== "ShiftRight" || !pressedAt) return;
-  shiftKey.classList.remove("held");
-  const now = performance.now();
   const bounds = message.getBoundingClientRect();
-  if (now - pressedAt > 400 || bounds.top < 0 || bounds.bottom > window.innerHeight) {
+  if (performance.now() - pressedAt > 400 || bounds.top < 0 || bounds.bottom > window.innerHeight || state === "working") {
     cancelTaps();
     return;
   }
-  pressedAt = 0;
-  if (lastTap && now - lastTap < 500) {
-    cancelTaps();
-    runExample();
-  } else {
-    lastTap = now;
-  }
+  tap("physical");
 });
 
-action.hidden = shuffle.hidden = false;
+action.hidden = shuffle.hidden = shiftKey.hidden = false;
