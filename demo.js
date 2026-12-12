@@ -9,7 +9,7 @@ const demo = document.querySelector(".demo");
 const message = demo.querySelector(".message");
 const action = demo.querySelector("#action");
 const shuffle = demo.querySelector(".shuffle");
-const hint = demo.querySelector(".hint");
+const shiftKey = demo.querySelector(".shortcut kbd");
 const hud = demo.querySelector(".hud");
 const statusText = hud.querySelector('[role="status"]');
 const face = hud.querySelector("img");
@@ -48,9 +48,8 @@ function reset() {
   state = "ready";
   hud.hidden = true;
   statusText.textContent = "";
-  action.textContent = "Fix it";
+  action.textContent = "Try it";
   action.removeAttribute("aria-disabled");
-  hint.hidden = false;
   renderMessage(false);
 }
 
@@ -77,13 +76,12 @@ function restore() {
   clearTimeout(timer);
   if (document.activeElement === undo) action.focus({ preventScroll: true });
   renderMessage(false);
-  action.textContent = "Fix it";
+  action.textContent = "Try it";
   showHUD("restored", "Original restored", "undo");
   timer = setTimeout(() => {
     hovering = false;
     hud.hidden = true;
     state = "ready";
-    hint.hidden = false;
   }, 1500);
 }
 
@@ -92,7 +90,6 @@ function runExample() {
   if (state === "fixed") return restore();
   clearTimeout(timer);
   if (state === "done") renderMessage(false);
-  hint.hidden = true;
   action.setAttribute("aria-disabled", "true");
   action.textContent = "Fixing…";
   showHUD("working", "Fixing…", "working");
@@ -111,7 +108,16 @@ shuffle.addEventListener("click", () => {
   example = (example + 1) % examples.length;
   reset();
 });
-action.addEventListener("click", runExample);
+action.addEventListener("click", () => {
+  if (state === "working") return;
+  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    shiftKey.animate(
+      [{ transform: "translateY(0)" }, { transform: "translateY(4px)" }, { transform: "translateY(0)" }],
+      { duration: 230, iterations: 2, easing: "ease-in-out" }
+    );
+  }
+  runExample();
+});
 undo.addEventListener("click", restore);
 hud.addEventListener("pointerenter", event => {
   if (event.pointerType === "touch") return;
@@ -129,6 +135,7 @@ hud.addEventListener("focusout", () => queueMicrotask(resumeTimer));
 let pressedAt = 0;
 let lastTap = 0;
 function cancelTaps() {
+  shiftKey.classList.remove("held");
   pressedAt = lastTap = 0;
 }
 window.addEventListener("blur", cancelTaps);
@@ -138,10 +145,12 @@ window.addEventListener("keydown", event => {
     cancelTaps();
     return;
   }
+  shiftKey.classList.add("held");
   pressedAt = performance.now();
 });
 window.addEventListener("keyup", event => {
   if (event.code !== "ShiftRight" || !pressedAt) return;
+  shiftKey.classList.remove("held");
   const now = performance.now();
   const bounds = message.getBoundingClientRect();
   if (now - pressedAt > 400 || bounds.top < 0 || bounds.bottom > window.innerHeight) {
@@ -157,4 +166,4 @@ window.addEventListener("keyup", event => {
   }
 });
 
-action.hidden = shuffle.hidden = hint.hidden = false;
+action.hidden = shuffle.hidden = false;

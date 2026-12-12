@@ -5,13 +5,6 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: Caveat;
-  src: url("assets/caveat.woff2") format("woff2");
-  font-weight: 600;
-  font-display: swap;
-}
-
 :root {
   --ink: #101b30;
   --muted: #47576a;
@@ -76,8 +69,17 @@ nav a { color: inherit; }
 }
 .hero-art svg:last-child { position: absolute; top: -16%; right: -43%; color: #396bf5; transform: rotate(5deg); }
 .hero h1 { font-size: clamp(58px, 6.4vw, 88px); margin: 28px auto 0; font-weight: 860; line-height: 1.1; letter-spacing: -.027em; word-spacing: .014em; }
-.hero h1 span { display: inline-block; color: #1c5cf0; position: relative; }
-.hero h1 svg { position: absolute; bottom: -.205em; height: .17em; width: 97%; left: 2%; transform: rotate(-1deg); color: #356df9; }
+.hero h1 span { display: inline-block; position: relative; isolation: isolate; }
+.hero h1 svg {
+  position: absolute;
+  z-index: -1;
+  bottom: -.126em;
+  height: .43em;
+  width: 113%;
+  left: -.04em;
+  transform: rotate(-.7deg);
+  color: oklch(.889 .151 92);
+}
 .intro { font-size: clamp(19px, 1.65vw, 23px); font-weight: 560; line-height: 1.43; margin: 34px auto 0; color: #263954; }
 .intro span { white-space: nowrap; }
 .demo { width: min(590px, 90%); position: relative; margin: clamp(38px, 5.7svh, 62px) auto 0; scroll-margin: 90px; }
@@ -133,20 +135,29 @@ nav a { color: inherit; }
   position: relative;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 7px;
-  border-radius: 30px;
-  background: #ffffffde;
+  gap: 14px;
+  padding: 8px 10px 13px 6px;
+  border-radius: 21px;
+  background: oklch(.97 .014 249 / .95);
   box-shadow: inset 0 0 0 1px #ffffffcf, 0 0 0 .5px #0002, 0 5px 22px #0b1e3133;
   -webkit-backdrop-filter: blur(22px) saturate(150%);
   backdrop-filter: blur(22px) saturate(150%);
 }
-.shuffle { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; border-radius: 50%; color: #445163; }
-.shortcut { font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 9px; color: #546070; }
+.shuffle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-right: -5px; border-radius: 50%; color: var(--ink); }
+.shortcut { font-size: 16px; font-weight: 720; display: inline-flex; align-items: center; gap: 14px; color: var(--ink); white-space: nowrap; }
 kbd { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; font: 680 14px/1 Nunito, ui-rounded, sans-serif; background: linear-gradient(white, #f6f7fa); color: #344054; padding: 6px 10px; border: 1px solid #d4d9e0; border-radius: 8px; box-shadow: 0 2px 0 #c8cfd9, 0 3px 4px #182d450d; }
-.primary { min-width: 106px; background: #135feb; box-shadow: inset 0 1px 2px #ffffff63, inset 0 -1px 2px #0e39bc, 0 2px 4px #0a41ab2e; padding: 0 21px; }
-.hint { white-space: nowrap; pointer-events: none; position: absolute; bottom: -8px; left: calc(100% + 106px); font: 600 30px/1 Caveat, cursive; color: #13243c; text-shadow: 0 1px 3px #fffa; transform: rotate(6deg); }
-.hint svg { display: block; width: 104px; margin: -6px 0 0 -86px; }
+.shortcut kbd, .primary { border-radius: 13px; min-height: 48px; font-size: 17px; padding-inline: 22px; gap: 7px; }
+.shortcut kbd {
+  border: 0;
+  box-shadow: 0 0 0 1px #20304836, inset 0 2px 1px #fffb, 0 4px 0 1px #cad3de, 0 5px 0 1px #273b5459, 0 9px 12px #00225e1c;
+}
+.shortcut svg { width: 18px; height: 18px; }
+.primary {
+  min-width: 115px;
+  padding-inline: 12px;
+  background: linear-gradient(175deg, #306bf4, #1753e8);
+  box-shadow: inset 0 0 0 1px #0b37b845, inset 0 2px 1px #fff4, 0 4px #113dab, 0 5px #06329b, 0 9px 14px #153d953b;
+}
 .hud {
   width: 166px; height: 48px;
   display: flex; align-items: center;
@@ -176,6 +187,9 @@ kbd { display: inline-flex; align-items: center; white-space: nowrap; gap: 5px; 
 .hud button, .hud .undo { position: relative; display: grid; place-items: center; width: 57px; height: 24px; margin-left: auto; background: #00000014; border-radius: 6px; font-weight: 500; letter-spacing: 0; }
 .hud button::after { position: absolute; content: ""; inset: -10px; }
 @media (prefers-reduced-motion: no-preference) {
+  .hero h1 svg { animation: highlight 450ms var(--out) 120ms backwards; }
+  @keyframes highlight { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  .primary:active, .shortcut .held { transform: translateY(4px); }
   .demo .hud { --settle: cubic-bezier(.22,1,.36,1); animation: show-hud 240ms var(--settle); }
   /* Expand the glass from 113px to 166px without stretching the face or text. */
   .demo .fixed::before { animation: expand-hud 240ms var(--settle); }
@@ -261,7 +275,7 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   nav a:hover, .text-link:hover, summary:hover { color: var(--blue); }
   .text-link:hover { text-decoration: underline; }
   .github:hover { background: #2b3a52; }
-  .primary:hover { background: #054ed3; }
+  .primary:hover { background: linear-gradient(175deg, #215ee8, #103bd0); }
   .shuffle:hover { background: #1421390a; }
   .hud button:hover { background: #0002; }
 }
@@ -272,7 +286,6 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   footer { flex-direction: column; gap: 12px; }
 }
 @media (max-width: 850px) {
-  .hint { display: none; }
   .steps ol { grid-template-columns: 1fr; gap: 30px; margin-top: 28px; }
   .steps li { width: min(380px, 100%); margin: auto; }
   .mini { margin-bottom: 8px; }
@@ -293,7 +306,9 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .intro { width: 90%; margin-top: 28px; font-size: 18px; }
   .demo { margin-top: 36px; }
   .actions { gap: 12px; }
-  .primary { min-width: 92px; padding-inline: 14px; }
+  .shortcut { gap: 10px; font-size: 15px; }
+  .shortcut kbd { padding-inline: 14px; font-size: 16px; }
+  .primary { min-width: 96px; font-size: 16px; }
   .principles { grid-template-columns: 1fr; row-gap: 50px; }
   .faq h2 { margin-bottom: 26px; }
   summary { font-size: 18px; }
@@ -305,32 +320,36 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .hero { padding-top: 110px; background-size: 100% 100%, 190% 100%; }
   .hero h1 { font-size: clamp(44px, 12.8vw, 62px); max-width: 7em; line-height: 1.07; margin-top: 24px; }
   .hero h1 span { display: table; margin: auto; }
-  .hero h1 svg { bottom: -.215em; }
   .intro { text-wrap: balance; max-width: 374px; font-size: 17px; margin-top: 28px; }
   .message { font-size: clamp(12px, 3.45vw, 14px); padding-bottom: 78px; }
-  .actions { margin-top: 18px; padding: 5px; gap: 9px; }
-  .shortcut { font-size: 14px; gap: 6px; }
-  .shortcut kbd { font-size: 13px; padding: 5px 7px; gap: 3px; }
-  .primary { min-width: 82px; padding: 0 12px; font-size: 15px; }
+  .actions { margin-top: 18px; padding: 8px 9px 13px 5px; gap: 7px; }
+  .shortcut { font-size: 14px; gap: 7px; }
+  .shortcut kbd, .primary { padding-inline: 10px; font-size: 14px; min-height: 44px; gap: 4px; border-radius: 11px; }
+  .shortcut svg { width: 14px; height: 14px; }
+  .primary { min-width: 74px; padding-inline: 6px; }
   .section { padding-block: 58px; }
 }
 
+@media (max-width: 375px) {
+  .actions { gap: 5px; }
+  .shortcut { font-size: 12px; gap: 4px; }
+  .shortcut kbd, .primary { font-size: 13px; padding-inline: 6px; }
+  .primary { min-width: 65px; }
+}
 @media (max-width: 370px) {
   .intro br { display: none; }
 }
 @media (max-width: 359px) {
   .topbar { gap: 12px; }
   .topbar nav a:nth-child(2) { display: none; }
-  .shortcut { font-size: 12px; gap: 4px; }
-  .shortcut kbd { font-size: 12px; padding-inline: 4px; }
-  .primary { min-width: 70px; padding-inline: 8px; }
+  .shortcut svg { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
   button:active, .button:active { transform: none; }
 }
 
-@media (min-width: 701px) and (max-height: 790px) {
+@media (min-width: 701px) and (max-height: 825px) {
   .hero { padding-top: 108px; min-height: 735px; padding-bottom: 72px; }
   .demo { margin-top: 32px; }
   .hero-art .face { width: 84px; height: 84px; }
@@ -352,14 +371,14 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
 }
 @media (max-width: 550px) and (max-height: 645px) {
   .topbar { height: 64px; }
-  .hero { margin-top: -64px; padding: 74px 0 60px; }
+  .hero { margin-top: -64px; padding: 68px 0 60px; }
   .hero-art .face { width: 50px; height: 50px; }
   .hero-art svg:last-child { width: 24px; height: 24px; }
   .hero h1 { margin-top: 12px; font-size: 36px; }
   .intro { margin-top: 20px; }
   .demo { margin-top: 17px; }
   .message { font-size: 12px; line-height: 1.24; padding-bottom: 64px; }
-  .actions { margin-top: 12px; }
+  .actions { margin-top: 12px; padding-block: 6px 11px; }
   .demo .hud { bottom: 8px; }
   .shortcut kbd { font-size: 12px; }
 }
@@ -376,10 +395,9 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
     background-color: #051036;
     background-image: linear-gradient(#101d4836, transparent 80%), url("assets/meadow-night.webp");
   }
-  .hero h1 span { color: #8ab7ff; }
-  .hero h1 svg, .hero-art svg:last-child { color: #689aff; }
-  .intro, .hint { color: #e3ecff; }
-  .hint { text-shadow: none; filter: drop-shadow(0 1px 2px #021843bf); }
+  .hero h1 svg { color: oklch(.55 .20 264); }
+  .hero-art svg:last-child { color: #689aff; }
+  .intro { color: #e3ecff; }
   .github { color: #0e172c; }
   .brand span { background: #84afff; }
   .skip { background-color: #182033; }
@@ -392,12 +410,11 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   }
   .lights i:nth-child(2) { background: radial-gradient(circle at 50% 95%, #ffec3b, #ffc000 52%, #eba000); box-shadow: inset 0 0 0 .6px #ffd330, inset 0 1px 1px #fff6; }
   .lights i:nth-child(3) { background: radial-gradient(circle at 50% 95%, #51f337, #05b900 48%, #098700 72%, #1bda18); box-shadow: inset 0 0 0 .6px #51dd43, inset 0 1px 1px #fff5; }
-  .actions { background: #252931e8; box-shadow: inset 0 0 0 1px #ffffff42, 0 0 0 .5px #0005, 0 4px 22px #0004; }
+  .actions { background: #182038f5; box-shadow: inset 0 0 0 1px #ffffff42, 0 0 0 .5px #0005, 0 4px 22px #0004; }
   .message:not(.corrected) span { background-image: radial-gradient(circle, #ee7375 1.35px, transparent 1.6px); }
   .message::after { background: #168bff; }
   .message.corrected span { background-color: #1c624c; }
-  .shortcut, .shuffle { color: #c3cee1; }
-  .primary { box-shadow: inset 0 1px 2px #ffffff4a, 0 1px 3px #0003; }
+  .shortcut kbd { box-shadow: inset 0 1px #ffffff50, 0 0 0 1px #05081599, 0 4px 0 1px #1b2332, 0 5px 0 1px #ffffff30; }
   kbd, .keys kbd { background: linear-gradient(#414b5e, #363d4e); border-color: #586279; color: #eef1fa; box-shadow: 0 2px #151b2a, 0 3px #ffffff26; }
   .hud { color: white; }
   .hud::before, .mini .hud::before { background: linear-gradient(175deg, #424958ec, #363c49db 58%, #464b58f0); box-shadow: 0 0 0 .7px #0009, inset 0 0 0 1px #ffffff26, 0 4px 16px #0003; }
