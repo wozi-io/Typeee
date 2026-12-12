@@ -50,6 +50,8 @@ private func learn(
 
 @Test(arguments: [
     ("Braintrust* is great", "Braintrust"), ("apple*", "apple"), ("* use Typeee*\n* then rest", "Typeee"),
+    ("Why Typeee*:\n* fast\n* local", "Typeee"), ("*Note* from Typeee* today", "Typeee"),
+    ("*see below\nuse Typeee* today", "Typeee"), ("ຂ້ອຍໃຊ້Typeee*", "Typeee"),
     ("Typeee* is *great*", "Typeee"), ("Wie kann ich mit Braintrust* arbeiten?", "Braintrust"),
     ("Я работаю с Агримой* сегодня", "Агримой"), ("أعمل مع أغريما*، اليوم", "أغريما"),
     ("मैं अग्रिमा* से मिला", "अग्रिमा"), ("यह अग्रिमा*।", "अग्रिमा"),
@@ -86,6 +88,8 @@ func starTeachesInAnyLanguage(_ input: String, _ word: String) {
     for input in [
         "*Terms apply", "*ptr", "Free* shipping\n*Terms apply", "Free* shipping. *Terms apply",
         "Jetzt kostenlos* testen\n*Es gelten die AGB", "我叫王小明*，你好", "hello *Typeee world",
+        "Free* shipping\n*18+ only", "Price* today\n*(excl. VAT)", "Free* shipping\n* Terms apply",
+        "This is *very important* today", "(see *the Typeee* page)", "ຂ້ອຍໃຊ້*",
         "type and type *Typeee", "call mom *Typeee", "abc *Typeee*", "kubectl get pod*",
         "git add Typeee*", "let ptr = *Typeee", "foo::bar Typeee*", "\u{60}foo Typeee* bar\u{60}",
         "foo/Typeee*", "someone@Typeee*", "Typ3ee*", "Try **Typeee** today",
@@ -118,6 +122,7 @@ func starTeachesInAnyLanguage(_ input: String, _ word: String) {
     #expect(learn("My iPhone", in: &words, terms: ["iPhone"], automatic: true) == ["iPhone"])
     #expect(learn("Hi. Sakari arrived", in: &words, terms: ["Sakari"], automatic: true).isEmpty)
     #expect(learn("Hi\nSakari arrived", in: &words, terms: ["Sakari"], automatic: true).isEmpty)
+    #expect(learn("「はい。」Sakari arrived", in: &words, terms: ["Sakari"], automatic: true).isEmpty)
     #expect(learn("Will and Grace", in: &words, terms: ["Will", "Grace"], automatic: true).isEmpty)
 }
 
@@ -159,10 +164,15 @@ func starTeachesInAnyLanguage(_ input: String, _ word: String) {
         #expect(!Vocabulary.allowed(token))
         learn("ask \(token)*", in: &words, terms: [token], automatic: true)
     }
-    for label in ["key:", "token", "password is", "api_key:", "Bearer", "secret ="] {
+    for label in ["key:", "token", "password is", "api_key:", "Bearer", "secret =", "my password：", "我的密码：", "パスワードは"] {
         let input = "\(label) PrivaTe*"
         #expect(words.prepare(input, isEnglish: english).text == input)
         learn("\(label) PrivaTe", in: &words, terms: ["PrivaTe"], automatic: true)
+    }
+    // These scripts need no space between the label and the secret.
+    for label in ["my password：", "我的密码：", "パスワードは", "비밀번호："] {
+        learn("\(label)PrivaTe", in: &words, terms: ["PrivaTe"], automatic: true)
+        learn("\(label)PrivaTe*", in: &words)
     }
     #expect(words.words.isEmpty)
 }
