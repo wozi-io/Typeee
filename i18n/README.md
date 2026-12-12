@@ -18,11 +18,19 @@ The build checks catalog keys, copy placeholders, demo examples and social cards
 - Each of the three demo examples has three paragraphs separated by blank lines and two `[mistake|correction]` pairs. Keep the text short enough for a phone.
 - Match each localized share card to the headline. The 1200 × 630 PNG files are in `assets/`.
 
-## Switching the call to action at launch
+## Switching the call to action
 
-The home page shows **Get notified at launch** until the Mac app ships. After the first stable version is on [GitHub](https://github.com/wozi-io/Typeee/releases/latest) and in `v2/appcast.xml`, set `RELEASED = True` in `build.py`, rebuild and commit. The button becomes **Download for Mac**, and every catalog key ending in `Live` replaces the key it's named after, such as `getALive` for `getA`.
+`STAGE` in `build.py` sets what the home page offers. Change it, rebuild and commit.
 
-Each DMG has its version in the file name. `download.js` reads the current link from `v2/appcast.xml`, so new releases need no website change. Without JavaScript or the feed, the button opens the latest release on GitHub.
+| Stage | Button | Link |
+| --- | --- | --- |
+| `soon` | **Get notified at launch** | The GitHub repository |
+| `beta` | **Download the latest beta** | The DMG in `v2/test/appcast.xml` |
+| `stable` | **Download for Mac** | The DMG in `v2/appcast.xml` |
+
+Switch to `stable` after the first stable version is in `v2/appcast.xml`. The build stops if that feed is missing. Catalog keys ending in `Live` replace the key they’re named after in both released stages, such as `previewLive` for `preview`. Keys ending in `Beta` then apply on top during the beta.
+
+Each DMG has its version in the file name. The build writes the current link into the page, and `download.js` replaces it with the newest one from the feed, so new releases need no website change.
 
 ## Checking the result
 

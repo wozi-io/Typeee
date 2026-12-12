@@ -1,6 +1,7 @@
 """Rebuild the static GitHub Pages site with Python 3.9+ and no dependencies."""
 import json
 import re
+import xml.etree.ElementTree as ET
 from hashlib import sha1
 from html import escape
 from pathlib import Path
@@ -8,8 +9,11 @@ from string import Template
 
 SRC = Path(__file__).resolve().parent
 SITE = SRC.parent
-# Set to True once the stable DMG is live. Copy keys ending in Live then replace their namesakes.
-RELEASED = False
+# 'soon', 'beta' or 'stable'. The last two link to the DMG in that channel's update feed.
+STAGE = 'beta'
+FEED = {'beta': 'v2/test/appcast.xml', 'stable': 'v2/appcast.xml'}.get(STAGE)
+# Copy keys with these endings replace their namesakes in the listed stages. Later rows win.
+VARIANTS = (('Live', ('beta', 'stable')), ('Beta', ('beta',)))
 CNAME = SITE / 'CNAME'
 # The same templates serve a GitHub project path and a custom domain.
 BASE = '/' if CNAME.is_file() else '/Typeee/'
@@ -28,10 +32,20 @@ LANGUAGES = {
 PAGES = {'home': '', 'privacyPage': 'privacy.html', 'securityPage': 'security.html',
          'blog': 'blog/', 'post': 'blog/why-typeee/'}
 REPO = 'https://github.com/wozi-io/Typeee'
+DMG = re.compile(re.escape(REPO) + r'/releases/download/v(\d+\.\d+\.\d+(?:-beta\.\d+)?)/Typeee(?:-\1)?\.dmg')
+
+
+def download_link():
+    url = ET.parse(SITE / FEED).find('.//enclosure').get('url')
+    if not DMG.fullmatch(url):
+        raise ValueError('Unexpected download in ' + FEED + ': ' + url)
+    return url
+
+
 LINKS = {
     'license': REPO + '/blob/main/LICENSE', 'repo': REPO, 'releases': REPO + '/releases',
-    # download.js swaps in the versioned DMG, whose name changes with each release.
-    'download': REPO + '/releases/latest',
+    # The DMG as of this build. download.js swaps in a newer one when the feed has it.
+    'download': download_link() if FEED else REPO + '/releases',
     'issue': REPO + '/issues', 'security': 'security.html', 'contact': 'mailto:typeee@wozi.io',
     'docs': 'https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection',
 }
@@ -117,17 +131,17 @@ def page(name, route, lang, strings, auto=False):
         choices.append(f'        <a lang="{alt}" dir="auto" hreflang="{alt}" data-language="{code}"'
                        f' href="{dest}"{current}>{label}</a>')
     is_home = name == 'home'
-    scripts = ['demo.js', *(['download.js'] if RELEASED else [])] if is_home else []
+    scripts = [('demo.js', ''), *([('download.js', f' data-feed="{FEED}"')] if FEED else [])] if is_home else []
     data = dict(tag=tag, dir='rtl' if lang == 'ar' else 'ltr', languages=' '.join(LANGUAGES),
                 backArrow='→' if lang == 'ar' else '←', root=root, linkBase=local,
                 short=short, route=route, mode=mode, choices='\n'.join(choices),
                 links='\n'.join(links), title=strings[name+'Title'], description=strings[name+'Description'],
                 canonical=canonical, share=URL+share_card(lang),
                 home='#main' if is_home else local, section='' if is_home else local,
-                ctaLink=LINKS['download' if RELEASED else 'repo'],
+                ctaLink=LINKS['download' if FEED else 'repo'],
                 bodyClass='home' if is_home else 'interior',
                 cssHash=digest('styles.css'), langHash=digest('language.js'),
-                homeScripts=''.join(f'\n  <script src="{root}{file}?h={digest(file)}" defer></script>' for file in scripts))
+                homeScripts=''.join(f'\n  <script src="{root}{file}?h={digest(file)}"{extra} defer></script>' for file, extra in scripts))
     conflicts = (data.keys() | {'content'}) & strings.keys()
     if conflicts:
         raise ValueError('Reserved template names used in catalog: ' + ', '.join(sorted(conflicts)))
@@ -150,10 +164,11 @@ def generate():
             if not text.strip() or sorted(tokens.findall(text)) != sorted(tokens.findall(catalogs['en'][key])):
                 raise ValueError(f'Check {lang}.{key}')
     for values in catalogs.values():
-        for key in [k for k in values if k.endswith('Live')]:
-            live = values.pop(key)
-            if RELEASED:
-                values[key.removesuffix('Live')] = live
+        for ending, stages in VARIANTS:
+            for key in [k for k in values if k.endswith(ending)]:
+                text = values.pop(key)
+                if STAGE in stages:
+                    values[key.removesuffix(ending)] = text
     strings = {code: messages(code, values) for code, values in catalogs.items()}
 
     paths = []
