@@ -150,8 +150,8 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 ### 4.6 Replacing the text
 
 - **P1. Last check before replacing.** All of these must hold, otherwise nothing is replaced: the same app is in front; the same field has focus, where that can be known; the target text is still what was read, where it can be read again; and the user has not pressed a key or clicked since the trigger. Typing or clicking during a fix therefore cancels it. There is no separate cancel key. Shortcuts that Typeee sends itself (C2, P2) and the trigger key do not count as the user typing.
-- **P2.** Typeee first tries to write the corrected text through the Accessibility interface, which does not touch the clipboard. If the app does not accept that, Typeee pastes: it puts the corrected text on the clipboard, makes sure the target is selected, sends ⌘V, and restores the clipboard (4.9).
-- **P3.** After replacing, Typeee reads the field back when possible. If it matches, show the result. If it differs, follow P4. If read-back is unavailable, rely on the write or paste confirmation (B4, P6). Keep no record of the outcome.
+- **P2.** In every external editor, Typeee uses Accessibility to select and verify the target, then pastes the replacement once (4.9). Prefer an enabled Edit → Paste command. When unavailable, use ⌘V only if the shortcut and target app can be verified. Never send a second command to retry the same edit.
+- **P3.** After each paste, Typeee reads the field back and checks the expected contents and caret. Continue only after verification. If the original remains until the deadline, follow F28. If the result is unexpected or cannot be verified, follow P4.
 - **P4.** If the read-back shows something unexpected, Typeee stops. It does not try to repair the field. It tells the user and offers the original text to copy.
 - **P5.** Typeee never brings itself to the front, never moves focus, and never presses Return or sends a message. After the fix the cursor sits at the end of the replaced text.
 - **P6.** No wait may be a fixed pause used as proof of success. Every wait is "until this is observed, or the deadline passes".
@@ -185,12 +185,12 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 
 ### 4.9 Clipboard
 
-- **B1.** Typeee prefers paths that do not touch the clipboard at all (C1, P2).
+- **B1.** Typeee reads through Accessibility (C1) and uses the clipboard for each change in an external editor (P2), including Undo.
 - **B2.** When it does use the clipboard, it first saves everything on it, in every format, and afterwards puts it all back. After any fix, successful or not, the clipboard must hold exactly what it held before.
 - **B3.** Anything Typeee puts on the clipboard temporarily is marked as transient and concealed, using the convention clipboard managers follow, so that it is not saved into clipboard history [M1].
 - **B4.** The clipboard is restored only once the paste has been taken by the app, or once the attempt has been declared failed. It is never restored while a paste might still be pending. If the paste is not confirmed within 1 second (proposed), the attempt fails (F28).
 - **B5.** If someone else changes the clipboard while Typeee is using it, the newer contents win and Typeee does not put the old ones back.
-- **B6.** If macOS refuses to let Typeee read the clipboard, Typeee does not use the clipboard in either direction. It works only where the Accessibility interface is enough, and elsewhere tells the user which permission is missing.
+- **B6.** If macOS refuses to let Typeee read the clipboard, Typeee leaves it untouched, stops the automatic edit and tells the user which permission is missing. The user can still choose Copy Fix.
 - **B7.** If the clipboard cannot be saved faithfully (more than 50 MB, proposed, or contents another app supplies on demand), Typeee does not use the clipboard for that fix.
 - **B8.** Typeee never leaves its own text on the clipboard. The only exception is when the user clicks a Copy button on the HUD.
 
@@ -298,7 +298,7 @@ Preserve the user’s text and clipboard. The tables below propose explanations 
 | F8 | Text is empty or only spaces | Nothing. | "Nothing to fix." |
 | F9 | Text is too long | Nothing is sent. | "Too long (5,210 characters, limit 4,000). Select a smaller part." |
 | F10 | The text could not be read in time | Nothing. | "Couldn't read the text here. Try selecting it first." |
-| F11 | macOS refuses clipboard access and this app needs it (B6) | Nothing. | "Typeee needs 'Paste from Other Apps' access for this app." + Open Settings |
+| F11 | macOS refuses clipboard access (B6) | No paste. | Allow Paste from Other Apps for Typeee. Offer Copy Fix when available. |
 | F12 | macOS 27.3+: Typeee is not allowed to control this app | Nothing. | "Typeee isn't allowed to control Slack." + Open Settings |
 | F13 | Typeee is paused, or the trigger is used in Typeee's own windows | Nothing. | Nothing. |
 

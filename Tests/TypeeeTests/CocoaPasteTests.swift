@@ -27,7 +27,7 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
 
     func read() throws -> AccessibilityField {
         guard let value = view.accessibilityValue() else { throw EditorError.unreadable }
-        return AccessibilityField(pid: getpid(), bundleIdentifier: "com.apple.TextEdit",
+        return AccessibilityField(pid: getpid(), bundleIdentifier: "org.example.editor",
                                   element: element, frame: nil, value: value,
                                   selection: view.accessibilitySelectedTextRange())
     }
@@ -37,13 +37,7 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
         view.setAccessibilitySelectedTextRange(range)
     }
 
-    func replaceSelection(with text: String, in field: AccessibilityField) throws {
-        Issue.record("A native Paste must not be followed by an AX text write")
-        throw EditorError.rejected
-    }
-
-    func pasteSelectionIfSupported(_ text: String, in field: AccessibilityField) throws -> PasteboardLease? {
-        guard field.usesPaste else { return nil }
+    func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
         try field.check(read())
         try #require(board.name != .general)
         try #require(menu.item(at: 0) === item)

@@ -9,27 +9,21 @@ enum EditorHost: String {
     case grokBot = "grokbot"
     case messages, codex, paseo, standard
 
-    // Some editors advertise direct text writes but silently ignore them.
-    // Every other app can still paste when the focused field needs it.
-    var prefersPaste: Bool { self != .standard }
-
     init(_ identifier: String) {
         switch identifier.lowercased() {
         case "com.apple.textedit": self = .textEdit
         case "com.apple.mobilesms", "com.apple.ichat": self = .messages
         case "com.openai.codex": self = .codex
         case "sh.paseo.desktop": self = .paseo
-        // Grok Bot acknowledges AXSelectedText writes without updating the composer.
         case "com.anysphere.sand": self = .grokBot
-        // WeChat permits setting the selection range but rejects AXSelectedText writes.
         case "com.tencent.xinwechat": self = .weChat
         default: self = .standard
         }
     }
 }
 
-/// Prefer an enabled Edit > Paste command in hosts that reject or ignore
-/// AXSelectedText. Never retry an edit once a command has been dispatched.
+/// Prefer an enabled Edit > Paste command in every editor.
+/// Never retry an edit once a command has been dispatched.
 @MainActor
 struct PasteAction {
     private let item: AXUIElement

@@ -63,14 +63,12 @@ Typeee can work in any app that exposes an editable text field, its text and a s
 
 Typeee skips macOS Secure Input, secure text controls and fields labelled as sensitive, such as passwords, PINs, verification codes and API keys. It checks field metadata before reading the text. An app that exposes an unlabelled secret as ordinary text can defeat this check.
 
-When a field allows selection but blocks direct writes, Typeee uses one Paste command per verified change. It prefers an enabled **Edit → Paste** menu item. When that menu item is unavailable, it can send Command-V directly to the same app if it can identify the correct key for the current keyboard layout. It never sends Return. If neither method is safe, Typeee stops pasting.
+Typeee uses **verified paste** in every external editor, including for live corrections and Undo. It selects the text through Accessibility, invokes **Edit → Paste** once and reads the field back before continuing. When the menu command is unavailable, Typeee can send Command-V directly to the same app if it can identify the correct key for the current keyboard layout. It never sends Return.
 
-For each paste, Typeee temporarily places the changed text on the clipboard with transient and concealed markers. It restores the saved formats unless something newer was copied. Clipboard managers may ignore these markers. macOS can ask for clipboard access. Typeee never automatically replays an attempted edit.
+For each paste, Typeee temporarily places the changed text on the clipboard with transient and concealed markers. It restores the saved formats unless something newer was copied. Clipboard managers may ignore these markers. macOS can ask for clipboard access. If Typeee can’t safely save the clipboard or prepare a paste, it stops and may offer **Copy Fix**. It never automatically replays an attempted edit.
 
 | Context | Local behavior and reason |
 | --- | --- |
-| TextEdit, Messages, Paseo, Codex and Grok Bot | These editors can expose writable selections while a direct text write leaves the field unchanged. Typeee verifies each pasted change before continuing. |
-| WeChat | The message field allows Typeee to select text but rejects direct text writes. Typeee verifies each pasted change. |
 | Terminal, iTerm, Ghostty, Warp, Termius and other known terminals | Blocked before focus lookup to avoid reading shell history or editing commands. |
 | Embedded terminals | Checks Accessibility metadata on the field and its ancestors before reading. Terminal, shell, REPL and console indicators block editing. Unlabelled or localized panes may evade this check. |
 

@@ -22,8 +22,9 @@ private final class FocusFixture: AccessibilityAccess {
         Issue.record("Capture must not move a selection")
     }
 
-    func replaceSelection(with text: String, in field: AccessibilityField) throws {
+    func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
         Issue.record("Capture must not change any text")
+        throw EditorError.rejected
     }
 }
 
@@ -139,6 +140,11 @@ struct FocusRecoveryTests {
         #expect(EditorHost("com.apple.MobileSMS") == .messages)
         #expect(EditorHost("com.apple.iChat") == .messages)
         #expect(EditorHost("com.openai.codex") == .codex)
+        #expect(EditorHost("sh.paseo.desktop") == .paseo)
+        #expect(EditorHost("com.anysphere.sand") == .grokBot)
+        #expect(EditorHost("com.tencent.xinWeChat") == .weChat)
+        #expect(EditorHost("com.anysphere.sand.electron-helper") == .standard)
+        #expect(EditorHost("com.apple.TextEdit.fake") == .standard)
         #expect(EditorHost("other.private.application") == .standard)
     }
 }

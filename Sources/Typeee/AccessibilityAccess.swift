@@ -131,8 +131,7 @@ enum AccessibilityPolicy {
     }
 }
 
-/// The direct AX path requires an identifiable, editable field and readable selection.
-/// Uses one verified text write or one native Paste command for the selected target.
+/// Accessibility identifies the editor, selects the target and verifies each paste.
 @MainActor
 struct SystemAccessibilityAccess: AccessibilityAccess {
     private let allowedApplication: NSRunningApplication?
@@ -159,14 +158,10 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
     private func read(capturing: Bool, budget: TimeInterval = 0.5) throws -> AccessibilityField {
         let request = Request(budget: budget)
         let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
-        let setRange = try request.canSet(kAXSelectedTextRangeAttribute, on: element)
-        let setText = try request.canSet(kAXSelectedTextAttribute, on: element)
+        let setRange = try request.canSelect(on: element)
         if capturing {
-            WriteTrace.detail(.capabilities, .canSetRange(setRange), .canSetText(setText),
-                              .host(EditorHost(identifier)))
+            WriteTrace.detail(.capabilities, .canSetRange(setRange), .host(EditorHost(identifier)))
         }
-        // Both direct edits and Paste need a range we can select and verify
-        // for each change, rollback and Undo. Direct text writes are optional.
         guard setRange else { throw EditorError.rejected }
         if let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
            ranges.count > 1 { throw EditorError.unsupported }
@@ -176,7 +171,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         guard ForegroundApplication.currentPID == pid,
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         return AccessibilityField(pid: pid, bundleIdentifier: identifier, element: element,
-                                  frame: frame, value: value, selection: range, canSetText: setText)
+                                  frame: frame, value: value, selection: range)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
@@ -185,13 +180,13 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         try set(kAXSelectedTextRangeAttribute, value: value, in: field)
     }
 
-    func replaceSelection(with text: String, in field: AccessibilityField) throws {
-        try set(kAXSelectedTextAttribute, value: text as CFString, in: field)
-    }
-
-    func pasteSelectionIfSupported(_ text: String, in field: AccessibilityField) throws -> PasteboardLease? {
-        guard field.usesPaste else { return nil }
-        guard allowedApplication == nil else { throw EditorError.rejected }
+    func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
+        // The cross-process smoke test is pinned to its own disposable host.
+        // It must never touch the user's clipboard or send keyboard events.
+        if allowedApplication != nil {
+            try set(kAXSelectedTextAttribute, value: text as CFString, in: field)
+            return nil
+        }
         guard field.selection.length > 0, PasteAction.inputIsClear(pid: field.pid) else {
             throw EditorError.cancelled
         }
@@ -220,8 +215,6 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             case .none: .other
             }
             WriteTrace.detail(.pasteFailed, .clipboard(reason))
-            // Do not silently revert to an unreliable AX setter. The user can
-            // still explicitly copy the fix without risking a duplicate edit.
             if reason == .denied { throw EditorError.pasteAccessDenied }
             throw EditorError.rejected
         }
@@ -451,18 +444,14 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             }
         }
 
-        func canSet(_ key: String, on element: AXUIElement) throws -> Bool {
+        func canSelect(on element: AXUIElement) throws -> Bool {
             try limitTimeout(on: element)
             var settable: DarwinBoolean = false
-            let status = AXUIElementIsAttributeSettable(element, key as CFString, &settable)
-            if status != .success {
-                WriteTrace.note(key == kAXSelectedTextRangeAttribute ? .axRangeSettable : .axTextSettable,
-                                status: status)
-            }
+            let status = AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &settable)
+            if status != .success { WriteTrace.note(.axRangeSettable, status: status) }
             switch status {
             case .success: return settable.boolValue
             case .attributeUnsupported, .noValue: return false
-            case .failure where key == kAXSelectedTextAttribute: return false
             default: throw EditorError.unreadable
             }
         }

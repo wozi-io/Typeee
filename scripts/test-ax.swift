@@ -21,8 +21,9 @@ private struct LocalTextView: AccessibilityAccess {
         view.setAccessibilitySelectedTextRange(range)
     }
 
-    func replaceSelection(with text: String, in field: AccessibilityField) {
+    func replaceSelection(with text: String, in field: AccessibilityField) -> PasteboardLease? {
         view.setAccessibilitySelectedText(text)
+        return nil
     }
 }
 
