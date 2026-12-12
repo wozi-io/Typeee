@@ -108,7 +108,6 @@ final class FixController {
             }
         }
         let readDeadline = ContinuousClock.now + .milliseconds(500)
-        let requestDeadline = ContinuousClock.now + .seconds(15)
         model.working = true
         if model.menuBarOnly {
             menuStatus = .working
@@ -118,13 +117,12 @@ final class FixController {
         task = Task { [self] in
             await track(.fix) { [self] in
                 WriteTrace.detail(.focusHost, .host(host))
-                await performFix(front: front, readDeadline: readDeadline, requestDeadline: requestDeadline)
+                await performFix(front: front, readDeadline: readDeadline)
             }
         }
     }
 
-    private func performFix(front: NSRunningApplication?, readDeadline: ContinuousClock.Instant,
-                            requestDeadline: ContinuousClock.Instant) async {
+    private func performFix(front: NSRunningApplication?, readDeadline: ContinuousClock.Instant) async {
             guard !Task.isCancelled else { return }
             #if TYPEEE_LOCAL_DIAGNOSTICS
             var record: ((String, ReplacementLog.Outcome) -> Void)?
@@ -135,6 +133,7 @@ final class FixController {
             }
             do {
                 let target: Target
+                var waited = false
                 if model.stage == .practice {
                     guard let practice = model.practiceView else { throw EditorError.unfocused }
                     WriteTrace.note(.internalPractice)
@@ -152,16 +151,21 @@ final class FixController {
                     WriteTrace.note(.focusSelf)
                     throw EditorError.unfocused
                 }
-                let captured = try await editor.capture(in: triggerPID, until: readDeadline)
+                let captured = try await editor.capture(in: triggerPID, until: readDeadline, requestText: { [self] in
+                    guard let ready = ElectronText.request(from: front, pid: triggerPID) else { return nil }
+                    waited = true
+                    if !model.menuBarOnly { hud.show(.working, near: nil) }
+                    return ready
+                })
                 target = .external(captured, editor: editor)
             }
                 frame = target.frame
                 if !model.menuBarOnly {
-                    hud.show(.working, near: frame)
+                    if !waited { hud.show(.working, near: frame) }
                     statusChanged?()
                 }
+                let requestDeadline = ContinuousClock.now + .seconds(15)
                 let settings = model.provider
-                guard ContinuousClock.now <= readDeadline else { throw EditorError.unreadable }
                 let key: String
                 if !settings.kind.usesServerSettings {
                     key = ""

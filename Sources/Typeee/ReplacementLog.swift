@@ -81,6 +81,7 @@ enum WriteTrace {
         case focusResolve = "AppKit has no process ID, checking the focused application"
         case focusResolved = "Verified focused process against the foreground app"
         case focusMismatch = "Focused process did not match the foreground app"
+        case electronText = "Asking the app to expose its text"
         case axRole = "Reading AXRole"
         case axSubrole = "Reading AXSubrole"
         case axDescription = "Reading AXDescription"

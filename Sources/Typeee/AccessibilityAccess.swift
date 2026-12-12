@@ -54,6 +54,29 @@ enum ForegroundApplication {
     }
 }
 
+/// Electron hides its text from Accessibility until a client asks for it, then takes
+/// about two seconds to expose it. Ask only an app that received a trigger, once per launch.
+@MainActor
+enum ElectronText {
+    private static var asked: [NSRunningApplication: ContinuousClock.Instant] = [:]
+
+    /// Returns when to stop waiting for the text, or nil if waiting can't help.
+    /// Other apps reject the attribute, so no list of apps is needed.
+    static func request(from app: NSRunningApplication, pid: pid_t) -> ContinuousClock.Instant? {
+        if let deadline = asked[app] { return deadline > .now ? deadline : nil }
+        guard !IsSecureEventInputEnabled() else { return nil }
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.5)
+        let status = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        WriteTrace.note(.electronText, status: status)
+        guard status == .success else { return nil }
+        asked = asked.filter { !$0.key.isTerminated }
+        let deadline = ContinuousClock.now + .seconds(5)
+        asked[app] = deadline
+        return deadline
+    }
+}
+
 /// A batch read can succeed while returning an error for the individual key.
 enum AttributeReadback {
     static func decode(_ slots: [AnyObject]?) -> (AXError, CFTypeRef?) {
