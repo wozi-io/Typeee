@@ -1,21 +1,23 @@
     <section class="hero" aria-labelledby="headline">
-      <div class="hero-art">
-        <svg class="face" width="100" height="100" viewBox="0 0 80 80" aria-hidden="true">
-          <use href="${root}assets/icon.svg?h=474fb3e2#smile"/>
-          <use class="caret" href="${root}assets/icon.svg?h=474fb3e2#caret"/>
-        </svg>
-        <svg width="44" height="42" viewBox="0 0 44 42" fill="none" aria-hidden="true">
-          <path d="M5 16 10 3m6 20L33 9m-8 24 14-2" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <h1 id="headline">$headline</h1>
-      <p class="intro"><span>$intro</span><br> <span>$introMac</span></p>
-      <div class="cta">
-        <a class="button" href="$ctaLink">$cta</a>
-        <p>$ctaNote</p>
+      <div class="pitch">
+        <h1 id="headline">$headline</h1>
+        <p class="intro"><span>$intro</span><br> <span>$introMac</span></p>
+        <div class="cta">
+          <a class="button" href="$ctaLink">$cta</a>
+          <p>$ctaNote</p>
+        </div>
       </div>
 
       <div class="demo" id="demo" role="group" aria-label="$demo">
+        <div class="hero-art">
+          <svg class="face" width="100" height="100" viewBox="0 0 80 80" aria-hidden="true">
+            <use href="${root}assets/icon.svg?h=474fb3e2#smile"/>
+            <use class="caret" href="${root}assets/icon.svg?h=474fb3e2#caret"/>
+          </svg>
+          <svg width="44" height="42" viewBox="0 0 44 42" fill="none" aria-hidden="true">
+            <path d="M5 16 10 3m6 20L33 9m-8 24 14-2" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+          </svg>
+        </div>
         <div class="window">
           <div class="toolbar" aria-hidden="true">
             <span class="lights"><i></i><i></i><i></i></span>
@@ -51,7 +53,7 @@
       <h2 id="steps-title">$how</h2>
       <ol>
         <li>
-          <div class="mini selection" aria-hidden="true">$mini</div>
+          <div class="mini selection" aria-hidden="true"><p>$mini</p></div>
           <h3>$write</h3>
           <p>$select</p>
         </li>
@@ -119,5 +121,13 @@
         <p>$learnA</p>
       </details>
     </section>
+
+    <div class="closing">
+      <img class="face" src="${root}assets/fixed.svg" alt="" width="84" height="84">
+      <div class="cta">
+        <a class="button" href="$ctaLink">$cta</a>
+        <p>$ctaNote</p>
+      </div>
+    </div>
 
     <script type="application/json" id="sample-data">$sampleData</script>
