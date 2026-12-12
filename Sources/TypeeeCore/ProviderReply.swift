@@ -6,6 +6,12 @@ enum ProviderReply {
     static func parse(
         _ data: Data, status: Int, kind: ProviderKind, original: String, learning: Bool
     ) throws -> (text: String, terms: [String]) {
+        try validatedContent(text(in: data, status: status, kind: kind), original: original, learning: learning)
+    }
+
+    /// Read one complete JSON reply. The setup test and live fixes must agree on what is
+    /// usable, so a server that answers a streaming request with JSON also comes through here.
+    static func text(in data: Data, status: Int, kind: ProviderKind) throws -> String {
         guard (200..<300).contains(status) else { throw ProviderError.http(status) }
         guard let body = try? JSONSerialization.jsonObject(with: data) as? Object else {
             throw ProviderError.unusableReply
@@ -15,26 +21,40 @@ enum ProviderReply {
             throw ProviderError.http(code ?? status)
         }
 
-        let content: String
         switch kind {
         case .foundationModels: throw ProviderError.unusableReply
         case .openAI:
-            guard let choice = (body["choices"] as? [Object])?.first,
-                  choice["error"] == nil || choice["error"] is NSNull,
-                  validFinish(choice["finish_reason"]),
-                  let message = choice["message"] as? Object,
-                  message["refusal"] == nil || message["refusal"] is NSNull,
+            // A complete JSON document can omit its finish reason. A stream can't.
+            guard let choice = (body["choices"] as? [Object])?.first, isTextOnly(choice),
+                  isAbsent(choice["finish_reason"]) || finished(choice["finish_reason"]),
+                  let message = choice["message"] as? Object, isTextOnly(message), isAssistant(message),
                   let text = message["content"] as? String else { throw ProviderError.unusableReply }
-            content = text
+            return text
         case .bedrock:
-            guard validFinish(body["stopReason"]), let output = body["output"] as? Object,
-                  let message = output["message"] as? Object,
+            guard finished(body["stopReason"]), let output = body["output"] as? Object,
+                  let message = output["message"] as? Object, isAssistant(message),
                   let blocks = message["content"] as? [Object],
                   !blocks.contains(where: { $0["toolUse"] != nil }) else { throw ProviderError.unusableReply }
-            content = blocks.compactMap { $0["text"] as? String }.joined()
+            return blocks.compactMap { $0["text"] as? String }.joined()
         }
+    }
 
-        return try validatedContent(content, original: original, learning: learning)
+    /// Servers name a normal finish differently. Any other reason can mean a partial reply.
+    static func finished(_ reason: Any?) -> Bool {
+        guard let reason = reason as? String else { return false }
+        return ["stop", "eos_token", "end_turn", "stop_sequence"].contains(reason.lowercased())
+    }
+
+    static func isAbsent(_ value: Any?) -> Bool { value == nil || value is NSNull }
+
+    static func isAssistant(_ message: [String: Any]) -> Bool {
+        message["role"] == nil || message["role"] as? String == "assistant"
+    }
+
+    /// Some servers include an empty list of tool calls with ordinary text.
+    static func isTextOnly(_ object: [String: Any]) -> Bool {
+        (object["tool_calls"] as? [Any])?.isEmpty ?? isAbsent(object["tool_calls"])
+            && ["error", "refusal", "function_call"].allSatisfy { isAbsent(object[$0]) }
     }
 
     static func validatedContent(
@@ -136,15 +156,6 @@ enum ProviderReply {
         }
         result += reply[cursor...]
         return result
-    }
-
-    private static func validFinish(_ value: Any?) -> Bool {
-        guard let reason = value as? String else { return value == nil || value is NSNull }
-        return ![
-            "length", "max_tokens", "max_output_tokens", "model_context_window_exceeded",
-            "content_filtered", "content_filter", "guardrail_intervened", "error", "tool_use",
-            "tool_calls", "function_call", "refusal", "safety", "malformed_model_output",
-        ].contains(reason.lowercased())
     }
 
     private static func splitTerms(_ content: String, learning: Bool) throws -> (String, [String]) {

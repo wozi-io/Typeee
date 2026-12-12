@@ -7,6 +7,8 @@ struct ProviderStream {
     private enum Format { case undecided, json, events, bedrock }
     static let byteLimit = 2 * 1024 * 1024
 
+    private let status: Int
+    private let kind: ProviderKind
     private let preview: Preview
     private var format = Format.undecided
     private var bedrock: ProviderBedrockStream?
@@ -23,6 +25,8 @@ struct ProviderStream {
 
     init(status: Int, kind: ProviderKind = .openAI, preview: @escaping Preview) throws {
         guard (200..<300).contains(status) else { throw ProviderError.http(status) }
+        self.status = status
+        self.kind = kind
         self.preview = preview
         if kind == .bedrock { bedrock = ProviderBedrockStream() }
     }
@@ -78,7 +82,7 @@ struct ProviderStream {
         if format == .bedrock {
             guard bedrock?.complete == true else { throw ProviderError.unusableReply }
         } else if format == .json {
-            try receive(line)
+            try appendText(ProviderReply.text(in: line, status: status, kind: kind), stop: true)
         } else {
             if !line.isEmpty { try endLine() }
             if !event.isEmpty { try endLine() }
@@ -95,28 +99,23 @@ struct ProviderStream {
         if let error = body["error"] as? Object, let code = error["code"] as? Int, code >= 400 {
             throw ProviderError.http(code)
         }
-        if bedrock != nil {
-            try appendText(ProviderBedrockStream.buffered(body), stop: true)
-            return
-        }
-        guard Self.isTextOnly(body), let choices = body["choices"] as? [Object] else {
+        guard ProviderReply.isTextOnly(body), let choices = body["choices"] as? [Object] else {
             throw ProviderError.unusableReply
         }
         // OpenAI sends an empty choices array for usage. OpenRouter repeats a content-free stop.
-        let usage = format == .events && stopped && body["usage"] is Object
+        let usage = stopped && body["usage"] is Object
         if usage && choices.isEmpty { return }
-        guard choices.count == 1, let choice = choices.first, Self.isTextOnly(choice),
+        guard choices.count == 1, let choice = choices.first, ProviderReply.isTextOnly(choice),
               choice["index"] == nil || choice["index"] as? Int == 0,
-              let message = choice[format == .events ? "delta" : "message"] as? Object,
-              Self.isTextOnly(message), message["role"] == nil || message["role"] as? String == "assistant"
+              let message = choice["delta"] as? Object,
+              ProviderReply.isTextOnly(message), ProviderReply.isAssistant(message)
         else { throw ProviderError.unusableReply }
 
         let reason = choice["finish_reason"]
-        let stop = reason as? String == "stop"
+        let stop = ProviderReply.finished(reason)
         let raw = message["content"]
         let fragment = raw as? String ?? ""
-        guard stop || (format == .events && (reason == nil || reason is NSNull)),
-              raw == nil || raw is NSNull || raw is String,
+        guard stop || ProviderReply.isAbsent(reason), ProviderReply.isAbsent(raw) || raw is String,
               !stopped || (usage && stop && fragment.isEmpty) else { throw ProviderError.unusableReply }
 
         try appendText(fragment, stop: stop)
@@ -127,12 +126,6 @@ struct ProviderStream {
         content += fragment
         guard content.utf8.count <= 64 * 1024 else { throw ProviderError.unusableReply }
         if format != .json { publish(force: stop) }
-    }
-
-    private static func isTextOnly(_ object: Object) -> Bool {
-        ["error", "refusal", "tool_calls", "function_call"].allSatisfy {
-            object[$0] == nil || object[$0] is NSNull
-        }
     }
 
     private mutating func publish(force: Bool) {

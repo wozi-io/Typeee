@@ -97,7 +97,7 @@ struct ProviderBedrockStream {
             block += 1
             phase = .message
         case (.message, "messageStop"):
-            guard block > 0, Self.finished(body) else { throw ProviderError.unusableReply }
+            guard block > 0, ProviderReply.finished(body["stopReason"]) else { throw ProviderError.unusableReply }
             phase = .stopped
             return "" // Flush the last text update while the stream finishes.
         case (.stopped, "metadata"):
@@ -107,25 +107,10 @@ struct ProviderBedrockStream {
         return nil
     }
 
-    private static func finished(_ body: Object) -> Bool {
-        switch body["stopReason"] as? String {
-        case "end_turn", "stop_sequence": true
-        default: false
-        }
-    }
-
     private static func text(in block: Object) throws -> String? {
         guard block.count == 1 else { throw ProviderError.unusableReply }
         if let text = block["text"] as? String { return text }
         if block["reasoningContent"] is Object || block["citation"] is Object { return nil }
         throw ProviderError.unusableReply
-    }
-
-    static func buffered(_ body: [String: Any]) throws -> String {
-        guard finished(body), body["error"] == nil,
-              let output = body["output"] as? Object, let message = output["message"] as? Object,
-              message["role"] == nil || message["role"] as? String == "assistant",
-              let blocks = message["content"] as? [Object] else { throw ProviderError.unusableReply }
-        return try blocks.compactMap { try text(in: $0) }.joined()
     }
 }

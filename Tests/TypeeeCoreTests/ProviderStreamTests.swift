@@ -133,6 +133,31 @@ func incompatibleOptionsKeepBufferedTransport(_ options: String) async throws {
     #expect(calls.withLock { $0 } == 1)
 }
 
+// The setup test reads a buffered reply. A live fix may get the same JSON for a streaming request.
+@Test(arguments: [
+    (#"{"message":{"content":"Hello"},"finish_reason":"stop"}"#, true),
+    (#"{"message":{"content":"Hello"}}"#, true),
+    (#"{"message":{"content":"Hello"},"finish_reason":"eos_token"}"#, true),
+    (#"{"message":{"role":"assistant","content":"Hello","tool_calls":[]},"finish_reason":"stop"}"#, true),
+    (#"{"message":{"content":"Hello","tool_calls":[{}]},"finish_reason":"stop"}"#, false),
+    (#"{"message":{"content":"Hello"},"finish_reason":"length"}"#, false),
+    (#"{"message":{"content":"Hello"},"finish_reason":"model_length"}"#, false),
+    (#"{"message":{"role":"user","content":"Hello"},"finish_reason":"stop"}"#, false),
+])
+func setupTestAndLiveFixAgreeOnAJSONReply(_ choice: String, usable: Bool) async throws {
+    let client = fixture(#"{"choices":[\#(choice)]}"#)
+    let setup = try? await client.correct("helo", settings: remote(), key: "test")
+    let live = try? await client.correct("helo", settings: remote(), key: "test") { _ in }
+    #expect(setup == (usable ? "Hello" : nil))
+    #expect(live == setup)
+}
+
+@Test func streamAcceptsOtherNormalFinishesAndEmptyToolCalls() async throws {
+    let body = event(#"{"choices":[{"delta":{"content":"Hello","tool_calls":[]},"finish_reason":null}]}"#)
+        + event(#"{"choices":[{"delta":{},"finish_reason":"eos_token"}]}"#) + done
+    #expect(try await fixture(body).correct("helo", settings: remote(), key: "test") { _ in } == "Hello")
+}
+
 @Test func streamHandlesMultilineEventsAndValidatesTheCompleteOutput() async throws {
     let body = "data: {\"choices\":\ndata: [{\"delta\":{\"content\":\"At 6.\"}}]}\n\n" + stop + done
     await #expect(throws: ProviderError.unsafeReply("At 6.")) {
@@ -148,13 +173,12 @@ func incompatibleOptionsKeepBufferedTransport(_ options: String) async throws {
         first, first + stop, first + done, stop + done, first + stop + first + done,
         first + event("not-json") + stop + done,
         first + event(#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#) + done,
+        first + event(#"{"choices":[{"delta":{},"finish_reason":"model_length"}]}"#) + done,
         first + event(#"{"choices":[{"delta":{"refusal":"no"}}]}"#) + stop + done,
         first + event(#"{"choices":[{"delta":{"tool_calls":[{}]}}]}"#) + stop + done,
         first + event(#"{"choices":[{"delta":{"function_call":{}}}]}"#) + stop + done,
         first + event(#"{"choices":[{"error":{"message":"bad"},"delta":{}}]}"#) + stop + done,
         first + event(#"{"choices":[{"index":1,"delta":{"content":"other"}}]}"#) + stop + done,
-        #"{"choices":[{"message":{"content":"Hi","tool_calls":[{}]},"finish_reason":"stop"}]}"#,
-        #"{"choices":[{"message":{"content":"Hi"}}]}"#,
     ] {
         await #expect(throws: ProviderError.unusableReply) {
             try await fixture(body).correct("helo", settings: remote(), key: "test") { _ in }
