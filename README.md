@@ -19,9 +19,15 @@ The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an ex
    If the model isn’t ready, match Siri’s language to your Mac’s primary language, including the regional variant. You can leave **Region** unchanged. See [how to check the languages, finish the download and retest](docs/apple-foundation-models.md).
 
    For OpenAI, OpenRouter, Amazon Bedrock or another OpenAI-compatible server, enter your key and an available model ID. For Bedrock, enter the region. Use a short-term key where possible. Long-term keys expire on the date chosen in AWS and should have only the permissions the model requires. A local server on `localhost`, `127.0.0.1` or `::1` may use HTTP and omit the key.
-3. **Test** proofreads a sample and shows the result and elapsed time. **Connect** saves the provider and any required key. To switch later, open **Settings → AI provider**. Click the practice text and double-tap **Right Shift**. You can change the shortcut later in Settings.
+3. **Test** proofreads a short sample and shows how long the full reply took. **Connect** saves the provider and any required key. To switch later, open **Settings → AI provider**. Click the practice text and double-tap **Right Shift**. You can change the shortcut later in Settings.
 
 Select part of a field to limit the fix to that selection. With no selection, Typeee attempts the whole editable field. The limit is 4,000 characters.
+
+### Checking response time
+
+**Fast** means the sample took up to 1.5 seconds, **Moderate** means over 1.5 through 3 seconds, and **Slow** means over 3 seconds. These labels use Typeee’s short-message targets as a guide. The timer stops when the full reply arrives. Streaming providers can start editing sooner, and longer passages can take more time.
+
+Use **Test again** to check a slow result, or change the model or provider and test it. Each test sends one sample. Changing the settings or closing the form clears the result. Typeee keeps no test history.
 
 ## Settings
 

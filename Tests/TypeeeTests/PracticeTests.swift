@@ -84,7 +84,8 @@ struct PracticeTests {
         let client = ProviderClient()
         for _ in 0..<3 {
             let sample = try await model.test(settings, preset: .foundationModels, key: "")
-            #expect(!sample.isEmpty)
+            #expect(!sample.sample.isEmpty)
+            #expect(sample.elapsed > .zero)
             let question = "Are you free tomorrow? 😊"
             #expect(try await client.correct(question, settings: settings, key: "") == question)
             let learned = try await client.proofread(

@@ -10,7 +10,7 @@ struct ProviderForm: View {
     @State private var apiKey = ""
     @State private var loading: Task<Void, Never>?
     @State private var alert: String?
-    @State private var result: String?
+    @State private var result: ProviderTestResult?
     @State private var advanced = false
     @State private var showAppleHelp = false
     @State private var keyIdentity = ""
@@ -109,8 +109,8 @@ struct ProviderForm: View {
                 } else if let alert {
                     Label(alert, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
                         .lineLimit(2).help(alert)
-                } else if let result {
-                    Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else if loading != nil || result != nil {
+                    testStatus
                 } else if let link = preset.keyPage, let url = URL(string: link) {
                     Link("Get a key from " + preset.rawValue, destination: url)
                 }
@@ -130,7 +130,7 @@ struct ProviderForm: View {
             .font(.system(size: 11, design: .rounded))
             .frame(height: preset == .foundationModels ? 40 : 24).padding(.horizontal, 8)
             Spacer(minLength: 1)
-            MainButton(label: buttonLabel, action: connect)
+            MainButton(label: buttonLabel) { submit() }
                 .disabled(!canTest).padding(.bottom, 28)
         }
     }
@@ -210,14 +210,13 @@ struct ProviderForm: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
             }
             HStack(spacing: 8) {
-                if let result, alert == nil {
-                    Text("Test passed").foregroundStyle(.secondary)
-                        .help(result).accessibilityValue(result)
+                if alert == nil {
+                    testStatus
                 }
                 Spacer(minLength: 0)
                 Button("Cancel") { loading?.cancel(); dismiss() }
                     .controlSize(.large).keyboardShortcut(.cancelAction)
-                Button(buttonLabel, action: connect)
+                Button(buttonLabel) { submit() }
                     .sheetAction().keyboardShortcut(.defaultAction).disabled(!canTest)
             }.frame(height: 28)
         }
@@ -228,6 +227,19 @@ struct ProviderForm: View {
 
     private var appleIssue: AppleModelIssue? {
         preset == .foundationModels ? ProviderClient.appleModelIssue : nil
+    }
+
+    @ViewBuilder private var testStatus: some View {
+        if let result {
+            ProviderTestIndicator(result: result, showSample: setup) {
+                submit(retest: true)
+            }
+        } else if let loading {
+            ProviderTestTimer()
+            if setup {
+                Button("Stop") { loading.cancel() }.buttonStyle(.link)
+            }
+        }
     }
 
     private var buttonLabel: String {
@@ -290,7 +302,7 @@ struct ProviderForm: View {
         .padding(16).frame(width: 320)
     }
 
-    private func connect() {
+    private func submit(retest: Bool = false) {
         guard canTest else { return }
         var settings = draft
         settings.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -303,23 +315,73 @@ struct ProviderForm: View {
             return
         }
         alert = nil
+        if !retest, result != nil, appleIssue == nil {
+            do {
+                try model.connect(settings, preset: preset, key: key)
+                if !setup { dismiss() }
+            } catch {
+                alert = error.localizedDescription
+            }
+            return
+        }
+        result = nil
         loading = Task {
             defer { loading = nil }
             do {
                 try settings.validate(key: key)
-                if result == nil || appleIssue != nil {
-                    result = nil
-                    let sample = try await model.test(settings, preset: preset, key: key)
-                    guard appleIssue == nil else { return }
-                    result = sample
-                } else {
-                    try model.connect(settings, preset: preset, key: key)
-                    if !setup { dismiss() }
-                }
+                let sample = try await model.test(settings, preset: preset, key: key)
+                guard appleIssue == nil else { return }
+                result = sample
             } catch is CancellationError {
             } catch {
-                alert = error.localizedDescription
+                if !Task.isCancelled { alert = error.localizedDescription }
             }
+        }
+    }
+}
+
+private struct ProviderTestTimer: View {
+    @State private var start = ContinuousClock.now
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let elapsed = start.duration(to: .now)
+            let time = elapsed.formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)))
+            Label(elapsed > .seconds(3) ? "Still waiting · \(time)" : "\(time) elapsed", systemImage: "clock")
+                .foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+}
+
+private struct ProviderTestIndicator: View {
+    let result: ProviderTestResult
+    let showSample: Bool
+    let retest: () -> Void
+
+    private var color: Color {
+        switch result.speed {
+        case .fast: .green
+        case .moderate: .secondary
+        case .slow: .orange
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: result.speed == .slow ? "clock.badge.exclamationmark" : "checkmark.circle.fill")
+                    .foregroundStyle(color)
+                if showSample {
+                    Text(result.sample).lineLimit(1).foregroundStyle(.secondary)
+                }
+                Text("\(result.time) · \(result.speed.rawValue)").monospacedDigit().fixedSize()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Test passed. \(result.sample) \(result.time). \(result.speed.rawValue).")
+            .help("Test passed. \(result.sample)\nFull sample response time. Fast up to 1.5 seconds, moderate up to 3 seconds. For slow results, try another model or provider.")
+            Button("Test again", action: retest)
+                .buttonStyle(.link).fixedSize()
+                .help("Send the same sample again and replace this timing.")
         }
     }
 }

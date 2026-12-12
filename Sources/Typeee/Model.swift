@@ -67,6 +67,31 @@ enum AccessStatus: Equatable {
 }
 enum Stage { case permission, provider, practice, finished, settings }
 
+/// One explicit sample, held only while the provider form displays it.
+struct ProviderTestResult {
+    let sample: String
+    let elapsed: Duration
+
+    enum Speed: String {
+        case fast = "Fast"
+        case moderate = "Moderate"
+        case slow = "Slow"
+    }
+
+    // The short-message targets are a guide, not a prediction for a full edit.
+    var speed: Speed {
+        if elapsed <= .milliseconds(1_500) { return .fast }
+        if elapsed <= .seconds(3) { return .moderate }
+        return .slow
+    }
+
+    var time: String {
+        // Round up so a sample just over a threshold displays on the correct side of it.
+        elapsed.formatted(.units(allowed: [.seconds], width: .narrow,
+                                 fractionalPart: .show(length: 1, rounded: .up)))
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     #if TYPEEE_DISTRIBUTION
@@ -206,7 +231,7 @@ final class AppModel {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
-    func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> String {
+    func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> ProviderTestResult {
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
         let start = ContinuousClock.now
         let sample = "I recieved teh message."
@@ -215,9 +240,7 @@ final class AppModel {
         let elapsed = start.duration(to: .now)
         guard text.lowercased().split(whereSeparator: { !$0.isLetter }) == ["i", "received", "the", "message"]
         else { throw ProviderError.unusableReply }
-        return String(text.prefix(70)) + " · " + elapsed.formatted(.units(
-            allowed: [.seconds], fractionalPart: .show(length: 1)
-        ))
+        return ProviderTestResult(sample: String(text.prefix(70)), elapsed: elapsed)
     }
 
     func connect(_ settings: ProviderSettings, preset choice: Preset, key: String) throws {

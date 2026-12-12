@@ -517,7 +517,7 @@ Other apps are best effort. Results for any that are tried are recorded but do n
 - **AC17.** A fix works end to end through OpenRouter and through OpenAI's own endpoint, using only the fields in S6.
 - **AC18.** A fix works end to end through Amazon Bedrock with a Bedrock API key in one Region. An automated test covers how the address is built from the Region field. An expired or revoked key shows a clear key error (F18).
 - **AC18a.** With the Apple model ready and networking disabled, Test, practice, a real correction and Undo work without an API key. Simulate unavailable, disabled and unsupported states and verify that they never trigger a server request or replacement.
-- **AC19.** The Test button shows elapsed time on success and a safe message for each AC14 failure. Dismissing the result leaves no test history or dictionary entries.
+- **AC19.** In setup and Settings, Test shows a running timer and the full sample response time on success. Use the proposed Q7 short-message targets as a guide. Show Fast up to 1.5 s, Moderate above 1.5 s through 3 s, and Slow above 3 s. Allow Test again or Connect after any success. For each AC14 failure, show a safe error. Changing the configuration or dismissing the result leaves no test history or dictionary entries.
 
 ### Setup and upgrade
 

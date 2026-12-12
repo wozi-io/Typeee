@@ -5,6 +5,18 @@ import TypeeeCore
 @testable import Typeee
 
 struct SettingsTests {
+    @Test func sampleResponseTimeUsesTheShortMessageTargets() {
+        let cases: [(Int, ProviderTestResult.Speed)] = [
+            (125, .fast), (1_500, .fast), (1_501, .moderate), (2_900, .moderate),
+            (3_000, .moderate), (3_001, .slow), (4_800, .slow), (14_900, .slow),
+        ]
+        for (milliseconds, speed) in cases {
+            let result = ProviderTestResult(sample: "I received the message.", elapsed: .milliseconds(milliseconds))
+            #expect(result.speed == speed)
+            #expect(!result.time.isEmpty)
+        }
+    }
+
     @Test func pasteReviewsEachLineWithoutReplacingExistingSpellings() throws {
         let entries = WordList(" Tanjong \r\nAiko\n\nTypeee\nKira42\rYu\u{304}ki\nTypeee\nA\npasscode",
                                existing: ["Aiko", "Akari"])
