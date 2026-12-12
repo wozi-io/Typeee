@@ -149,29 +149,27 @@ public struct ProviderClient: Sendable {
         preview: (@Sendable (String) -> Void)?
     ) async throws -> (text: String, terms: [String]) {
         try Task.checkCancellation()
+        if !settings.kind.usesServerSettings { try settings.validate(key: key) }
+        let input = try settings.input(text, knownWords: knownWords, learning: learning)
         if !settings.kind.usesServerSettings {
-            try settings.validate(key: key)
-            let input = try settings.input(text, knownWords: knownWords, learning: learning)
             if let tool = settings.kind.cli {
                 let content = try await cli.correct(input, with: tool, model: settings.model)
                 try Task.checkCancellation()
-                return try ProviderReply.validatedContent(content, original: text, learning: learning)
+                return try ProviderReply.validatedContent(content, original: text, tag: input.tag, learning: learning)
             }
             return try await apple.correct(input, preview: preview)
         }
-        let (request, streaming) = try settings.preparedRequest(
-            text, key: key, knownWords: knownWords, learning: learning, stream: preview != nil
-        )
+        let (request, streaming) = try settings.preparedRequest(input, key: key, stream: preview != nil)
         do {
             let response = try await send(request, settings.kind, streaming ? preview : nil)
             try Task.checkCancellation()
             switch response {
             case .data(let body, let status):
                 return try ProviderReply.parse(
-                    body, status: status, kind: settings.kind, original: text, learning: learning
+                    body, status: status, kind: settings.kind, original: text, tag: input.tag, learning: learning
                 )
             case .content(let content):
-                return try ProviderReply.validatedContent(content, original: text, learning: learning)
+                return try ProviderReply.validatedContent(content, original: text, tag: input.tag, learning: learning)
             }
         } catch let error as ProviderError {
             throw error

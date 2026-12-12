@@ -156,13 +156,8 @@ struct AppleProofreader: Sendable {
             throw Self.failure(error)
         }
         try Task.checkCancellation()
-        // Even guided generation can echo the delimiter. Remove only the pair we supplied.
-        let start = "<\(input.tag)>", end = "</\(input.tag)>"
-        var raw = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.hasPrefix(start), raw.hasSuffix(end) {
-            raw = String(raw.dropFirst(start.count).dropLast(end.count))
-        }
-        guard !raw.contains(start), !raw.contains(end) else { throw ProviderError.unusableReply }
+        // Even guided generation can echo the delimiters.
+        let raw = try ProviderReply.withoutDelimiters(result.text, tag: input.tag)
         let fixed = try ProviderReply.checkedText(raw, original: input.text, preserveLayout: true)
         return (fixed, input.learning ? result.terms : [])
     }

@@ -133,7 +133,7 @@ struct ProviderCLITests {
         let response = cli == .codex ? #"""
         {"type":"thread.started","thread_id":"example"}
         {"type":"turn.started"}
-        {"type":"item.completed","item":{"type":"agent_message","text":"Please send the note to Typeee.\n<names>Typeee</names>"}}
+        {"type":"item.completed","item":{"type":"agent_message","text":"<text>Please send the note to Typeee.</text>\n<names>Typeee</names>"}}
         {"type":"turn.completed"}
         """# : #"""
         {"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Please send the note to Typeee.\n<names>Typeee</names>"}

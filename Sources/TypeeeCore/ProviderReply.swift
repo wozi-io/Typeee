@@ -4,9 +4,10 @@ enum ProviderReply {
     private typealias Object = [String: Any]
 
     static func parse(
-        _ data: Data, status: Int, kind: ProviderKind, original: String, learning: Bool
+        _ data: Data, status: Int, kind: ProviderKind, original: String, tag: String, learning: Bool
     ) throws -> (text: String, terms: [String]) {
-        try validatedContent(text(in: data, status: status, kind: kind), original: original, learning: learning)
+        try validatedContent(text(in: data, status: status, kind: kind), original: original, tag: tag,
+                             learning: learning)
     }
 
     /// Read one complete JSON reply. The setup test and live fixes must agree on what is
@@ -58,11 +59,23 @@ enum ProviderReply {
     }
 
     static func validatedContent(
-        _ content: String, original: String, learning: Bool
+        _ content: String, original: String, tag: String, learning: Bool
     ) throws -> (text: String, terms: [String]) {
         // Parse metadata first. It must never appear in a replacement, a copy action or length checks.
         let (raw, terms) = try splitTerms(content, learning: learning)
-        return (try checkedText(raw, original: original), terms)
+        return (try checkedText(withoutDelimiters(raw, tag: tag), original: original), terms)
+    }
+
+    /// A model can echo the delimiters despite the prompt. Remove only the pair this request supplied.
+    /// The original never contains that tag, so any other trace of it makes the reply unusable.
+    static func withoutDelimiters(_ reply: String, tag: String) throws -> String {
+        let start = "<\(tag)>", end = "</\(tag)>"
+        var text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix(start), text.hasSuffix(end) {
+            text = String(text.dropFirst(start.count).dropLast(end.count))
+        }
+        guard !text.contains(start), !text.contains(end) else { throw ProviderError.unusableReply }
+        return text
     }
 
     static func checkedText(_ raw: String, original: String, preserveLayout: Bool = false) throws -> String {
