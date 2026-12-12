@@ -70,7 +70,7 @@ guard let rawKey = Data(base64Encoded: args[1]),
       let image = try? Data(contentsOf: URL(fileURLWithPath: args[3]), options: .mappedIfSafe),
       key.isValidSignature(signature, for: image) else { exit(1) }
 """, text=True)
-    require(result.returncode == 0, "DMG signature does not verify with the v1 public key")
+    require(result.returncode == 0, "DMG signature does not verify with the v2 public key")
 
 
 def verify(xml, image, notes, channel, version, build, site, public_key, digest):
