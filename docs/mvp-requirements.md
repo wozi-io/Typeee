@@ -229,7 +229,7 @@ Why B6: macOS has been moving toward asking the user before an app reads the cli
 ### 4.11 Distribution, updates and upgrading from v1
 
 - **V1.** v2 keeps the bundle ID `io.wozi.typeee-mac`, is signed by the same developer account as v1, is notarized by Apple, and is not sandboxed, as in v1.
-- **V2.** Keep v1's Sparkle EdDSA signing key [SP1]. Increase `CFBundleVersion` on every release, starting above v1's last build (18). Set `SUFeedURL` in v2 to `https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2/appcast.xml`.
+- **V2.** Sign updates with v2's own Sparkle EdDSA key. v1 must accept the change through Sparkle's key rotation, verified before v2 is offered to v1 users [SP1]. Increase `CFBundleVersion` on every release, starting above v1's last build (18). Set `SUFeedURL` in v2 to `https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2/appcast.xml`.
 - **V3.** v2 is published as a major upgrade that asks first. It is never installed silently. Sparkle supports this with `sparkle:minimumAutoupdateVersion` [SP2]. The release notes say plainly what v1 had that v2 does not.
 - **V4.** Test builds go on a separate Sparkle channel, so v1 users on the default channel never receive them [SP2].
 - **V5.** On first launch after upgrading from v1: setup opens; the permission granted to v1 keeps working without being granted again (expected, because macOS identifies an app by its bundle ID and developer team [PL6]; to be verified); v1's settings are ignored; and v1's saved secrets in the Keychain are left exactly as they are, neither read nor sent nor deleted, until the paid-user decision is made.

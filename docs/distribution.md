@@ -24,7 +24,7 @@ In [GitHub environment settings](https://github.com/wozi-io/Typeee/settings/envi
 | `ASC_KEY_P8_BASE64` | Base64 of the Apple notarization API private key file |
 | `ASC_KEY_ID` | App Store Connect key ID |
 | `ASC_ISSUER_ID` | Issuer UUID for a team key. Omit for an individual key. |
-| `SPARKLE_ED_KEY` | Existing v1 Sparkle private key in Sparkle’s exported format. Preserve its existing encoding. |
+| `SPARKLE_ED_KEY` | The v2 Sparkle private key in Sparkle’s exported format. Preserve its existing encoding. |
 
 From the provisioned release Mac, pipe each binary straight into GitHub CLI. Set the other secrets with `rtk gh secret set NAME --env macos-release --repo wozi-io/Typeee` and enter each value in the hidden prompt. Keep credentials out of Git, PRs and shell history.
 
@@ -37,7 +37,7 @@ Publishing defaults to GitHub’s short-lived token. GitHub can [restrict releas
 
 ### Verification and recovery
 
-The release job checks the Developer ID team, Hardened Runtime, Apple’s accepted notarization log, stapling, Gatekeeper and the original Sparkle public key. It publishes the DMG and signed appcast together, compares anonymous downloads with the local image and then advances only the matching feed. The v1 feed stays separate. Raw GitHub content can take several minutes to refresh.
+The release job checks the Developer ID team, Hardened Runtime, Apple’s accepted notarization log, stapling, Gatekeeper and the v2 Sparkle public key. It publishes the DMG and signed appcast together, compares anonymous downloads with the local image and then advances only the matching feed. The v1 feed stays separate. Raw GitHub content can take several minutes to refresh.
 
 Use **Actions → Typeee macOS → Re-run failed jobs** after fixing credentials or a transient download failure. A completed upload for the same commit resumes from its original bytes. Review a partial draft or mismatched tag manually. Never overwrite a published asset. The existing empty 2.0.0 draft is reserved for the first stable promotion and retains its reviewed release notes.
 
@@ -66,7 +66,7 @@ The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Spar
 
 - Install the **Developer ID Application** certificate and matching private key for team `FG3A7SZ6XU` in the signing keychain. If several match, set `TYPEEE_SIGNING_SHA1` to the chosen fingerprint. A development certificate cannot sign a release.
 - Store valid [Apple notarization credentials](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) under the `notarytool` keychain profile `Typeee` or set `TYPEEE_NOTARY_PROFILE` to the profile name.
-- Use the original v1 Sparkle EdDSA key from the release Mac. If v1's key lives in the secret manager, use `TYPEEE_SPARKLE_KEY_STDIN=1` and pipe the existing key to the appcast command from the secret manager. Keep shell tracing off. Do not generate a replacement key. The scripts verify the DMG signature using the public key shipped in v1.
+- Use the v2 Sparkle EdDSA key from the secret manager. Set `TYPEEE_SPARKLE_KEY_STDIN=1` and pipe the key to the appcast command. Keep shell tracing off. Do not generate a replacement key. The scripts verify the DMG signature using `PUBLIC_KEY` in `scripts/distribution-common.sh`, which every v2 build embeds.
 - In `Resources/Info.plist`, set a numeric three-part public version and an increasing integer build number across both channels. V1 ended at 18. Build 19 is the v2 major-upgrade boundary. A published test consumes its build number. Increase it again before stable. Provide the highest already published build as `TYPEEE_PREVIOUS_BUILD`.
 - Check the [acceptance criteria](mvp-requirements.md), the changelog, the editor and provider matrix, privacy disclosures and license notices. Distribution builds exclude Typeee's local activity log. Stock Sparkle records its scheduling state and can write operational messages to the system log. Review this against X4 and AC42 before claiming zero logging.
 
@@ -105,4 +105,5 @@ Each run uses the final stapled bytes. Keep the signed image, SHA-256, feed, rel
 - Start with v1 0.0.17 build 18 on a separate test machine with Accessibility enabled. Use an isolated copy of the feed to confirm the v1 client does not see test updates. The first stable v2 offer must require consent even with automatic updates enabled. [Sparkle's major upgrade rule](https://sparkle-project.org/documentation/publishing/) uses `sparkle:minimumAutoupdateVersion` of 19.
 - After the signed upgrade, verify setup opens, permission survives, old preferences are ignored, old Keychain entries remain untouched and a correction works. Block the old domain. Check for another update from the raw GitHub feed, reject a modified test image, install the matching image and check again. With GitHub unavailable, verify proofreading still works.
 - **Leave the live v1 feed alone until the paid-user decision is settled.** The note must explain that v2 requires setup, removes the composer and hosted service, supports on-device proofreading on eligible Macs and describes the approved terms for existing customers. Only then add a final ask-first stable item to `https://typeee.app/appcast.xml` using the same signed enclosure. Keep it available for late upgrades. No v1 keys or preferences need to be moved.
+- **Test the signing key change first.** v1 embeds a different Sparkle public key, so it must accept v2 through Sparkle's [key rotation](https://sparkle-project.org/documentation/#rotating-signing-keys), which relies on the Developer ID signature. v2 also uses a newer certificate from the same team. Confirm that v1 0.0.17 installs the signed v2 DMG from an isolated feed before adding v2 to the live one. If it refuses, send v1 users to the download page instead.
 
