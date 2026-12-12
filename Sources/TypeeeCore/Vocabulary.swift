@@ -76,21 +76,46 @@ public struct Vocabulary: Sendable, Codable, Equatable {
 
     private static func sensitiveContext(_ prefix: Substring) -> Bool {
         prefix.suffix(50).range(
-            of: #"(?i)\b(?:password|passcode|secret|token|key|api[_ -]?key|credential|bearer)\s*(?:[:=]|is)?\s*$"#,
+            of: #"(?i)(?:\b(?:password|passcode|secret|token|key|api[_ -]?key|credential|bearer)"#
+                + #"|密码|密碼|密钥|密鑰|パスワード|비밀번호|รหัสผ่าน)\s*(?:[:=：＝是は는]|is)?\s*$"#,
             options: .regularExpression
         ) != nil
     }
 
+    // Text in these scripts can touch a name without a space, as in Typeee*を.
+    private static let unspaced = #"\p{Han}\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}\u3000-\u30FF\uFF00-\uFFEF"#
+    private static let runs = try? NSRegularExpression(pattern: "[\(unspaced)]+|[^\\s\(unspaced)]+")
+    private static let trailingStar = try? NSRegularExpression(
+        pattern: #"(?<![^\s"# + unspaced + #"])([\p{L}\p{M}&&[^"# + unspaced + #"]]{2,32})\*(?=[\s.,!?;:،؛؟।"#
+            + unspaced + #"]|$)"#
+    )
+
+    /// A star after a word teaches it in any language, unless the star closes *some emphasis*
+    /// or refers to a footnote below, such as *Terms apply.
+    private static func teaches(_ word: Range<String.Index>, in text: String) -> Bool {
+        func has(_ pattern: String, in part: Substring) -> Bool {
+            part.range(of: pattern, options: .regularExpression) != nil
+        }
+        let rest = text[word.upperBound...].dropFirst()
+        if has(#"(?:^|[^\p{L}\p{M}\p{N}*])\*[^\s*][^*\n]*\z"#, in: text[..<word.lowerBound]) { return false }
+        if has(#"(?m)(?<!\S)\*[^\s*][^*\n]*$"#, in: rest) { return false }
+        // Several lines starting with "* " are a list. A single one after the word is a footnote.
+        let bullet = #"(?m)^[ \t]*\*[ \t]"#
+        guard let first = rest.range(of: bullet, options: .regularExpression) else { return true }
+        return has(bullet, in: rest[first.upperBound...]) || has(bullet, in: text[..<word.lowerBound])
+    }
+
     // Reject whole email addresses, paths, identifiers, and anything containing digits.
     private static func tokens(_ text: String) -> [Token] {
-        let edges = CharacterSet(charactersIn: ".,!?;:()[]{}'’“”\"")
+        let edges = CharacterSet(charactersIn: ".,!?;:()[]{}'’“”\"،؛؟।")
         var sentenceStart = true
-        return text.split(whereSeparator: \.isWhitespace).compactMap { chunk in
+        let matches = runs?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        return matches.compactMap { Range($0.range, in: text).map { text[$0] } }.compactMap { chunk in
             let word = String(chunk).trimmingCharacters(in: edges)
             let newLine = chunk.startIndex != text.startIndex && text[text.index(before: chunk.startIndex)].isNewline
             defer {
-                let tail = String(chunk.reversed().drop(while: { "\"’”')]}".contains($0) }).prefix(1))
-                sentenceStart = tail.isEmpty || ".!?".contains(tail)
+                let tail = String(chunk.reversed().drop(while: { "\"’”')]}」』）】》".contains($0) }).prefix(1))
+                sentenceStart = tail.isEmpty || ".!?。！？؟।".contains(tail)
             }
             guard allowed(word), !sensitiveContext(text[..<chunk.startIndex]) else { return nil }
             let deliberate = !sentenceStart && !newLine && word.contains(where: \.isUppercase)
@@ -139,12 +164,11 @@ public struct Vocabulary: Sendable, Codable, Equatable {
         if !code, input.contains("*"), let correction = correction(input, dictionaryEnabled: dictionaryEnabled) {
             return correction
         }
-        if !code, input.contains("*"),
-           let regex = try? NSRegularExpression(pattern: #"(?<!\S)(\p{L}{2,32})\*(?=[\s.,!?;:]|$)"#) {
+        if !code, input.contains("*"), let regex = Self.trailingStar {
             for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
                 guard let range = Range(match.range(at: 1), in: text) else { continue }
                 let word = String(text[range])
-                if Self.allowed(word), !Self.sensitiveContext(text[..<range.lowerBound]), !isEnglish(word.lowercased()) {
+                if Self.allowed(word), !Self.sensitiveContext(text[..<range.lowerBound]), Self.teaches(range, in: text) {
                     marked.append(word)
                     text.remove(at: range.upperBound)
                 }
@@ -160,13 +184,13 @@ public struct Vocabulary: Sendable, Codable, Equatable {
             for token in Set(typed.map(\.spelling)).sorted() {
                 if hints.count >= 20 || spellings.isEmpty { break }
                 let lower = token.lowercased()
-                guard !isEnglish(lower), !marked.contains(where: { $0.lowercased() == lower }) else { continue }
+                guard !marked.contains(where: { $0.lowercased() == lower }) else { continue }
                 let candidate: String?
                 if spellings.contains(token) {
                     candidate = token
                 } else if let same = bySpelling[lower] {
                     candidate = same.count == 1 ? same[0] : nil
-                } else if token.count >= 4 {
+                } else if token.count >= 4, !isEnglish(lower) {
                     if nearMatches == nil { nearMatches = NearMatchIndex(bySpelling.keys) }
                     guard let key = nearMatches?.uniqueMatch(for: lower), let matches = bySpelling[key] else { continue }
                     candidate = matches.count == 1 ? matches[0] : nil
@@ -187,9 +211,11 @@ public struct Vocabulary: Sendable, Codable, Equatable {
         let final = Set(Self.tokens(result).map(\.spelling))
         let recognized = automaticLearning ? Set(terms) : []
         let inferred = plan.typed.filter { $0.deliberate && recognized.contains($0.spelling) }.map(\.spelling)
+        // A trailing star teaches any word. *their only corrects an ordinary one.
+        let starred = plan.isCorrectionOnly ? [] : Set(plan.marked)
         for spelling in plan.marked + inferred {
-            guard !spellings.contains(spelling), Self.allowed(spelling), !isEnglish(spelling.lowercased()),
-                  final.contains(spelling) else { continue }
+            guard !spellings.contains(spelling), Self.allowed(spelling), final.contains(spelling),
+                  starred.contains(spelling) || !isEnglish(spelling.lowercased()) else { continue }
             spellings.insert(spelling)
             learned.append(spelling)
         }

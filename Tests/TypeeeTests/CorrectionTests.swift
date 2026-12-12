@@ -169,6 +169,22 @@ struct CorrectionTests {
         #expect(proof.learned.isEmpty)
     }
 
+    @Test func starIsRemovedAndLearnedWhenNothingElseNeedsFixing() async throws {
+        let field = Field()
+        field.text = "I have a local app. How can I work with Braintrust* on this?"
+        let target = field.capture()
+        let proof = try await Correction.run(
+            on: target, vocabulary: Vocabulary(), isEnglish: { _ in true }
+        ) { text, hints in
+            #expect(hints == ["Braintrust"])
+            return (text, [])
+        }
+        #expect(proof.text == "I have a local app. How can I work with Braintrust on this?")
+        #expect(proof.learned == ["Braintrust"])
+        _ = try await target.write(proof.text)
+        #expect(field.text == proof.text)
+    }
+
     @Test func automaticLearningDefaultsOff() async throws {
         let field = Field()
         field.text = "Ask Agrima today."
