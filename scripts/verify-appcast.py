@@ -49,7 +49,7 @@ def check_item(xml, channel, version, build, site, notes, size):
     signature = attributes.pop(SPARKLE + "edSignature", None)
     require(signature, "Missing EdDSA signature")
     require(attributes == {
-        "url": f"https://github.com/wozi-io/Typeee/releases/download/{tag}/Typeee.dmg",
+        "url": f"https://github.com/wozi-io/Typeee/releases/download/{tag}/Typeee-{tag[1:]}.dmg",
         "length": str(size),
         "type": "application/octet-stream",
     }, "Incorrect enclosure URL, length or type")

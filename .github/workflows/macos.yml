@@ -79,6 +79,7 @@ jobs:
       - name: Build and sign with the v1 Developer ID team
         if: steps.plan.outputs.mode == 'build'
         env:
+          IMAGE: ${{ steps.plan.outputs.image }}
           TYPEEE_PREVIOUS_BUILD: ${{ steps.plan.outputs.previous }}
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
@@ -86,6 +87,7 @@ jobs:
       - name: Notarize, staple and check Gatekeeper
         if: steps.plan.outputs.mode == 'build'
         env:
+          IMAGE: ${{ steps.plan.outputs.image }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           TYPEEE_NOTARY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           TYPEEE_NOTARY_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
@@ -93,12 +95,13 @@ jobs:
       - name: Sign the final DMG with Sparkle
         if: steps.plan.outputs.mode == 'build'
         env:
+          IMAGE: ${{ steps.plan.outputs.image }}
           SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/feed"
           printf '%s\n' "$SPARKLE_ED_KEY" | env -u SPARKLE_ED_KEY TYPEEE_SPARKLE_KEY_STDIN=1 \
-            bash scripts/make-appcast.sh "$CHANNEL" "$RUNNER_TEMP/Typeee.dmg" "$RUNNER_TEMP/notes.html" "$RUNNER_TEMP/feed"
+            bash scripts/make-appcast.sh "$CHANNEL" "$RUNNER_TEMP/$IMAGE" "$RUNNER_TEMP/notes.html" "$RUNNER_TEMP/feed"
           mv "$RUNNER_TEMP/feed/appcast.xml" "$RUNNER_TEMP/appcast.xml"
       - name: Publish, verify public downloads and advance only this feed
         env:

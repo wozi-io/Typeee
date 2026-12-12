@@ -10,7 +10,7 @@ cp Resources/Info.plist "$work/Resources/"
 cd "$work"
 source scripts/distribution-common.sh
 export PATH="$work/bin:$PATH" requests="$work/requests"
-export image="$work/release files/Typeee.dmg" xml="$work/release files/appcast.xml"
+export image="$work/release files/Typeee-$VERSION.dmg" xml="$work/release files/appcast.xml"
 printf 'synthetic DMG\n' > "$image"
 printf '<rss/>\n' > "$xml"
 cat > scripts/verify-distribution.sh <<'MOCK'
@@ -33,7 +33,7 @@ done
 echo "$1" >> "$requests"
 case "$1" in
     */latest/download/*) kind=latest; file=$image ;;
-    */Typeee.dmg) kind=tag; file=$image ;;
+    */Typeee-*.dmg) kind=tag; file=$image ;;
     */appcast.xml) kind=feed; file=$xml ;;
     *) exit 1 ;;
 esac
@@ -59,11 +59,11 @@ check() {
 base=https://github.com/wozi-io/Typeee/releases
 check none stable
 [[ "$(cat "$requests")" == "local
-$base/download/v$VERSION/Typeee.dmg
-$base/latest/download/Typeee.dmg" ]]
+$base/download/v$VERSION/Typeee-$VERSION.dmg
+$base/latest/download/Typeee-$VERSION.dmg" ]]
 check none test "$xml"
 [[ "$(cat "$requests")" == "local
-$base/download/v$VERSION-beta.$BUILD/Typeee.dmg
+$base/download/v$VERSION-beta.$BUILD/Typeee-$VERSION-beta.$BUILD.dmg
 https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2/test/appcast.xml" ]]
 check none stable "$xml"
 [[ "$(tail -1 "$requests")" == "https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2/appcast.xml" ]]

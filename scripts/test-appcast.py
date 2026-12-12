@@ -29,7 +29,7 @@ def fixture(signature="test", channel="stable", build="19"):
         <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
         <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
         <description><![CDATA[{NOTES}]]></description>
-        <enclosure url="https://github.com/wozi-io/Typeee/releases/download/{tag}/Typeee.dmg"
+        <enclosure url="https://github.com/wozi-io/Typeee/releases/download/{tag}/Typeee-{tag[1:]}.dmg"
                    length="{len(DATA)}" type="application/octet-stream" sparkle:edSignature="{signature}"/>
     </item></channel></rss>"""
 
@@ -60,6 +60,7 @@ class AppcastTests(unittest.TestCase):
             ("arm64", "x86_64"),
             (NOTES, ""),
             ("download/v2.0.0", "latest/download"),
+            ("Typeee-2.0.0.dmg", "Typeee.dmg"),
             ("github.com", "example.invalid"),
             (f'length="{len(DATA)}"', 'length="0"'),
             ('sparkle:edSignature="test"', ""),
@@ -69,7 +70,7 @@ class AppcastTests(unittest.TestCase):
 
     def test_exact_bytes_and_public_key(self):
         with tempfile.TemporaryDirectory() as work:
-            image = Path(work) / "Typeee.dmg"
+            image = Path(work) / "Typeee-2.0.0.dmg"
             notes = Path(work) / "notes.html"
             xml = Path(work) / "appcast.xml"
             image.write_bytes(DATA)
