@@ -74,7 +74,19 @@ if [[ "$channel" == rehearse ]]; then
 fi
 ln -s /Applications "$stage/image/Applications"
 image="$work/$image_name"
-hdiutil create -quiet -volname Typeee -srcfolder "$stage/image" -format UDZO "$image"
+# Spotlight and Disk Arbitration can briefly hold new volumes on hosted Macs.
+# Build a new file on every attempt, never overwrite an existing release DMG.
+for attempt in 1 2 3; do
+    echo "Creating disk image (attempt $attempt)" >&2
+    part="$stage/attempt-$attempt.dmg"
+    if hdiutil create -volname Typeee -fs HFS+ -srcfolder "$stage/image" -format UDZO "$part" >&2; then
+        mv "$part" "$image"
+        break
+    fi
+    if [[ "$attempt" == 3 ]]; then fail "hdiutil create failed"; fi
+    sleep "$((attempt * 3))"
+done
+echo "Signing disk image" >&2
 codesign --sign "$identity" "$timing" --identifier "$bundle_id.dmg" "$image"
 bash scripts/verify-distribution.sh "$channel" "$image" --before-notarization >&2
 printf '%s\n' "$image"
