@@ -30,7 +30,8 @@ PAGES = {'home': '', 'privacyPage': 'privacy.html', 'securityPage': 'security.ht
 REPO = 'https://github.com/wozi-io/Typeee'
 LINKS = {
     'license': REPO + '/blob/main/LICENSE', 'repo': REPO, 'releases': REPO + '/releases',
-    'download': REPO + '/releases/latest/download/Typeee.dmg',
+    # download.js swaps in the versioned DMG, whose name changes with each release.
+    'download': REPO + '/releases/latest',
     'issue': REPO + '/issues', 'security': 'security.html', 'contact': 'mailto:typeee@wozi.io',
     'docs': 'https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection',
 }
@@ -116,6 +117,7 @@ def page(name, route, lang, strings, auto=False):
         choices.append(f'        <a lang="{alt}" dir="auto" hreflang="{alt}" data-language="{code}"'
                        f' href="{dest}"{current}>{label}</a>')
     is_home = name == 'home'
+    scripts = ['demo.js', *(['download.js'] if RELEASED else [])] if is_home else []
     data = dict(tag=tag, dir='rtl' if lang == 'ar' else 'ltr', languages=' '.join(LANGUAGES),
                 backArrow='→' if lang == 'ar' else '←', root=root, linkBase=local,
                 short=short, route=route, mode=mode, choices='\n'.join(choices),
@@ -125,7 +127,7 @@ def page(name, route, lang, strings, auto=False):
                 ctaLink=LINKS['download' if RELEASED else 'repo'],
                 bodyClass='home' if is_home else 'interior',
                 cssHash=digest('styles.css'), langHash=digest('language.js'),
-                demoScript=f'\n  <script src="{root}demo.js?h={digest("demo.js")}" defer></script>' if is_home else '')
+                homeScripts=''.join(f'\n  <script src="{root}{file}?h={digest(file)}" defer></script>' for file in scripts))
     conflicts = (data.keys() | {'content'}) & strings.keys()
     if conflicts:
         raise ValueError('Reserved template names used in catalog: ' + ', '.join(sorted(conflicts)))

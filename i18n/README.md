@@ -20,7 +20,9 @@ The build checks catalog keys, copy placeholders, demo examples and social cards
 
 ## Switching the call to action at launch
 
-The home page shows **Get notified at launch** until the Mac app ships. After [the stable DMG](https://github.com/wozi-io/Typeee/releases/latest/download/Typeee.dmg) downloads, set `RELEASED = True` in `build.py`, rebuild and commit. The button becomes **Download for Mac**, and every catalog key ending in `Live` replaces the key it's named after, such as `getALive` for `getA`.
+The home page shows **Get notified at launch** until the Mac app ships. After the first stable version is on [GitHub](https://github.com/wozi-io/Typeee/releases/latest) and in `v2/appcast.xml`, set `RELEASED = True` in `build.py`, rebuild and commit. The button becomes **Download for Mac**, and every catalog key ending in `Live` replaces the key it's named after, such as `getALive` for `getA`.
+
+Each DMG has its version in the file name. `download.js` reads the current link from `v2/appcast.xml`, so new releases need no website change. Without JavaScript or the feed, the button opens the latest release on GitHub.
 
 ## Checking the result
 

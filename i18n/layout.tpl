@@ -19,7 +19,7 @@ $links
   <link rel="apple-touch-icon" href="${root}assets/icon.png">
   <link rel="preload" href="${root}assets/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="${root}language.js?h=$langHash" data-page="$route" data-mode="$mode" data-languages="$languages"></script>
-  <link rel="stylesheet" href="${root}styles.css?h=$cssHash">$demoScript
+  <link rel="stylesheet" href="${root}styles.css?h=$cssHash">$homeScripts
 </head>
 <body class="$bodyClass">
   <a href="#main" class="skip">$skip</a>
