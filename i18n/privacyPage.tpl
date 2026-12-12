@@ -12,6 +12,9 @@
       <p>$remote</p>
       <p>$device</p>
 
+      <h2>$updatesTitle</h2>
+      <p>$updates</p>
+
       <h2>$onMac</h2>
       <p>$vault</p>
       <p>$settings</p>

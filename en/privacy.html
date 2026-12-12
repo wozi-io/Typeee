@@ -73,14 +73,17 @@
 
       <h2>When you ask for a fix</h2>
       <p>Typeee checks the selected passage, or the whole field if nothing is selected. The request includes the proofreading prompt, your instructions, model options and up to 20 relevant spelling hints if your dictionary is on. Connection tests use a built-in sample.</p>
-      <p>Requests go straight to the endpoint you set. Remote connections use HTTPS. Your provider’s privacy and retention rules apply. Cancelling a replacement can’t recall a request that’s already reached your provider.</p>
+      <p>Requests go straight to the endpoint you set. Remote connections use HTTPS. With Codex CLI or Claude Code, Typeee hands the text to that tool on your Mac, and the tool sends it to its provider. Your provider’s privacy and retention rules apply. Cancelling a replacement can’t recall a request that’s already reached your provider.</p>
       <p>With Apple Foundation Models, text stays on your Mac. You can also connect a local server and configure it to keep requests on your machine.</p>
+
+      <h2>When Typeee checks for updates</h2>
+      <p>Typeee checks GitHub for updates automatically by default. GitHub can see your IP address and app version. Typeee never sends your writing with these checks. You can turn off automatic checks in Settings.</p>
 
       <h2>What stays on your Mac</h2>
       <p>Typeee saves credentials in your Mac’s Keychain. Your optional dictionary is encrypted on disk, with a separate dictionary for each endpoint. Matching entries can be used as hints in future requests. You can remove entries or turn off the dictionary in Settings. Automatic learning is off by default.</p>
       <p>Preferences, including your instructions and extra model options, are saved as ordinary app settings. Keep secrets in the API key field.</p>
       <p>Typeee briefly keeps the original text in memory for Undo. Builds without diagnostics keep no activity history. Local development builds with diagnostics automatically save original and corrected text in a log on your Mac. You can delete it from the Debug Log menu.</p>
-      <p>If direct editing fails, Typeee may briefly use the clipboard to paste a correction. It restores the previous contents unless you copied something newer. Clipboard managers may retain the pasted text.</p>
+      <p>Typeee briefly uses the clipboard to paste each correction. It restores the previous contents unless you copied something newer. Clipboard managers may retain the pasted text.</p>
 
       <h2>On this website</h2>
       <p>The demo uses preset sentences and runs in your browser. It makes no AI requests. The site uses local fonts and images, with no advertising, analytics scripts, or tracking cookies. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages</a> hosts this site and logs visitor IP addresses for security.</p>
