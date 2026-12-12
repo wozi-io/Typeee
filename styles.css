@@ -104,7 +104,7 @@ nav a { color: inherit; }
 .hero {
   margin-top: -98px;
   min-height: clamp(794px, 94svh, 940px);
-  padding: clamp(132px, 16svh, 178px) 0 90px;
+  padding: clamp(112px, 13svh, 160px) 0 90px;
   background:
     linear-gradient(#f9fcffe8, #f3fbff98 34%, #ecf8ff15 65%, transparent 80%),
     #ccedff url("assets/meadow.webp") center bottom / 100% 100% no-repeat;
@@ -131,7 +131,10 @@ nav a { color: inherit; }
 }
 .intro { font-size: clamp(19px, 1.65vw, 23px); font-weight: 560; line-height: 1.43; margin: 34px auto 0; color: #263954; }
 .intro { max-width: 92%; text-wrap: balance; }
-.demo { width: min(590px, 90%); position: relative; margin: clamp(38px, 5.7svh, 62px) auto 0; scroll-margin: 90px; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; width: 90%; margin: 26px auto 0; }
+.cta .button { min-height: 50px; padding: 0 25px; font-size: 17px; background: var(--ink); }
+.cta p { color: #263954; font-size: 15px; line-height: 1.4; text-wrap: balance; }
+.demo { width: min(590px, 90%); position: relative; margin: clamp(28px, 4svh, 48px) auto 0; scroll-margin: 90px; }
 .window {
   position: relative;
   border-radius: 17px;
@@ -374,7 +377,7 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
 @media (hover: hover) and (pointer: fine) {
   nav a:hover, .text-link:hover, summary:hover { color: var(--blue); }
   .text-link:hover { text-decoration: underline; }
-  .github:hover { background: #2b3a52; }
+  .github:hover, .cta .button:hover { background: #2b3a52; }
   .key:hover:not([aria-disabled], :active, .held) .keycap { filter: brightness(.97); }
   .hud button:hover { background: #0002; }
 }
@@ -403,6 +406,10 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .hero-art .face { width: 82px; height: 82px; }
   .hero-art svg:last-child { width: 36px; }
   .intro { width: 90%; margin-top: 28px; font-size: 18px; }
+  .hero { display: flex; flex-direction: column; align-items: center; }
+  /* A solid card keeps the note readable over the meadow. */
+  .cta { order: 1; flex-direction: column; align-items: stretch; width: min(590px, 90%); margin-top: 22px; padding: 14px; border-radius: 18px; background: #fffffff0; box-shadow: 0 0 0 .7px #0003, 0 10px 22px #121f3626; }
+  .cta p { font-size: 14px; }
   .demo { margin-top: 36px; }
   .principles { grid-template-columns: 1fr; row-gap: 50px; }
   .faq h2 { margin-bottom: 26px; }
@@ -526,6 +533,17 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   .hero h1 { margin-top: 20px; font-size: min(6.4vw, 75px); }
   .intro { margin-top: 30px; }
 }
+@media (min-width: 701px) and (max-height: 810px) {
+  .hero { padding-top: 88px; }
+  .hero-art .face { width: 66px; height: 66px; }
+  .hero-art svg:last-child { width: 32px; }
+  .hero h1 { margin-top: 14px; }
+  .intro { margin-top: 22px; }
+  .cta { margin-top: 18px; }
+  .cta .button { min-height: 46px; }
+  .demo { margin-top: 22px; }
+  .actions { margin-top: 16px; }
+}
 @media (max-width: 550px) and (max-height: 770px) {
   .hero-art .face { width: 68px; height: 68px; }
   .hero { padding-top: 88px; }
@@ -566,9 +584,10 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   }
   .hero h1 svg { color: oklch(.55 .20 264); }
   .hero-art svg:last-child { color: #689aff; }
-  .intro { color: #e3ecff; }
-  .github { color: #0e172c; }
+  .intro, .cta p { color: #e3ecff; }
+  .github, .cta .button { color: #0e172c; }
   .brand span { background: #84afff; }
+  @media (max-width: 700px) { .cta { background: #131d3bf0; box-shadow: 0 0 0 1px #ffffff24, 0 10px 22px #0005; } }
   .skip { background-color: #182033; }
   .window { background: #1e1e1e; color: #fff; box-shadow: 0 0 0 1px #000b, inset 0 0 0 1px #ffffff20, 0 19px 38px #0007; }
   .toolbar { color: #b2b2b4; box-shadow: 0 1px #ffffff13; }
@@ -607,7 +626,7 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   .interior { background: linear-gradient(#0b1c42, transparent 450px) no-repeat; }
   .interior p, .interior li { color: #c2cee5; }
   @media (hover: hover) and (pointer: fine) {
-    .github:hover { background-color: #dfeaff; }
+    .github:hover, .cta .button:hover { background-color: #dfeaff; }
     .hud button:hover { background-color: #ffffff30; }
   }
 }

@@ -8,6 +8,8 @@ from string import Template
 
 SRC = Path(__file__).resolve().parent
 SITE = SRC.parent
+# Set to True once the stable DMG is live. Copy keys ending in Live then replace their namesakes.
+RELEASED = False
 CNAME = SITE / 'CNAME'
 # The same templates serve a GitHub project path and a custom domain.
 BASE = '/' if CNAME.is_file() else '/Typeee/'
@@ -28,6 +30,7 @@ PAGES = {'home': '', 'privacyPage': 'privacy.html', 'securityPage': 'security.ht
 REPO = 'https://github.com/wozi-io/Typeee'
 LINKS = {
     'license': REPO + '/blob/main/LICENSE', 'repo': REPO, 'releases': REPO + '/releases',
+    'download': REPO + '/releases/latest/download/Typeee.dmg',
     'issue': REPO + '/issues', 'security': 'security.html', 'contact': 'mailto:typeee@wozi.io',
     'docs': 'https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection',
 }
@@ -119,6 +122,7 @@ def page(name, route, lang, strings, auto=False):
                 links='\n'.join(links), title=strings[name+'Title'], description=strings[name+'Description'],
                 canonical=canonical, share=URL+share_card(lang),
                 home='#main' if is_home else local, section='' if is_home else local,
+                ctaLink=LINKS['download' if RELEASED else 'repo'],
                 bodyClass='home' if is_home else 'interior',
                 cssHash=digest('styles.css'), langHash=digest('language.js'),
                 demoScript=f'\n  <script src="{root}demo.js?h={digest("demo.js")}" defer></script>' if is_home else '')
@@ -143,6 +147,11 @@ def generate():
                 continue
             if not text.strip() or sorted(tokens.findall(text)) != sorted(tokens.findall(catalogs['en'][key])):
                 raise ValueError(f'Check {lang}.{key}')
+    for values in catalogs.values():
+        for key in [k for k in values if k.endswith('Live')]:
+            live = values.pop(key)
+            if RELEASED:
+                values[key.removesuffix('Live')] = live
     strings = {code: messages(code, values) for code, values in catalogs.items()}
 
     paths = []

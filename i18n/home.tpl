@@ -10,6 +10,10 @@
       </div>
       <h1 id="headline">$headline</h1>
       <p class="intro"><span>$intro</span><br> <span>$introMac</span></p>
+      <div class="cta">
+        <a class="button" href="$ctaLink">$cta</a>
+        <p>$ctaNote</p>
+      </div>
 
       <div class="demo" id="demo" role="group" aria-label="$demo">
         <div class="window">

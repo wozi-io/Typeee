@@ -18,6 +18,10 @@ The build checks catalog keys, copy placeholders, demo examples and social cards
 - Each of the three demo examples has three paragraphs separated by blank lines and two `[mistake|correction]` pairs. Keep the text short enough for a phone.
 - Match each localized share card to the headline. The 1200 × 630 PNG files are in `assets/`.
 
+## Switching the call to action at launch
+
+The home page shows **Get notified at launch** until the Mac app ships. After [the stable DMG](https://github.com/wozi-io/Typeee/releases/latest/download/Typeee.dmg) downloads, set `RELEASED = True` in `build.py`, rebuild and commit. The button becomes **Download for Mac**, and every catalog key ending in `Live` replaces the key it's named after, such as `getALive` for `getA`.
+
 ## Checking the result
 
 Open the root URL to test preferred languages. The first supported browser preference wins, with English as the fallback. A manual choice is stored in that browser under `typeee.site.language`. Automatic clears it.
