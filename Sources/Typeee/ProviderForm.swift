@@ -419,6 +419,7 @@ private struct CLIFields: View {
     let cli: ProviderCLI
     @Binding var model: String
     @State private var executable: URL?
+    @State private var searched = false
     @State private var suggestions: [String] = []
     @State private var enteringID = false
     @FocusState private var editingModel: Bool
@@ -430,6 +431,11 @@ private struct CLIFields: View {
 
     private var selection: Binding<String> {
         Binding(get: { model }, set: { model = $0; enteringID = false })
+    }
+
+    private func locate() async {
+        executable = await cli.locate()
+        searched = true
     }
 
     private func label(_ id: String) -> String {
@@ -444,13 +450,16 @@ private struct CLIFields: View {
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .help(executable.path).textSelection(.enabled)
-            } else {
+            } else if searched {
                 Link("Install \(cli.name) ↗", destination: installURL)
+                    .help("Typeee couldn’t find \(cli.rawValue) on your shell’s PATH or in the usual install folders.")
+            } else {
+                Text("Looking…").foregroundStyle(.secondary)
             }
         }
-        .onAppear { executable = cli.executable }
+        .task { await locate() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            executable = cli.executable
+            Task { await locate() }
         }
         .task(id: executable) {
             suggestions = []
