@@ -57,8 +57,6 @@ $content  </main>
       <a href="${linkBase}privacy.html">$policy</a>
       <a href="${linkBase}security.html">$security</a>
       <a href="https://github.com/wozi-io/Typeee/issues">$feedback</a>
-      <a href="https://discord.gg/6JtWA93hJ3">Discord</a>
-      <a href="https://x.com/JustTypeee">X</a>
       <a href="mailto:typeee@wozi.io">$email</a>
     </nav>
   </footer>
