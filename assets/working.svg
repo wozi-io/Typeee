@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .typeee-working .shut { opacity: 0 }
+    .typeee-working .mouth { transform-box: fill-box; transform-origin: center }
+    @media (prefers-reduced-motion: no-preference) {
+      .typeee-working .carry { animation: typeee-carry 1.4s infinite both }
+      .typeee-working .read { animation: typeee-read 1.4s infinite both }
+      .typeee-working .open { animation: typeee-open 1.4s step-end infinite both }
+      .typeee-working .shut { animation: typeee-shut 1.4s step-end infinite both }
+      .typeee-working .mouth { animation: typeee-murmur 1.4s infinite both }
+      .typeee-working .caret { animation: typeee-caret 1.4s infinite both }
+    }
+  @keyframes typeee-read  { 0%, 8% { transform: translateX(-1.75439px); animation-timing-function: cubic-bezier(.22,1,.36,1); } 17%, 28% { transform: translateX(-0.49123px); animation-timing-function: cubic-bezier(.22,1,.36,1); } 37%, 48% { transform: translateX(0.84211px); animation-timing-function: cubic-bezier(.22,1,.36,1); } 57%, 74% { transform: translateX(2.17544px); animation-timing-function: cubic-bezier(.65,0,.35,1); } 90%, 100% { transform: translateX(-1.75439px); } }
+  @keyframes typeee-carry { 0%, 8% { transform: translateX(-0.77193px); animation-timing-function: cubic-bezier(.22,1,.36,1); } 17%, 28% { transform: translateX(-0.21053px); animation-timing-function: cubic-bezier(.22,1,.36,1); } 37%, 48% { transform: translateX(0.35088px); animation-timing-function: cubic-bezier(.22,1,.36,1); } 57%, 74% { transform: translateX(0.91228px); animation-timing-function: cubic-bezier(.65,0,.35,1); } 90%, 100% { transform: translateX(-0.77193px); } }
+  @keyframes typeee-murmur { 0%, 8%, 25%, 28%, 45%, 48%, 65%, 100% { transform: none; animation-timing-function: ease-out; } 15% { transform: scale(1.45); animation-timing-function: ease-in-out; } 35% { transform: scale(1.25); animation-timing-function: ease-in-out; } 55% { transform: scale(1.55); animation-timing-function: ease-in-out; } }
+  @keyframes typeee-caret { 0%, 58% { opacity: 1; } 61%, 70% { opacity: 0; } 73%, 100% { opacity: 1; } }
+  @keyframes typeee-open { 0% { opacity: 1; } 77% { opacity: 0; } 86% { opacity: 1; } }
+  @keyframes typeee-shut { 0% { opacity: 0; } 77% { opacity: 1; } 86% { opacity: 0; } }
+  </style>
+  <g class="typeee-working">
+    <path class="tile" d="M12.8,0 L19.2,0 C23.68042,0 25.9206301,0 27.631924,0.871947806 C29.1372207,1.63893481 30.3610652,2.86277926 31.1280522,4.368076 C32,6.07936993 32,8.31957995 32,12.8 L32,19.2 C32,23.68042 32,25.9206301 31.1280522,27.631924 C30.3610652,29.1372207 29.1372207,30.3610652 27.631924,31.1280522 C25.9206301,32 23.68042,32 19.2,32 L12.8,32 C8.31957995,32 6.07936993,32 4.368076,31.1280522 C2.86277926,30.3610652 1.63893481,29.1372207 0.871947806,27.631924 C0,25.9206301 0,23.68042 0,19.2 L0,12.8 C0,8.31957995 0,6.07936993 0.871947806,4.368076 C1.63893481,2.86277926 2.86277926,1.63893481 4.368076,0.871947806 C6.07936993,0 8.31957995,0 12.8,0 Z" fill="#FFFFFF" />
+    <g class="carry">
+      <g class="read">
+        <g class="open">
+          <path class="eye left" d="M11.3145965,14.9174386 C9.80168421,14.9174386 8.59649123,13.7891579 8.59649123,11.8531579 C8.59649123,10.8274386 8.92985965,9.86585965 9.60936842,9.13501754 C10.3017193,8.40421053 11.2761404,7.94263158 12.0710526,7.94263158 C12.4172281,7.94263158 12.6095789,8.13498246 12.6095789,8.39140351 C12.6095789,8.6862807 12.4428772,8.82733333 12.0454386,8.91705263 C11.4812982,9.00680702 11.0197193,9.25042105 10.6350877,9.57094737 C10.237614,9.91712281 9.96838596,10.3274035 9.87863158,10.7376842 L10.1350526,10.7376842 C10.5068772,10.2889474 11.0197193,10.0837895 11.6607719,10.0837895 C12.9301053,10.0837895 13.8275789,11.0325965 13.8275789,12.4429123 C13.8275789,13.9173684 12.7762456,14.9174386 11.3145965,14.9174386 Z" fill="#0C0C0C" />
+          <path class="eye right" d="M17.4944912,14.9174386 C15.9687368,14.9174386 14.7763509,13.7763509 14.7763509,11.8403158 C14.7763509,10.8146316 15.0969123,9.86585965 15.7892632,9.13501754 C16.4559649,8.42985965 17.443193,7.92982456 18.2509474,7.92982456 C18.5971228,7.92982456 18.7894386,8.12214035 18.7894386,8.3785614 C18.7894386,8.66063158 18.6355789,8.81449123 18.2252982,8.90424561 C17.6611579,9.01964912 17.1867719,9.23761404 16.8149474,9.57094737 C16.4175088,9.91712281 16.1482456,10.3145965 16.0584912,10.7248772 L16.3149123,10.7248772 C16.6739298,10.2761404 17.1995789,10.0709825 17.8406667,10.0709825 C19.1099649,10.0709825 19.9946316,11.0197544 19.9946316,12.4301053 C19.9946316,13.9045614 18.9561053,14.9174386 17.4944912,14.9174386 Z" fill="#0C0C0C" />
+        </g>
+        <g class="shut" transform="scale(0.0350877193) translate(-56 -56)" fill="#0C0C0C">
+          <path d="M402.2 382.0A80.0 80.0 0 0 1 253.8 382.0A22.0 22.0 0 0 1 294.6 365.5A36.0 36.0 0 0 0 361.4 365.5A22.0 22.0 0 0 1 402.2 382.0Z"/>
+          <path d="M590.2 382.0A80.0 80.0 0 0 1 441.8 382.0A22.0 22.0 0 0 1 482.6 365.5A36.0 36.0 0 0 0 549.4 365.5A22.0 22.0 0 0 1 590.2 382.0Z"/>
+        </g>
+      </g>
+      <circle class="mouth" fill="#0C0C0C" cx="16.4561404" cy="21.754386" r="1.54385965" />
+    </g>
+    <rect class="caret" fill="#4674FF" x="24.4210526" y="5.05263158" width="2.28070175" height="22.8421053" rx="1.05263158" />
+  </g>
+</svg>
