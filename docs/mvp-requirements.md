@@ -160,10 +160,10 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 ### 4.7 The HUD
 
 - **H1.** The HUD is a small floating panel at the bottom centre of the screen that holds the focused window. It never takes keyboard focus, shows above full-screen apps and on every Space, and can be clicked without the app underneath losing focus.
-- **H2.** Every state uses the same 167 × 48 pt panel. The 32 × 32 pt avatar starts 8 pt from the top and left edges. Keep the tile and its soft shadow stationary. The panel has no window shadow. Use regular Liquid Glass on macOS 27 and later and the frosted surface on macOS 26.
-- **H3.** Use one line of SF Pro Rounded. Fade in the new label and action over 140 ms. The avatar can change expression in place over 250 ms. With Reduce Motion, switch the expression immediately and keep the working state still.
+- **H2.** The panel is 48 pt tall. Anchor its left edge 70 pt left of the screen’s horizontal centre. The 32 × 32 pt avatar stays 8 pt from the top and left edges. Keep the tile and its soft shadow stationary. The panel has no window shadow. Use regular Liquid Glass on macOS 27 and later and the frosted surface on macOS 26.
+- **H3.** Fit the width to one line of SF Pro Rounded, with 16 pt after a label or 12 pt after a button. “Fixing…” is about 113 pt wide and “Fixed” with Undo is about 167 pt wide. Move only the right edge and fade in the new content over 140 ms. The avatar can change expression in place over 250 ms. With Reduce Motion, switch the width and expression immediately and keep the working state still.
 - **H4.** Aim to show the working state within 100 ms. Keep “Fixed” for 5 s and pause the timer on hover. Keep recovery messages for 8 s or until clicked and short confirmations for 1.5 s.
-- **H5.** Show at most one button. For recovery, give the available action the full space beside the avatar. Provide longer explanations on hover and through accessibility help. The Undo button’s help names the configured shortcut.
+- **H5.** Show at most one button. For recovery, fit the button to its label and place it beside the avatar. Provide longer explanations on hover and through accessibility help. The Undo button’s help names the configured shortcut.
 
 | State | Visible in the HUD |
 |---|---|
