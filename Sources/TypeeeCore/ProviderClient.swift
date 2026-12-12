@@ -2,6 +2,7 @@ import Foundation
 
 public enum ProviderError: LocalizedError, Equatable, Sendable {
     case invalidURL, invalidRegion, invalidModel, missingKey, invalidKey, invalidExtraJSON, instructionsTooLong
+    case keyExpired, keyFileUnreadable, keyNotInFile(String)
     case emptyText, tooLong(Int)
     case offline, timeout, unauthorized, noCredit, rateLimited, unknownModel, badRequest, server(Int)
     case unusableReply, unsafeReply(String), redirect, network
@@ -15,7 +16,10 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .invalidModel: "Enter a valid model ID."
         case .missingKey: "Enter your API key."
         case .invalidKey: "Check your API key for spaces or invalid characters."
-        case .invalidExtraJSON: "Extra JSON must be an object without credentials or reserved fields."
+        case .keyExpired: "Your Bedrock key has expired."
+        case .keyFileUnreadable: "Couldn’t read your key file."
+        case .keyNotInFile(let region): "Your key file has no short-term key for \(region)."
+        case .invalidExtraJSON: "Extra request options must be a JSON object without credentials or reserved fields."
         case .instructionsTooLong: "Keep instructions under 2,001 characters."
         case .emptyText: "Nothing to fix."
         case .tooLong(let count): "Too long (\(count.formatted()) characters, limit 4,000). Select a smaller part."

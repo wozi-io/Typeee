@@ -187,7 +187,7 @@ final class FixController {
                     key = ""
                 } else {
                     WriteTrace.note(.credentials)
-                    key = try model.credentials.read(settings.identity)
+                    key = try model.key(for: settings)
                     WriteTrace.note(.credentialsReady)
                 }
                 try Task.checkCancellation()
@@ -357,7 +357,8 @@ final class FixController {
                     return
                 }
                 switch issue {
-                case .missingKey, .invalidKey, .unauthorized: settings = "Check API Key"
+                case .missingKey, .invalidKey, .unauthorized, .keyExpired, .keyFileUnreadable, .keyNotInFile:
+                    settings = "Check API Key"
                 case .unknownModel, .invalidModel, .onDevice: settings = "Check Model"
                 case .invalidRegion, .invalidURL, .redirect: settings = "Check Server"
                 default: settings = "Settings"
@@ -478,7 +479,8 @@ final class FixController {
 private extension ProviderError {
     var diagnosticCause: WriteTrace.Failure {
         switch self {
-        case .unauthorized, .invalidKey, .missingKey, .cliSignIn: .authentication
+        case .unauthorized, .invalidKey, .missingKey, .keyExpired, .keyFileUnreadable, .keyNotInFile,
+             .cliSignIn: .authentication
         case .invalidModel, .unknownModel, .onDevice: .model
         case .noCredit: .credit
         case .badRequest: .request

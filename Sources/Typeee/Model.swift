@@ -248,6 +248,14 @@ final class AppModel {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
+    /// Reads a key file on every use, so a renewed key works without a restart.
+    func key(for settings: ProviderSettings) throws -> String {
+        if settings.kind == .bedrock, let file = settings.keyFile {
+            return try BedrockKey.read(file, region: settings.region)
+        }
+        return try credentials.read(settings.identity)
+    }
+
     func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> ProviderTestResult {
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
         let start = ContinuousClock.now
@@ -264,7 +272,8 @@ final class AppModel {
         try settings.validate(key: key)
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
         if settings.kind.usesServerSettings {
-            try credentials.save(key, for: settings.identity)
+            // The key file stays the only copy. An empty key also removes one pasted earlier.
+            try credentials.save(settings.keyFile == nil ? key : "", for: settings.identity)
         }
         provider = settings
         preset = choice

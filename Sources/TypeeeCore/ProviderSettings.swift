@@ -30,6 +30,8 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
     public var model = ""
     public var extraJSON = ""
     public var instructions = ""
+    /// Bedrock only. Reads a key that another tool renews. Optional so settings saved by older versions still load.
+    public var keyFile: String?
 
     public init() {}
 
@@ -114,6 +116,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
         }
         guard !key.isEmpty || Self.isLocal(base.host() ?? "") else { throw ProviderError.missingKey }
         guard key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw ProviderError.invalidKey }
+        if kind == .bedrock, let expires = BedrockKey(key)?.expires, expires <= .now { throw ProviderError.keyExpired }
         guard instructions.count <= 2_000 else { throw ProviderError.instructionsTooLong }
         return (url, model, try extras())
     }

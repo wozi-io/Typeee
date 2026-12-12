@@ -129,6 +129,7 @@ struct VisualTests {
             ("provider-codex", .provider, .working, .codex, 460),
             ("provider-claude", .provider, .working, .claudeCode, 460),
             ("bedrock", .provider, .working, .bedrock, 460),
+            ("bedrock-file", .provider, .working, .bedrock, 460),
             ("custom", .provider, .working, .custom, 460),
             ("practice", .practice, .working, .openAI, 460),
             ("finished", .finished, .working, .openAI, 460),
@@ -149,6 +150,7 @@ struct VisualTests {
                 model.checkingAccess = name.hasSuffix("-checking")
                 model.preset = preset
                 model.provider = preset.defaults
+                if name == "bedrock-file" { model.provider.keyFile = NSHomeDirectory() + "/.config/example/providers.yaml" }
                 model.provider.instructions = "Use British spelling. Keep my lowercase “i” in casual messages."
                 if stage == .settings { #expect(SettingsPage.height(for: access) == height) }
                 let size = NSSize(width: 480, height: height)
@@ -209,6 +211,10 @@ struct VisualTests {
                     try await renderSheet("empty-dictionary", WordsSheet(model: model))
                 }
                 try await renderSheet("sheet-" + preset.rawValue, ProviderForm(model: model, setup: false))
+                if preset == .bedrock {
+                    model.provider.keyFile = NSHomeDirectory() + "/.config/example/providers.yaml"
+                    try await renderSheet("sheet-bedrock-file", ProviderForm(model: model, setup: false))
+                }
             }
 
             let help = NSHostingView(rootView: AppleModelHelp().background(Color(nsColor: .windowBackgroundColor)))
