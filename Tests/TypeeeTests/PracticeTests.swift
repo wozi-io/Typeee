@@ -222,13 +222,16 @@ struct PracticeTests {
         }
     }
 
-    @Test(arguments: [Preset.openAI, .foundationModels, .codex, .claudeCode])
-    func fullPracticeAndSecondTapUndo(_ preset: Preset) async throws {
+    @Test(arguments: [Preset.openAI, .foundationModels, .codex, .claudeCode], [false, true])
+    func fullPracticeAndSecondTapUndo(_ preset: Preset, menuBarOnly: Bool) async throws {
         _ = NSApplication.shared
         let name = "TypeeeTests." + UUID().uuidString
         let preferences = try #require(UserDefaults(suiteName: name))
         defer { preferences.removePersistentDomain(forName: name) }
         let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        #expect(!model.menuBarOnly)
+        model.menuBarOnly = menuBarOnly
+        #expect(AppModel(preferences: preferences, credentials: TestCredentials()).menuBarOnly == menuBarOnly)
         model.preset = preset
         model.provider = preset.defaults
         model.stage = .practice
@@ -239,6 +242,8 @@ struct PracticeTests {
             #expect(settings.kind == preset.defaults.kind)
             #expect(key.isEmpty)
             #expect(text == "teh")
+            if menuBarOnly { #expect(hud.state == nil) }
+            else { #expect(hud.state != nil) }
             requests += 1
             return ("the", [])
         }
@@ -262,6 +267,9 @@ struct PracticeTests {
         field.setSelectedRange(NSRange(location: 4, length: 3))
         model.practiceView = field
         flow.trigger()
+        if menuBarOnly {
+            guard case .working = flow.menuStatus else { Issue.record("Missing menu progress"); return }
+        }
         flow.trigger()
         let until = ContinuousClock.now + .seconds(2)
         while model.working && .now < until { await Task.yield() }
@@ -270,12 +278,13 @@ struct PracticeTests {
         #expect(model.stage == .finished)
         #expect(field.string == "Try the example 👋🏾")
         #expect(field.selectedRange() == NSRange(location: 7, length: 0))
-        guard case .fixed = hud.state else { Issue.record("No Undo offer"); return }
+        #expect((hud.state == nil) == menuBarOnly)
+        guard case .fixed = (menuBarOnly ? flow.menuStatus : hud.state) else { Issue.record("No Undo offer"); return }
         flow.trigger()
         while model.working && .now < until { await Task.yield() }
         #expect(field.string == "Try teh example 👋🏾")
         #expect(requests == 1)
-        guard case .notice("Original restored") = hud.state else { Issue.record("No undo confirmation"); return }
+        guard case .notice("Original restored") = (menuBarOnly ? flow.menuStatus : hud.state) else { Issue.record("No undo confirmation"); return }
         #if TYPEEE_LOCAL_DIAGNOSTICS
         let samples = try flow.activityLog.entries()
         try #require(samples.count == 2)
@@ -289,6 +298,7 @@ struct PracticeTests {
         #expect(samples[0].provider == preset.rawValue)
         #endif
         flow.interrupt(silent: true)
+        #expect(flow.menuStatus == nil)
     }
 }
 

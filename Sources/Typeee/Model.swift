@@ -174,6 +174,12 @@ final class AppModel {
             onChange?()
         }
     }
+    var menuBarOnly: Bool {
+        didSet {
+            preferences.set(menuBarOnly, forKey: "menuBarOnly")
+            onChange?()
+        }
+    }
     var dictionaryEnabled: Bool {
         didSet {
             preferences.set(dictionaryEnabled, forKey: "dictionaryEnabled")
@@ -222,6 +228,7 @@ final class AppModel {
         provider = saved
         stage = preferences.bool(forKey: "complete") ? .settings : .permission
         trigger = TriggerKey(rawValue: preferences.string(forKey: "trigger") ?? "") ?? .rightShift
+        menuBarOnly = preferences.bool(forKey: "menuBarOnly")
         dictionaryEnabled = preferences.object(forKey: "dictionaryEnabled") as? Bool ?? true
         learning = preferences.bool(forKey: "learning") && (preferences.object(forKey: "dictionaryEnabled") as? Bool ?? true)
     }

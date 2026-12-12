@@ -132,12 +132,12 @@ struct VisualTests {
             ("custom", .provider, .working, .custom, 460),
             ("practice", .practice, .working, .openAI, 460),
             ("finished", .finished, .working, .openAI, 460),
-            ("settings", .settings, .working, .openAI, 354),
-            ("settings-apple", .settings, .working, .foundationModels, 354),
-            ("access-help", .settings, .broken, .openAI, 474),
-            ("access-retry", .settings, .missing, .openAI, 474),
-            ("access-checking", .settings, .missing, .openAI, 474),
-            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, 474),
+            ("settings", .settings, .working, .openAI, 396),
+            ("settings-apple", .settings, .working, .foundationModels, 396),
+            ("access-help", .settings, .broken, .openAI, 516),
+            ("access-retry", .settings, .missing, .openAI, 516),
+            ("access-checking", .settings, .missing, .openAI, 516),
+            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, 516),
         ]
         for dark in [false, true] {
             let theme = dark ? "dark" : "light"

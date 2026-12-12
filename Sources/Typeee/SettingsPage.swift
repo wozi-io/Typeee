@@ -12,7 +12,7 @@ struct SettingsPage: View {
     }
 
     static func height(for access: AccessStatus) -> CGFloat {
-        access == .working ? 354 : 474
+        access == .working ? 396 : 516
     }
 
     static var version: String {
@@ -41,6 +41,11 @@ struct SettingsPage: View {
                                 ForEach(TriggerKey.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                             }.labelsHidden().pickerStyle(.inline)
                         }
+                    }.settingsDivider()
+                    let statusTitle = "Show fix status only in menu bar"
+                    row(statusTitle) {
+                        Toggle(statusTitle, isOn: $model.menuBarOnly)
+                            .toggleStyle(.switch).labelsHidden().controlSize(.mini)
                     }.settingsDivider()
                     row("Open at login") {
                         if let error = model.loginError {
