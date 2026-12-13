@@ -10,7 +10,7 @@ Typeee v2 is a small Mac menu-bar app that does one thing. You double-tap a key,
 
 There is no window to type into, nothing happens while you type, and there is no Typeee account or server. Choose Apple Foundation Models for on-device proofreading, use an installed Codex CLI or Claude Code with its own sign-in, or connect directly to a server with your own credentials.
 
-**Privacy is a product requirement.** Typeee sends no telemetry. Local debug logging and automatic word learning are off by default in public releases.
+**Privacy is a product requirement.** The [privacy principle](privacy.md) applies to every feature. Typeee sends no telemetry. Local debug logging and automatic word learning are off by default in public releases.
 
 Users can opt in to [one local activity log](guide.md#local-activity-log) for troubleshooting. It contains original and corrected text, timings and diagnostic details. Development builds with diagnostics start with logging on.
 
