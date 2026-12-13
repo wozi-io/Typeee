@@ -14,6 +14,11 @@ enum UpdateChannel: String {
         case .test: "https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2/test/appcast.xml"
         }
     }
+
+    /// Betas share a version, so the build number tells them apart. Matches the GitHub release name.
+    func appName(version: String, build: String) -> String {
+        self == .test ? "Typeee \(version) Beta \(build)" : "Typeee \(version) (\(build))"
+    }
 }
 
 @MainActor

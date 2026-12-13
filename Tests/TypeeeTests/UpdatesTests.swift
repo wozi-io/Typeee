@@ -87,6 +87,11 @@ struct UpdatesTests {
         #expect(UpdateChannel("test").feed == "https://raw.githubusercontent.com/wozi-io/Typeee/gh-pages/v2/test/appcast.xml")
     }
 
+    @Test func namesEachBuildLikeItsRelease() {
+        #expect(UpdateChannel("test").appName(version: "2.0.0", build: "29") == "Typeee 2.0.0 Beta 29")
+        #expect(UpdateChannel("stable").appName(version: "2.0.0", build: "30") == "Typeee 2.0.0 (30)")
+    }
+
     @Test(arguments: [true, false])
     func retainsEffectivePreferenceAndRefusesChecksDuringFixes(automatic: Bool) throws {
         let updates = Updates()

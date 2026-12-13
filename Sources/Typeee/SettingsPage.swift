@@ -24,13 +24,14 @@ struct SettingsPage: View {
     }
 
     static var version: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0"
         #if TYPEEE_DISTRIBUTION
-        let test = Bundle.main.object(forInfoDictionaryKey: "TypeeeUpdateChannel") as? String == "test"
-        return "Typeee " + version + (test ? " · Test" : "")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let channel = UpdateChannel(Bundle.main.object(forInfoDictionaryKey: "TypeeeUpdateChannel") as? String)
+        return channel.appName(version: version, build: build)
         #else
-        return "Typeee " + (version.hasSuffix(".0") && version.split(separator: ".").count == 3
-            ? String(version.dropLast(2)) : version)
+        // The checked-in build number is only a release floor, so it would mislead here.
+        return "Typeee \(version) Local Build"
         #endif
     }
 
