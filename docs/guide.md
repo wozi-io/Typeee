@@ -76,7 +76,7 @@ Typeee never asks you to create a Typeee account or share your email address wit
 
 With **Apple Foundation Models**, Typeee creates a fresh on-device session for each fix. The text, instructions and matching spelling hints stay on your Mac. After the system model downloads, proofreading works offline. If the model is unavailable or declines the request, Typeee stops. It never switches to a cloud provider automatically.
 
-With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matching spellings to the installed program through standard input. The CLI sends requests to its provider. Typeee requests a temporary session and leaves authentication to the CLI. The CLI's own diagnostics and the provider's retention policy still apply. Each CLI has a separate Typeee dictionary shared across its models and sign-ins.
+With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matching spellings to the installed program through standard input. The CLI sends requests to its provider. Typeee requests a temporary session and leaves authentication to the CLI. The CLI's own diagnostics and the provider's retention policy still apply.
 
 When you choose a server, Typeee sends the target text, instructions and any matching spelling hints directly to that server. That provider's terms and account settings govern what it retains. OpenRouter supports requiring zero data retention through the account or individual request options. Keep credentials in the key field. Extra request options and your writing instructions are stored as ordinary settings.
 
@@ -142,6 +142,6 @@ The optional CLI test sends a synthetic sentence through each signed-in CLI and 
 
 For builds offering Claude Code, review Anthropic's [conditions for running Claude Code in a product](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products). Typeee runs the user's unmodified installation and never handles its login tokens.
 
-See the [release guide](distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify a clean install, review privacy requirements and complete the editor, live provider, quality and latency [acceptance checks](mvp-requirements.md).
+See the [release guide](distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify a clean install, review privacy requirements and complete the editor, live provider, quality and latency acceptance checks.
 
 [MIT license](../LICENSE)
