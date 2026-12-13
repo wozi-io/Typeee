@@ -17,7 +17,7 @@ For a video player, use the MP4 with `controls muted playsinline`. The MP4 and G
 
 ## Reproduce the recording
 
-The artwork, wordmark and keycap styling follow typeee.com. The three HUD tiles come from [the app's resources](../../Resources/). On macOS, re-export them after a change with `swift docs/demo/faces.swift`. The scan, blink, color wave and fades follow [HUDFace.swift](../../Sources/Typeee/HUDFace.swift) and [HUD.swift](../../Sources/Typeee/HUD.swift). The bubble stays centered and grows from the middle, as it does on typeee.com. The second pair of taps finishes 4.2 seconds after **Fixed** appears, within the [five-second undo window](../../Sources/Typeee/FixController.swift).
+The artwork, wordmark and keycap styling follow typeee.com. The three HUD tiles come from [the app's resources](../../Resources/). On macOS, re-export them after a change with `swift docs/demo/faces.swift`. The scan, blink, color wave and transitions follow [HUDFace.swift](../../Sources/Typeee/HUDFace.swift) and [HUD.swift](../../Sources/Typeee/HUD.swift). The bubble stays centered and grows from the middle, as it does in the app and on typeee.com. The second pair of taps finishes 4.2 seconds after **Fixed** appears, within the [five-second undo window](../../Sources/Typeee/FixController.swift).
 
 With Chrome, Node.js and FFmpeg installed, run from the repository root.
 

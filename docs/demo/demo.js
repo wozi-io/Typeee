@@ -94,8 +94,8 @@ function wave(elapsed) {
   });
 }
 
-// The bubble stays centered and grows from the middle over 240 ms, as on typeee.com.
-// Fades and the delayed label follow HUD.swift. FixController holds notices for 1.5 s.
+// HUD.swift keeps the bubble centered, grows it from the middle over 240 ms, and
+// waits 70 ms to reveal the label on expansion. FixController holds notices for 1.5 s.
 function showHUD(ms) {
   const hud = get("hud");
   hud.hidden = ms < fixing || ms >= restored + 1600;
