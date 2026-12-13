@@ -37,9 +37,9 @@
   "restored": "Texto original restaurado",
   "mini": "Hasta [error]mañnaa[/error]",
   "examples": [
-    "Maya, ¿[recibsite|recibiste] las fotos?\n\n[Encontre|Encontré] algunas más del lago.\n\n¿Te las mando?",
-    "Allí [estare|estaré] [mañnaa|mañana].\n\nNos vemos en la estación a las 9.\n\n¡Hasta entonces!",
-    "¡El nuevo [diesño|diseño] [quedan|queda] genial!\n\nGracias por enviármelo.\n\n¿Lo probamos en la portada?"
+    "[hola maya me|Hola, Maya, ¿me] puedes [|pasar ]las fotos del [lago solo|lago? Solo] [~recibi|recibí] [una|una.]\n\n[las|Las] que me enseñaste [era|eran] [increíbles|increíbles.]\n\n[haber|A ver] si volvemos [pronto jaja|pronto, jaja.]",
+    "[~perdon|Perdón,] voy [|a ]llegar [tarde el|tarde. El] tren se [a|ha] parado otra [vez|vez.]\n\n[llego|Llego] sobre las [9 me|9. ¿Me] guardas [sitio|un sitio?]\n\n[llevo|Llevo] [~cafe|café.]",
+    "¡El nuevo [~diesño|diseño] queda genial! Gracias por [~enviarmelo|enviármelo].\n\n¿[Porque|Por qué] no lo probamos [|en ]la portada y vemos [como|cómo] reacciona la gente?"
   ],
   "homeTitle": "Typeee · Corrige con dos toques",
   "homeDescription": "Corrector de código abierto para Mac. Pulsa dos veces la tecla Mayús derecha para corregir la ortografía y la gramática sin salir de la app que usas. Tu texto nunca pasa por un servidor de Typeee.",

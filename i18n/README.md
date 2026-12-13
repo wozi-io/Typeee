@@ -15,7 +15,10 @@ The build checks catalog keys, copy placeholders, demo examples and social cards
 
 - Match the keys in `en.json`. Copy is escaped before it goes into the HTML.
 - Keep the named link and emphasis tokens, such as `[repo]…[/repo]` and `[mark]…[/mark]`. Move them to suit the translation.
-- Each of the three demo examples has three paragraphs separated by blank lines and two `[mistake|correction]` pairs. Keep the text short enough for a phone.
+- Each of the three demo examples is a hurried draft and its correction in one string. Write changes as `[before|after]` and missing words as `[|added ]`. Start a change with `~`, as in `[~recieved|received]`, only if a spell checker would underline it.
+- Show what a spell checker misses, such as grammar, a wrong word or a missing verb. Keep the writer’s tone and slang, such as “u” and “lol”. The build requires at least one `~` change and more changes without it. Keep the text short enough for a phone.
+- Use mistakes people really make on that language’s keyboard. In Chinese and Japanese, both sides must be choices an input method offers for the same keystrokes, such as 在 for 再 or 取った for 撮った. Never swap in a character that only looks similar, such as 夭 for 天. A half-typed ending such as 行きまs works too. Elsewhere, use slipped or swapped keys, missing accents and common spelling mix-ups.
+- Apply the same rule to `mini` and `postSub`. If you change the mistake in `postSub`, check that `swap` still describes how to fix it.
 - Match each localized share card to the headline. The 1200 × 630 PNG files are in `assets/`.
 
 ## Switching the call to action
