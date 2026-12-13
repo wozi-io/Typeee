@@ -27,5 +27,5 @@
 
       <h2>$concerns</h2>
       <p>$contact</p>
-      <p><time datetime="2026-12-12">$updated</time></p>
+      <p><time datetime="2026-12-13">$updated</time></p>
     </article>

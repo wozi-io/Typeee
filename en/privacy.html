@@ -82,7 +82,7 @@
       <h2>What stays on your Mac</h2>
       <p>Typeee saves credentials in your Mac’s Keychain. Your optional dictionary is encrypted on disk, with a separate dictionary for each endpoint. Matching entries can be used as hints in future requests. You can remove entries or turn off the dictionary in Settings. Automatic learning is off by default.</p>
       <p>Preferences, including your instructions and extra model options, are saved as ordinary app settings. Keep secrets in the API key field.</p>
-      <p>Typeee briefly keeps the original text in memory for Undo. Builds without diagnostics keep no activity history. Local development builds with diagnostics automatically save original and corrected text in a log on your Mac. You can delete it from the Debug Log menu.</p>
+      <p>Typeee briefly keeps the original text in memory for Undo. Debug logging is off by default in stable and beta releases. Local development builds with diagnostics start with it on. When enabled, the log saves original and corrected text, timings and errors in plain text on your Mac. Typeee never uploads it. Turning logging off stops new entries. You can delete the file in Settings → Debug Log.</p>
       <p>Typeee briefly uses the clipboard to paste each correction. It restores the previous contents unless you copied something newer. Clipboard managers may retain the pasted text.</p>
 
       <h2>On this website</h2>
@@ -91,7 +91,7 @@
 
       <h2>Questions or concerns?</h2>
       <p>Email <a href="mailto:typeee@wozi.io">typeee@wozi.io</a>. For a security issue, please <a href="security.html">report it privately</a>.</p>
-      <p><time datetime="2026-12-12">Updated December 12, 2026</time></p>
+      <p><time datetime="2026-12-13">Updated December 13, 2026</time></p>
     </article>
   </main>
   <footer>
