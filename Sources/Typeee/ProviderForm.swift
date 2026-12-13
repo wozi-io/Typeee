@@ -142,7 +142,7 @@ struct ProviderForm: View {
                 if preset == .foundationModels {
                     HStack(alignment: .top, spacing: 9) {
                         Image(systemName: "lock.shield").accessibilityHidden(true)
-                        Text("Your text stays on this Mac. Once the model is ready,\nyou can proofread offline without an API key.")
+                        Text("Built into macOS. Your text stays on this Mac, and\nonce the model is ready, it works offline.")
                             .fixedSize()
                         Spacer(minLength: 0)
                         HelpLink { showAppleHelp = true }
@@ -249,7 +249,7 @@ struct ProviderForm: View {
             }.frame(height: 20)
             Text(destination).foregroundStyle(.settingsSecondary).padding(.top, 3)
             if preset == .foundationModels {
-                Text("No API key needed.").foregroundStyle(.secondary).padding(.top, 4)
+                Text("Built into macOS. No API key needed.").foregroundStyle(.secondary).padding(.top, 4)
                 if let issue = appleIssue {
                     HStack {
                         Text(issue.rawValue).font(.callout).foregroundStyle(.secondary)

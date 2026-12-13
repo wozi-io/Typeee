@@ -1,5 +1,7 @@
 # Proofread on your Mac with Apple Foundation Models
 
+The model is built into macOS. Typeee talks to it through Apple's FoundationModels framework, so you don't install a model, a server or any other software, and you don't need an account. It proofreads in [the languages Apple Intelligence supports](https://support.apple.com/121115). That list depends on your macOS version.
+
 In Typeee, open **Settings → AI provider** and choose **Apple Foundation Models**. During first-time setup, it's already selected if your Mac can run it. You don't need an API key.
 
 Click **Test**. Typeee uses the sample "I recieved teh message." When you see "I received the message." and the elapsed time, click **Connect**, or **Continue** during setup. Until you connect, your previous provider stays active for regular fixes.
@@ -23,6 +25,7 @@ For example, on a Mac using **English (US)** with Siri set to **English (Singapo
 
 ## If the sample works but a fix fails
 
+- **Apple Intelligence doesn't support this language.** The model only proofreads languages on [Apple's list](https://support.apple.com/121115). For other languages, choose a different provider.
 - **The request timed out or the text is too long.** Select a shorter passage and try again. Long custom instructions also use part of the model's context.
 - **Typeee offers Copy Fix.** If the model collapses a line break or blank line, Typeee restores the original spacing when the surrounding words identify where it belongs. If the location is ambiguous or the model changes an emoji, Typeee leaves the correction for you to review. For access issues, see the [Accessibility setup steps](guide.md#set-up-typeee).
 
