@@ -4,7 +4,7 @@ Double-tap **Right Shift** to fix spelling and grammar in the app you're writing
 
 [**Download for Mac**](https://github.com/wozi-io/Typeee/releases) · [Try it in your browser](https://typeee.com/#demo) · [Privacy](https://typeee.com/privacy.html) · [Report an issue](https://github.com/wozi-io/Typeee/issues)
 
-[![Typeee changes “recieved” to “received” and “looks” to “look” in a draft. A second double-tap restores both words.](docs/demo/fix-and-undo.gif)](https://typeee.com/#demo)
+[![Typeee corrects a hurried message in place, from left to right. It fixes the spelling and grammar, adds a missing word and keeps “u” and “lol”. A second double-tap restores the original.](docs/demo/fix-and-undo.gif)](https://typeee.com/#demo)
 
 ## Get started
 

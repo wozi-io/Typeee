@@ -1,9 +1,17 @@
 // One clock drives both the browser loop and the frame-by-frame recording.
 const get = id => document.getElementById(id);
 const duration = 15000;
-const fixing = 3000;
-const fixed = fixing + 2 * 1400;
-const restored = 10000;
+const fixing = 2800;
+// The reply starts after a short wait, then streams in, as in the demo on typeee.com.
+const reply = fixing + 600;
+const streamTime = 1100;
+const fixed = reply + streamTime;
+const restored = 9000;
+// The first English sample on typeee.com. [before|after] is a change and ~ marks a misspelling.
+const draft = "[hey maya|Hey Maya,] can u [|send ]the [photos i|photos? I] only [~recieved|received] [one|one.]\n"
+  + "[the|The] lake ones u showed me [was|were] [amazing|amazing.]\n"
+  + "[lets|Let’s] go [their|there] again soon [lol|lol.]";
+const typedLast = 15; // Characters of the original still to type when the loop starts.
 const clamp = x => Math.max(0, Math.min(1, x));
 const easeOut = x => 1 - (1 - clamp(x)) ** 4;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -125,31 +133,70 @@ function press(ms) {
   const t = ms - (ms < fixed ? fixing : restored);
   const down = (t >= -460 && t < -320) || (t >= -140 && t < 0);
   const depth = down ? 1 : t < -460 ? 0 : 1 - easeOut((t < 0 ? t + 320 : t) / 120);
-  get("key").style.transform = "translateY(" + depth * 8 + "px)";
-  get("key").style.filter = "brightness(" + (1 - depth * .11) + ")";
+  get("key").style.transform = "translateY(" + depth * 3 + "px)";
+  get("key").style.filter = "brightness(" + (1 - depth * .07) + ")";
   document.querySelectorAll(".lamps i").forEach((lamp, i) => {
     lamp.classList.toggle("on", t >= (i ? -140 : -460) && t < 400);
   });
 }
 
-function correct(id, before, after, elapsed) {
-  const word = get(id);
-  const changed = elapsed >= 0;
-  word.textContent = changed ? after : before;
-  word.classList.toggle("corrected", changed);
-  const flash = elapsed < 80 ? clamp(elapsed / 80) : 1 - easeOut((elapsed - 80) / 280);
-  word.style.setProperty("--flash", flash * .24);
+const caret = document.createElement("i");
+caret.id = "caret";
+let total = 0;
+const parts = draft.split(/(\[[^\]]*\])/).filter(Boolean).map(text => {
+  const [, typo, before, after] = text.match(/^\[(~?)(.*)\|(.*)\]$/) || [, "", text, text];
+  const size = Math.max(before.length, after.length);
+  const part = { before, after, size, start: total, changes: before !== after, style: typo ? "typo" : "" };
+  total += size;
+  return part;
+});
+const originalLength = parts.reduce((sum, part) => sum + part.before.length, 0);
+
+// Type over each change from left to right. The rest of the draft stays until the stream reaches it.
+function renderDraft(ms) {
+  const position = ms < restored ? clamp((ms - reply) / streamTime) * total : 0;
+  // The loop opens with the end of the last line still being typed.
+  let visible = originalLength - Math.max(0, typedLast - Math.floor(ms / 65));
+  const nodes = [];
+  let caretIndex = -1; // After the last finished change, unless the caret is inside the next one.
+  for (const { before, after, size, start, changes, style } of parts) {
+    const original = before.slice(0, Math.max(0, visible));
+    visible -= before.length;
+    if (!changes) {
+      nodes.push(original);
+      continue;
+    }
+    const span = document.createElement("span");
+    const typed = Math.floor(position - start);
+    nodes.push(span);
+    if (typed < size) {
+      span.className = style;
+      if (position > 0 && typed >= 0) {
+        span.append(after.slice(0, typed), caret, before.slice(typed));
+        caretIndex = -1;
+      } else span.append(original);
+    } else {
+      // Leave a trailing space outside the highlight.
+      const landed = reply + (start + size) / total * streamTime;
+      span.className = "fix";
+      span.style.setProperty("--flash", 1 - easeOut((ms - landed) / 400));
+      span.append(after.trimEnd());
+      nodes.push(after.slice(after.trimEnd().length));
+      caretIndex = nodes.length;
+    }
+  }
+  if (position === 0 || position === total) nodes.push(caret);
+  else if (caretIndex >= 0) nodes.splice(caretIndex, 0, caret);
+  get("message").replaceChildren(...nodes);
 }
 
 function render(ms) {
-  const editTime = ms < restored ? ms : 0;
-  correct("spelling", "recieved", "received", editTime - 4100);
-  correct("grammar", "looks", "look", editTime - 5420);
-  get("ending").textContent = "amazing!".slice(0, Math.floor(ms / 110));
-  get("caret").style.opacity = ms < 1000 || ms % 1000 < 500 ? 1 : 0;
+  renderDraft(ms);
+  const still = ms > typedLast * 65 && (ms < reply || ms >= fixed);
+  caret.style.opacity = still && ms % 1000 >= 500 ? 0 : 1;
   // Clear the first headline before the second arrives, so they never overlap.
-  const leave = easeOut((ms - 7300) / 180);
-  const swap = easeOut((ms - 7420) / 340);
+  const leave = easeOut((ms - 6900) / 180);
+  const swap = easeOut((ms - 7020) / 340);
   get("fix").style.opacity = 1 - leave;
   get("restore").style.opacity = swap;
   get("fix").style.transform = "translateY(" + (-14 * leave) + "px)";
