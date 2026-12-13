@@ -4,19 +4,21 @@
         <title>Typeee</title>
         <item>
             <title>2.0.0</title>
-            <pubDate>Sun, 13 Dec 2026 16:01:45 +0000</pubDate>
+            <pubDate>Sun, 13 Dec 2026 16:10:40 +0000</pubDate>
             <link>https://github.com/wozi-io/Typeee/</link>
             <sparkle:channel>test</sparkle:channel>
             <sparkle:minimumAutoupdateVersion>19</sparkle:minimumAutoupdateVersion>
-            <sparkle:version>40</sparkle:version>
+            <sparkle:version>41</sparkle:version>
             <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p><strong>Typeee 2.0.0 Beta 40</strong> is a prerelease for testing. Installing it replaces your current copy.</p>
+            <description><![CDATA[<p><strong>Typeee 2.0.0 Beta 41</strong> is a prerelease for testing. Installing it replaces your current copy.</p>
 <h2>Typeee 2.0.0</h2>
 <p>Typeee proofreads directly in the field where you write. Select a passage, or leave the selection empty to check the whole field, then double-tap Right Shift. In supported editors, corrections appear as they're ready. To restore the original, click Undo or double-tap again while the Fixed message is visible.</p>
 <h3>Before you install</h3>
-<p>You'll need an Apple silicon Mac running macOS 26 or later. Typeee walks you through setup, including Accessibility access, which it needs to read and correct the field you're writing in. The interface is in English. There's no Typeee account or subscription.</p>
+<p>You'll need an Apple silicon Mac running macOS 26 or later. Typeee walks you through setup, including Accessibility access, which it needs to read and correct the field you're writing in. If macOS withholds the shortcut, setup also asks for Input Monitoring. The interface is in English. There's no Typeee account or subscription.</p>
+<h3>Upgrading from Typeee 1</h3>
+<p>Typeee 2 starts with fresh settings. Choose your provider and enter any key again. Your Typeee 1 settings stay on your Mac.</p>
 <h3>Choose where your text is processed</h3>
 <ul>
   <li>On eligible Macs, choose Apple Foundation Models to proofread on your Mac without an API key.</li>
@@ -24,11 +26,11 @@
   <li>Or connect OpenAI, OpenRouter, Amazon Bedrock or a compatible endpoint with your own key.</li>
 </ul>
 <p>Unless you proofread on your Mac, your chosen provider receives the passage, your writing instructions and any matching dictionary hints you enable. Its fees, usage limits and data policies apply.</p>
-<p>You can add writing instructions and save preferred spellings in one personal dictionary. Every provider you choose uses the same dictionary, and lists from earlier betas are combined into it. Automatic learning starts off.</p>
+<p>You can add writing instructions and save preferred spellings in one personal dictionary. Every provider you choose uses the same dictionary. If you tested a beta, its lists are combined into it. Automatic learning starts off.</p>
 <p>Typeee checks GitHub for updates by default and asks before installing. You can turn off automatic checks in Settings.</p>
 <p>For help, contact <a href="mailto:typeee@wozi.io">typeee@wozi.io</a>.</p>
 ]]></description>
-            <enclosure url="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.40/Typeee-2.0.0-beta.40.dmg" length="2401643" type="application/octet-stream" sparkle:edSignature="dgY0MdjlCtKeeds78wwO2CFhw+fcJ7QBBXhNu/v0TYERH+8x0p8xiYkAV7FYZ7U0IEaxAu5ke297QS0N7WdBDQ=="/>
+            <enclosure url="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.41/Typeee-2.0.0-beta.41.dmg" length="2401661" type="application/octet-stream" sparkle:edSignature="VXxJaIN2kywLIpnn4P3kIuf0aXMBLycuPHyae5Tr/6yen/gewOSjTYQ+wKcjVvOkuS+PJwtog4jQ2dBwowfYDg=="/>
         </item>
     </channel>
 </rss>
