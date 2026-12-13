@@ -98,6 +98,64 @@ import TypeeeCore
     #expect(!panel.isVisible)
 }
 
+@MainActor
+@Test func hudDragsVerticallyAndRemembersItsPlace() throws {
+    _ = NSApplication.shared
+    let name = "TypeeeTests." + UUID().uuidString
+    let preferences = try #require(UserDefaults(suiteName: name))
+    defer { preferences.removePersistentDomain(forName: name) }
+    let laptop = NSRect(x: 0, y: 0, width: 1470, height: 956)
+    let display = NSRect(x: -738, y: 956, width: 2560, height: 1440)
+    let hud = HUD(preferences: preferences)
+    let content = hud.preview(.working, screen: laptop)
+    let panel = try #require(content.window)
+    let x = panel.frame.minX
+    #expect(panel.frame.maxY == laptop.maxY - 200)
+
+    // Every point except the button starts a drag, even over the label and the avatar.
+    let material = try #require(panel.contentView)
+    for view in content.subviews where !view.isHidden {
+        let point = NSPoint(x: view.frame.midX, y: view.frame.midY)
+        #expect(material.hitTest(content.convert(point, to: material.superview)) === content)
+    }
+    #expect(content.acceptsFirstMouse(for: nil))
+
+    // A press that doesn't move keeps the default.
+    hud.beginDrag(at: 740)
+    #expect(HUD.dragging && hud.containsMouse)
+    hud.endDrag()
+    #expect(!HUD.dragging && preferences.object(forKey: "hudOffset") == nil)
+
+    // The panel follows the pointer, and a new state keeps the place mid-drag.
+    hud.beginDrag(at: 740)
+    hud.drag(to: 690)
+    #expect(panel.frame.maxY == laptop.maxY - 250)
+    _ = hud.preview(.fixed, screen: laptop)
+    #expect(panel.frame.minX == x && panel.frame.maxY == laptop.maxY - 250)
+    // It stays on the screen, and comes back with the pointer.
+    hud.drag(to: 5000)
+    #expect(panel.frame.maxY == laptop.maxY - 8)
+    hud.drag(to: -5000)
+    #expect(panel.frame.minY == laptop.minY + 8)
+    hud.drag(to: 690)
+    #expect(panel.frame.maxY == laptop.maxY - 250)
+    hud.endDrag()
+    hud.drag(to: 100)
+    #expect(panel.frame.maxY == laptop.maxY - 250)
+
+    // The next launch and a taller screen measure from the same edge.
+    let next = HUD(preferences: preferences)
+    let moved = try #require(next.preview(.working, screen: display).window)
+    #expect(moved.frame.maxY == display.maxY - 250)
+    #expect(moved.frame.minX == display.midX - 70)
+    next.beginDrag(at: 0)
+    next.drag(to: -5000)
+    next.endDrag()
+    #expect(moved.frame.minY == display.minY + 8)
+    _ = next.preview(.working, screen: laptop)
+    #expect(moved.frame.minY == laptop.minY + 8)
+}
+
 /// Run with TYPEEE_RENDER_UI=1 swift test --filter VisualTests.
 /// Renders only in-process views in hidden windows. No screen capture or credentials required.
 @MainActor

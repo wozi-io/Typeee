@@ -26,6 +26,27 @@ enum ForegroundApplication {
         return result
     }
 
+    /// The frame of the app's frontmost window, in AppKit coordinates. The window server
+    /// answers without waiting for the app, whether or not its text is readable.
+    static func windowFrame(of pid: pid_t) -> NSRect? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let window = windows.first {
+            $0[kCGWindowOwnerPID] as? pid_t == pid && $0[kCGWindowLayer] as? Int == 0
+                && $0[kCGWindowAlpha] as? Double != 0
+        }
+        guard let bounds = window?[kCGWindowBounds] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+        return appKitFrame(frame)
+    }
+
+    /// Accessibility and the window server measure down from the primary display's upper left.
+    /// AppKit measures up.
+    static func appKitFrame(_ frame: CGRect) -> NSRect? {
+        guard let primary = NSScreen.screens.first else { return nil }
+        return NSRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
     static func resolve(reported: pid_t, focused: () -> pid_t?,
                         matches: (pid_t) -> Bool) -> pid_t? {
         if reported > 0 { return reported }
@@ -489,15 +510,13 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
 
         func windowFrame(of element: AXUIElement) throws -> NSRect? {
             guard let ref = try attribute(kAXWindowAttribute, of: element),
-                  CFGetTypeID(ref) == AXUIElementGetTypeID(), let primary = NSScreen.screens.first else { return nil }
+                  CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
             let window = ref as! AXUIElement
             var origin = CGPoint.zero
             var size = CGSize.zero
             guard try value(kAXPositionAttribute, of: window, type: .cgPoint, into: &origin),
                   try value(kAXSizeAttribute, of: window, type: .cgSize, into: &size) else { return nil }
-            // AX measures down from the primary display's upper left. AppKit measures up.
-            return NSRect(x: origin.x, y: primary.frame.maxY - origin.y - size.height,
-                          width: size.width, height: size.height)
+            return ForegroundApplication.appKitFrame(CGRect(origin: origin, size: size))
         }
     }
 }

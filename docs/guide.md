@@ -64,7 +64,7 @@ Typing, clicking in your editor or switching apps cancels the fix. After an inte
 
 Turn on **Show fix status only in menu bar** in Settings to hide the floating bubble. The menu bar icon shows progress, a checkmark for a fix or an equals sign for no changes. Double-tap your shortcut while the checkmark is visible to undo. If a fix fails, open the menu for details and available actions.
 
-When **Fixed** appears, double-tap your shortcut again or click **Undo** to restore the entire passage in one step. Hovering over the bubble pauses the five-second timer. Your editor's own Undo command may step through individual changes.
+When **Fixed** appears, double-tap your shortcut again or click **Undo** to restore the entire passage in one step. Hovering over the bubble pauses the five-second timer. If the bubble covers something, drag it up or down. Typeee remembers the position. Your editor's own Undo command may step through individual changes.
 
 The [local activity log](#local-activity-log) records `First inline correction verified` and `firstPreviewMs` for the first intermediate edit. Compare it with `Received correction` to see whether the field changed before the full reply arrived. Later intermediate edits show `Inline correction updated`. If the fix stops, look for `Restored original after interrupted correction` or `Editor changed during correction, original available`. The log omits partial text.
 
