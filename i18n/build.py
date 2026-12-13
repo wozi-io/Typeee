@@ -63,14 +63,19 @@ def output(path, text):
 
 
 def sample_parts(text):
-    parts = re.split(r'\[([^|\[\]]+\|[^|\[\]]+)\]', text)
-    if len(parts) != 5 or text.count('\n\n') != 2:
-        raise ValueError('Expected three paragraphs and two [typo|correction] pairs: ' + text)
-    for i in (1, 3):
-        parts[i] = parts[i].split('|')
-        if parts[i][0] == parts[i][1]:
-            raise ValueError('Unchanged typo: ' + text)
-    return parts
+    """Split a demo message into plain strings and [before, after, underlined] changes."""
+    parts = re.split(r'\[([^|\[\]]*\|[^|\[\]]*)\]', text)
+    if any(c in plain for plain in parts[::2] for c in '[]|~'):
+        raise ValueError('Expected [before|after] changes: ' + text)
+    changes = [(before.removeprefix('~'), after, before.startswith('~'))
+               for before, after in (part.split('|') for part in parts[1::2])]
+    if any(before == after for before, after, _ in changes):
+        raise ValueError('Unchanged text in brackets: ' + text)
+    misspelled = sum(underlined for *_, underlined in changes)
+    if not 0 < misspelled < len(changes) - misspelled:
+        raise ValueError('Show at least one misspelling and more changes a spell checker would miss: ' + text)
+    parts[1::2] = changes
+    return [part for part in parts if part]
 
 
 def messages(lang, catalog):
@@ -95,8 +100,12 @@ def messages(lang, catalog):
     else:
         result['keyLabel'] = result['tap'] + ' ' + shift
     samples = [sample_parts(text) for text in catalog['examples']]
-    result['sample'] = ''.join(escape(part) if isinstance(part, str) else '<span>'+escape(part[0])+'</span>'
+    result['sample'] = ''.join(escape(part) if isinstance(part, str) else
+                               f'<span class="typo">{escape(part[0])}</span>' if part[2] else escape(part[0])
                                for part in samples[0])
+    # Invisible copies of every corrected message keep the window one size throughout.
+    result['sizers'] = ''.join('<span data-text="' + escape(''.join(
+        part if isinstance(part, str) else part[1] for part in sample)) + '"></span>' for sample in samples)
     labels = {k: catalog[k] for k in ('tryIt', 'fixing', 'fixed', 'undo', 'replay', 'restored')}
     result['sampleData'] = json.dumps(dict(labels, examples=samples), ensure_ascii=False).replace('<', r'\u003c')
     return result

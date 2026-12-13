@@ -166,19 +166,25 @@ nav a { color: inherit; }
 .document-title { font-size: 13px; font-weight: 700; line-height: 1; }
 .document-title span { color: #707071; font-weight: 400; }
 .message {
+  display: grid;
   padding: 12px 16px 76px;
   font: 600 15px/1.4 Menlo, ui-monospace, "SFMono-Regular", Consolas, monospace;
   white-space: pre-wrap;
-  text-wrap: wrap;
 }
-.message span {
+/* Stack every corrected message behind the visible one, so the window fits them all. */
+.message > * { grid-area: 1 / 1; min-width: 0; text-wrap: wrap; }
+.message [data-text]::before { content: attr(data-text); visibility: hidden; }
+/* Only what a spell checker would catch. */
+.message .typo {
   background: radial-gradient(circle, #e44949 1.35px, transparent 1.6px) left bottom / 4px 3px repeat-x;
   padding-bottom: 1px;
 }
-.message::after { content: ""; display: inline-block; width: 2px; height: 1.16em; vertical-align: -.2em; margin-inline-end: -2px; background: #2871ff; border-radius: 2px; animation: blink 1s step-end infinite; }
+.message .fix { --flash: #bccdff; background: #d6f8e6; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* An empty inline box, so the caret can stop inside a word without breaking the line. */
+.message i { position: relative; }
+.message i::after { content: ""; position: absolute; inset-inline-start: 0; bottom: 0; width: 2px; height: 1.16em; background: #2871ff; border-radius: 2px; animation: blink 1s step-end infinite; }
 .hero-art .caret { animation: blink 1s step-end infinite; }
 @keyframes blink { 50% { opacity: 0; } }
-.message.corrected span { background: #d6f8e6; border-radius: 4px; position: relative; }
 .actions {
   display: flex;
   width: min(394px, 100%);
@@ -287,21 +293,11 @@ nav a { color: inherit; }
   .demo .fixed .face { animation: move-face 240ms var(--settle); }
   .demo .fixed [role="status"] { animation: appear 130ms ease 70ms backwards; }
   .demo .fixed button { animation: appear 140ms ease 80ms backwards; }
-  .demo .working [role="status"] { animation: leave-label 70ms ease 1330ms forwards; }
-  .message.corrected span::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: #4674ff;
-    pointer-events: none;
-    animation: flash 360ms ease-out forwards;
-  }
+  .message .fix { animation: land 400ms ease-out; }
   @keyframes expand-hud { from { transform: scaleX(var(--hud-scale)); } }
   @keyframes move-face { from { transform: translateX(var(--face-offset)); } }
   @keyframes appear { from { opacity: 0; } }
-  @keyframes leave-label { to { opacity: 0; } }
-  @keyframes flash { 0%, 100% { opacity: 0; } 22% { opacity: .24; } }
+  @keyframes land { from { background-color: var(--flash); } }
   @keyframes show-hud { from { transform: translateY(6px) scale(.96); opacity: 0; } }
 }
 
@@ -311,9 +307,9 @@ nav a { color: inherit; }
       background: linear-gradient(100deg, var(--ink) 36%, var(--blue) 50%, var(--ink) 64%) 100% 50% / 300% 100%;
       background-clip: text;
       color: transparent;
-      animation: sweep 950ms linear 100ms, leave-label 70ms ease 1330ms forwards;
+      animation: sweep 1.4s linear infinite;
     }
-    @keyframes sweep { to { background-position: 0% 50%; } }
+    @keyframes sweep { 0%, 7% { background-position: 100% 50%; } 75%, 100% { background-position: 0% 50%; } }
   }
 }
 
@@ -624,9 +620,9 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
     background: #62c8ff;
     box-shadow: 0 0 6px #62c8ff99;
   }
-  .message:not(.corrected) span { background-image: radial-gradient(circle, #ee7375 1.35px, transparent 1.6px); }
-  .message::after { background: #168bff; }
-  .message.corrected span { background-color: #1c624c; }
+  .message .typo { background-image: radial-gradient(circle, #ee7375 1.35px, transparent 1.6px); }
+  .message i::after { background: #168bff; }
+  .message .fix { --flash: #2c50b8; background-color: #1c624c; }
   .hud { color: white; }
   .hud::before, .mini .hud::before { background: linear-gradient(175deg, #424958ec, #363c49db 58%, #464b58f0); box-shadow: 0 0 0 .7px #0009, inset 0 0 0 1px #ffffff26, 0 4px 16px #0003; }
   .hud .undo, .hud button { background-color: #ffffff24; }

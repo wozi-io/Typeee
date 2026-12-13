@@ -37,9 +37,9 @@
   "restored": "Original restored",
   "mini": "See you [error]tommorow[/error]",
   "examples": [
-    "Hey Maya, did you [recieve|receive] the photos?\n\nI found a few more from [teh|the] lake.\n\nWant those too?",
-    "I’ll [definately|definitely] be there [tommorow|tomorrow].\n\nMeet you by the train station at 9.\n\nSee you then!",
-    "The new [desgin|design] [look|looks] great!\n\nThanks for sending it over.\n\nCan we try it on the home page?"
+    "[hey maya|Hey Maya,] can u [|send ]the [photos i|photos? I] only [~recieved|received] [one|one.]\n\n[the|The] lake ones u showed me [was|were] [amazing|amazing.]\n\n[lets|Let’s] go [their|there] again soon [lol|lol.]",
+    "[sry|Sry,] [~im|I’m] gonna [late train|be late. The train’s] stuck [again|again.]\n\n[be their|I’ll be there] around [9 can|9. Can] u save me [seat|a seat?]\n\n[i|I’ll] bring [~coffe|coffee.]",
+    "The new [~desgin|design] [look|looks] great, thanks for [send|sending] it over.\n\nCan we try [on|it on the] home page and see how people [reacts|react]?"
   ],
   "homeTitle": "Typeee · Fix typos in two taps",
   "homeDescription": "An open-source proofreader for Mac. Double-tap Right Shift to fix spelling and grammar in the app you’re already using. Your text never passes through a Typeee server.",

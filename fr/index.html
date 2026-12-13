@@ -28,8 +28,8 @@
   <link rel="apple-touch-icon" href="../assets/icon.png">
   <link rel="preload" href="../assets/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="../language.js?h=fb945b7e" data-page="" data-mode="explicit" data-languages="en zh hi es ar fr ko ja"></script>
-  <link rel="stylesheet" href="../styles.css?h=eefa7c6c">
-  <script src="../demo.js?h=e7bc815c" defer></script>
+  <link rel="stylesheet" href="../styles.css?h=ebb12d6a">
+  <script src="../demo.js?h=9c5cbe76" defer></script>
   <script src="../download.js?h=d939e2b0" data-feed="v2/test/appcast.xml" defer></script>
 </head>
 <body class="home">
@@ -72,7 +72,7 @@
       </svg></span></h1>
         <p class="intro"><span>Typeee corrige l’orthographe et la grammaire là où vous écrivez.</span><br> <span>Une app Mac open source. Votre texte ne passe jamais par un serveur de Typeee.</span></p>
         <div class="cta">
-          <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.24/Typeee-2.0.0-beta.24.dmg">Télécharger la dernière bêta</a>
+          <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.31/Typeee-2.0.0-beta.31.dmg">Télécharger la dernière bêta</a>
           <p>Gratuit. Nécessite une puce Apple et macOS 26 ou une version ultérieure.</p>
         </div>
       </div>
@@ -92,11 +92,21 @@
             <span class="lights"><i></i><i></i><i></i></span>
             <span class="document-title">Sans titre <span>— Modifié</span></span>
           </div>
-          <p class="message" aria-live="polite" aria-atomic="true">Maya, tu as reçu les <span>phoots</span> ?
+          <div class="message"><p aria-live="polite" aria-atomic="true">salut maya tu peux les photos du lac <span class="typo">jen</span> ai reçu qu’une
 
-J’en ai <span>dautres</span> prises au lac.
+celles que tu ma montré était superbe
 
-Je te les envoie ?</p>
+faut <span class="typo">quon</span> y retourne mdr<i></i></p><span data-text="Salut Maya, tu peux m’envoyer les photos du lac ? J’en ai reçu qu’une.
+
+Celles que tu m’as montrées étaient superbes.
+
+Faut qu’on y retourne mdr."></span><span data-text="Désolé, je vais être en retard. Le train est encore bloqué.
+
+J’arrive vers 9 h. Tu me gardes une place ?
+
+J’apporte le café."></span><span data-text="La nouvelle maquette est superbe ! Merci de me l’avoir envoyée.
+
+On peut la tester en page d’accueil pour voir comment les gens réagissent ?"></span></div>
           <div class="hud" hidden>
             <img class="face" width="32" height="32" src="../assets/working.svg" alt="">
             <span role="status"></span>
@@ -169,7 +179,7 @@ Je te les envoie ?</p>
       <h2 id="questions">Questions fréquentes</h2>
       <details>
         <summary>Où télécharger Typeee ?</summary>
-        <p>Typeee est en bêta. <a href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.24/Typeee-2.0.0-beta.24.dmg">Téléchargez la dernière bêta</a> gratuitement. Vous trouverez les notes et toutes les versions sur <a href="https://github.com/wozi-io/Typeee/releases">GitHub Releases</a>.</p>
+        <p>Typeee est en bêta. <a href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.31/Typeee-2.0.0-beta.31.dmg">Téléchargez la dernière bêta</a> gratuitement. Vous trouverez les notes et toutes les versions sur <a href="https://github.com/wozi-io/Typeee/releases">GitHub Releases</a>.</p>
       </details>
       <details>
         <summary>Quels Mac et quelles apps sont compatibles ?</summary>
@@ -198,12 +208,12 @@ Je te les envoie ?</p>
     <div class="closing">
       <img class="face" src="../assets/fixed.svg" alt="" width="84" height="84">
       <div class="cta">
-        <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.24/Typeee-2.0.0-beta.24.dmg">Télécharger la dernière bêta</a>
+        <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.31/Typeee-2.0.0-beta.31.dmg">Télécharger la dernière bêta</a>
         <p>Gratuit. Nécessite une puce Apple et macOS 26 ou une version ultérieure.</p>
       </div>
     </div>
 
-    <script type="application/json" id="sample-data">{"tryIt": "Essayer", "fixing": "En cours…", "fixed": "Corrigé", "undo": "Annuler", "replay": "Rejouer", "restored": "Texte rétabli", "examples": [["Maya, tu as reçu les ", ["phoots", "photos"], " ?\n\nJ’en ai ", ["dautres", "d’autres"], " prises au lac.\n\nJe te les envoie ?"], ["Je ", ["serait", "serai"], " là ", ["demian", "demain"], ".\n\nRendez-vous à la gare à 9 h.\n\nÀ demain !"], ["La nouvelle ", ["maquete", "maquette"], " ", ["es", "est"], " superbe !\n\nMerci pour l’envoi.\n\nOn la teste en page d’accueil ?"]]}</script>
+    <script type="application/json" id="sample-data">{"tryIt": "Essayer", "fixing": "En cours…", "fixed": "Corrigé", "undo": "Annuler", "replay": "Rejouer", "restored": "Texte rétabli", "examples": [[["salut maya", "Salut Maya,", false], " tu peux ", ["", "m’envoyer ", false], "les photos du ", ["lac", "lac ?", false], " ", ["jen", "J’en", true], " ai reçu ", ["qu’une", "qu’une.", false], "\n\n", ["celles", "Celles", false], " que tu ", ["ma montré", "m’as montrées", false], " ", ["était superbe", "étaient superbes.", false], "\n\n", ["faut", "Faut", false], " ", ["quon", "qu’on", true], " y retourne ", ["mdr", "mdr.", false]], [["desolé", "Désolé,", true], " je vais ", ["", "être ", false], "en ", ["retard le", "retard. Le", false], " train ", ["et", "est", false], " encore ", ["bloqué", "bloqué.", false], "\n\n", ["j’arrive", "J’arrive", false], " vers 9 ", ["h tu", "h. Tu", false], " me ", ["garde", "gardes", false], " une ", ["place", "place ?", false], "\n\n", ["j’aporte", "J’apporte", true], " le ", ["café", "café.", false]], ["La nouvelle ", ["maquete", "maquette", true], " ", ["et", "est", false], " superbe ! Merci de me l’avoir ", ["envoyer", "envoyée", false], ".\n\nOn peut ", ["", "la ", false], "tester en page d’accueil pour voir comment les gens ", ["réagit", "réagissent", false], " ?"]]}</script>
   </main>
   <footer>
     <div class="footer-brand">

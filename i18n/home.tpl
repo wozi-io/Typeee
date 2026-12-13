@@ -23,7 +23,7 @@
             <span class="lights"><i></i><i></i><i></i></span>
             <span class="document-title">$untitled <span>— $edited</span></span>
           </div>
-          <p class="message" aria-live="polite" aria-atomic="true">$sample</p>
+          <div class="message"><p aria-live="polite" aria-atomic="true">$sample<i></i></p>$sizers</div>
           <div class="hud" hidden>
             <img class="face" width="32" height="32" src="${root}assets/working.svg" alt="">
             <span role="status"></span>

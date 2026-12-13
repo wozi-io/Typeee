@@ -37,9 +37,9 @@
   "restored": "Texte rétabli",
   "mini": "À [error]demian[/error]",
   "examples": [
-    "Maya, tu as reçu les [phoots|photos] ?\n\nJ’en ai [dautres|d’autres] prises au lac.\n\nJe te les envoie ?",
-    "Je [serait|serai] là [demian|demain].\n\nRendez-vous à la gare à 9 h.\n\nÀ demain !",
-    "La nouvelle [maquete|maquette] [es|est] superbe !\n\nMerci pour l’envoi.\n\nOn la teste en page d’accueil ?"
+    "[salut maya|Salut Maya,] tu peux [|m’envoyer ]les photos du [lac|lac ?] [~jen|J’en] ai reçu [qu’une|qu’une.]\n\n[celles|Celles] que tu [ma montré|m’as montrées] [était superbe|étaient superbes.]\n\n[faut|Faut] [~quon|qu’on] y retourne [mdr|mdr.]",
+    "[~desolé|Désolé,] je vais [|être ]en [retard le|retard. Le] train [et|est] encore [bloqué|bloqué.]\n\n[j’arrive|J’arrive] vers 9 [h tu|h. Tu] me [garde|gardes] une [place|place ?]\n\n[~j’aporte|J’apporte] le [café|café.]",
+    "La nouvelle [~maquete|maquette] [et|est] superbe ! Merci de me l’avoir [envoyer|envoyée].\n\nOn peut [|la ]tester en page d’accueil pour voir comment les gens [réagit|réagissent] ?"
   ],
   "homeTitle": "Typeee · Deux appuis, c’est corrigé",
   "homeDescription": "Un correcteur open source pour Mac. Appuyez deux fois sur la touche Maj de droite pour corriger l’orthographe et la grammaire dans votre app. Votre texte ne passe jamais par un serveur de Typeee.",

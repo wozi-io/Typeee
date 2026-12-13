@@ -3,7 +3,8 @@ const copy = JSON.parse(document.querySelector("#sample-data").textContent);
 const { examples } = copy;
 
 const demo = document.querySelector(".demo");
-const message = demo.querySelector(".message");
+const message = demo.querySelector(".message p");
+const caret = message.querySelector("i");
 const action = demo.querySelector("#action");
 const actionLabel = action.querySelector(".keycap");
 const shuffle = demo.querySelector(".shuffle");
@@ -13,23 +14,81 @@ const statusText = hud.querySelector('[role="status"]');
 const face = hud.querySelector("img");
 const undo = hud.querySelector("#undo");
 const assets = new URL(".", face.src);
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// The reply starts after a short wait, then streams in. Together they're a typical fix.
+const replyDelay = 600;
+const streamTime = 1100;
 
 let example = 0;
 let state = "ready";
 let timer;
+let frame;
 let remaining;
 let deadline;
 let hovering = false;
 
-function renderMessage(corrected) {
+function showOriginal() {
   const parts = examples[example].map(part => {
     if (typeof part === "string") return part;
-    const word = document.createElement("span");
-    word.textContent = part[corrected ? 1 : 0];
-    return word;
+    const [before, , underlined] = part;
+    const change = document.createElement("span");
+    change.textContent = before;
+    if (underlined) change.className = "typo";
+    return change;
   });
-  message.classList.toggle("corrected", corrected);
-  message.replaceChildren(...parts);
+  message.replaceChildren(...parts, caret);
+}
+
+// Keep accents and joined letters whole while typing through a word.
+const segmenter = window.Intl?.Segmenter && new Intl.Segmenter(document.documentElement.lang);
+function letters(text) {
+  return segmenter ? Array.from(segmenter.segment(text), part => part.segment) : [...text];
+}
+
+// The app edits the field as the model's reply streams in, with the rest of the draft still
+// in place. Type over each change letter by letter and let the caret follow the edits.
+function streamCorrection(finish) {
+  const changes = [];
+  let length = 0;
+  examples[example].forEach((part, index) => {
+    if (typeof part === "string") {
+      length += letters(part).length;
+      return;
+    }
+    const before = letters(part[0]);
+    const after = letters(part[1]);
+    const size = Math.max(before.length, after.length);
+    changes.push({ node: message.childNodes[index], before, after, size, start: length });
+    length += size;
+  });
+
+  const started = performance.now();
+  message.setAttribute("aria-busy", "true");
+  function step(now) {
+    const position = reducedMotion.matches ? length : (now - started) / streamTime * length;
+    while (changes.length && position > changes[0].start) {
+      const { node, before, after, size, start } = changes[0];
+      const typed = Math.floor(position - start);
+      if (typed < size) {
+        node.replaceChildren(after.slice(0, typed).join(""), caret, before.slice(typed).join(""));
+        break;
+      }
+      // Leave a trailing space outside the highlight.
+      const text = after.join("");
+      node.textContent = text.trimEnd();
+      node.className = "fix";
+      node.after(text.slice(node.textContent.length), caret);
+      changes.shift();
+    }
+    if (position < length) {
+      frame = requestAnimationFrame(step);
+      return;
+    }
+    message.append(caret);
+    message.removeAttribute("aria-busy");
+    finish();
+  }
+  step(started);
 }
 
 function showHUD(name, label, icon) {
@@ -50,6 +109,8 @@ function showHUD(name, label, icon) {
 
 function reset() {
   clearTimeout(timer);
+  cancelAnimationFrame(frame);
+  message.removeAttribute("aria-busy");
   hovering = false;
   state = "ready";
   hud.hidden = true;
@@ -57,7 +118,7 @@ function reset() {
   actionLabel.textContent = copy.tryIt;
   action.removeAttribute("aria-disabled");
   shiftKey.removeAttribute("aria-disabled");
-  renderMessage(false);
+  showOriginal();
 }
 
 function resumeTimer() {
@@ -82,7 +143,7 @@ function restore() {
   if (state !== "fixed") return;
   clearTimeout(timer);
   if (document.activeElement === undo) action.focus({ preventScroll: true });
-  renderMessage(false);
+  showOriginal();
   actionLabel.textContent = copy.tryIt;
   showHUD("restored", copy.restored, "undo");
   timer = setTimeout(() => {
@@ -96,13 +157,12 @@ function runExample() {
   if (state === "working") return;
   if (state === "fixed") return restore();
   clearTimeout(timer);
-  if (state === "done") renderMessage(false);
+  showOriginal();
   action.setAttribute("aria-disabled", "true");
   shiftKey.setAttribute("aria-disabled", "true");
   actionLabel.textContent = copy.fixing;
   showHUD("working", copy.fixing, "working");
-  timer = setTimeout(() => {
-    renderMessage(true);
+  timer = setTimeout(streamCorrection, replyDelay, () => {
     action.removeAttribute("aria-disabled");
     shiftKey.removeAttribute("aria-disabled");
     actionLabel.textContent = copy.undo;
@@ -110,7 +170,7 @@ function runExample() {
     remaining = 5000;
     deadline = 0;
     resumeTimer();
-  }, 1400); // One full cycle of the working face.
+  });
 }
 
 shuffle.addEventListener("click", () => {
