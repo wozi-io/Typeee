@@ -1,6 +1,6 @@
 # Typeee setup and troubleshooting
 
-[Back to Typeee](../README.md) · [Download for Mac](https://github.com/wozi-io/Typeee/releases) · [Report an issue](https://github.com/wozi-io/Typeee/issues)
+[Back to Typeee](../README.md) · [Download for Mac](https://github.com/wozi-io/Typeee/releases/latest) · [Report an issue](https://github.com/wozi-io/Typeee/issues)
 
 ## Run locally
 
@@ -15,7 +15,7 @@ The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an ex
 
 ## Set up Typeee
 
-1. Open System Settings from the welcome screen and allow Typeee to access other apps. Setup checks once a second and continues by itself when access works. If access is already on but nothing happens, click **?** and choose **Relaunch Typeee**. If the entry is stale after a rebuild, use **Show in Finder** to locate this copy. Remove the old Typeee entry in System Settings, drag the current app into the list, and enable it. On versions that offer per-app access, allow the apps you write in.
+1. Open System Settings from the welcome screen and allow Typeee to access other apps. Setup checks once a second and continues by itself when access works. If access is already on but nothing happens, click **?** and choose **Relaunch Typeee**. If the entry is stale after a rebuild, use **Show in Finder** to locate this copy. Remove the old Typeee entry in System Settings, drag the current app into the list, and enable it. On versions that offer per-app access, allow the apps you write in. If macOS withholds the shortcut, setup then asks for **Input Monitoring**. Turn on Typeee there and choose **Quit & Reopen** if macOS asks.
 2. Choose your AI provider. If your Mac can run **Apple Foundation Models**, it's already selected. It proofreads on this Mac without a key, server address or model ID. On macOS 26, enable Apple Intelligence in System Settings. On macOS 27, it's included automatically on eligible Macs.
 
    If the model isn't ready, match Siri's language to your Mac's primary language, including the regional variant. You can leave **Region** unchanged. See [how to check the languages, finish the download and retest](apple-foundation-models.md).
@@ -24,6 +24,8 @@ The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an ex
 
    For OpenAI, OpenRouter, Amazon Bedrock or another OpenAI-compatible server, enter your key and an available model ID. For Bedrock, enter the region. Use a short-term key where possible. Long-term keys expire on the date chosen in AWS and should have only the permissions the model requires. If another tool renews your short-term key in a file, such as Raycast's `providers.yaml`, open the menu beside **API key** and choose **Read from a File…**. Typeee reads the newest key for your region each time and never changes or copies the file. A local server on `localhost`, `127.0.0.1` or `::1` may use HTTP and omit the key.
 3. **Test** proofreads a short sample and shows how long the full reply took. **Continue** saves the provider and any required key. Then double-tap **Right Shift** to fix the practice sentence. To try another provider first, click **Change Provider**. You can change the provider and the shortcut later in Settings.
+
+Typeee 2 keeps its own settings and Keychain entries. If you used Typeee 1, choose your provider and enter your key again. Typeee 1's settings stay on your Mac unchanged.
 
 Select part of a field to limit the fix to that selection. With no selection, Typeee attempts the whole editable field. The limit is 4,000 characters.
 

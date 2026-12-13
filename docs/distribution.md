@@ -9,9 +9,15 @@ Use pull requests. The [macOS workflow](../.github/workflows/macos.yml) tests ea
 | Feature branch into `dev` | Prerelease such as `v2.0.0-beta.19` | `v2/test/appcast.xml` |
 | This repository's `dev` into `main` | Stable and Latest, such as `v2.0.0` | `v2/appcast.xml` |
 
+Merge `dev` into `main` with a merge commit, never squash or rebase, so both branches keep a shared history.
+
 The beta uses the existing Sparkle `test` channel. Both channels share the same bundle ID and Developer ID team. Installing a beta replaces the current app. To leave the beta channel, install the latest stable DMG. Production gets a fresh signed build with its own feed.
 
 The checked-in version in `Resources/Info.plist` sets the minimum marketing version. After 2.0.0 ships, the next release cycle defaults to 2.0.1. To start a new minor or major version, raise that minimum on a feature branch. Add reviewed notes in `docs/releases/X.Y.Z.html` when available. Otherwise the feed links to the GitHub release notes. The workflow computes the next build number across both feeds and release records. It updates the plist only on the runner. Keep the machine-generated HTML comment at the end of published release notes.
+
+### After the first stable release
+
+The website keeps offering the beta until you switch it. Once `v2/appcast.xml` is on `gh-pages`, set `STAGE = 'stable'` in `i18n/build.py` on that branch, rebuild and commit. The build stops if the stable feed is missing. See `i18n/README.md` on `gh-pages`. The README and guide link to `/releases/latest`, which shows the newest stable release and skips betas.
 
 ### One-time setup
 
