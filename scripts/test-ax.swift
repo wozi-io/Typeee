@@ -2,6 +2,9 @@ import AppKit
 import ApplicationServices
 import Foundation
 
+// The standalone fixture has no floating window or drag gestures.
+@MainActor enum HUD { static let dragging = false }
+
 /// Use the real NSTextView accessibility implementation even without permission
 /// to test across processes. No keyboard events or pasteboard access are needed.
 @MainActor
@@ -36,12 +39,14 @@ private enum AccessibilitySmoke {
     static func main() async {
         let application = NSApplication.shared
         let fixture = CommandLine.arguments.contains("--fixture")
-        application.setActivationPolicy(fixture ? .accessory : .prohibited)
+        application.setActivationPolicy(fixture ? .regular : .prohibited)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 96),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Typeee test field"
         let view = NSTextView(frame: window.contentView!.bounds)
         view.isRichText = false
+        view.setAccessibilityLabel("Test passage")
+        view.setAccessibilityIdentifier("passage")
         view.string = original
         window.contentView = view
         window.makeFirstResponder(view)
@@ -50,6 +55,7 @@ private enum AccessibilitySmoke {
             window.center()
             window.makeKeyAndOrderFront(nil)
             Task {
+                application.activate()
                 try? await Task.sleep(for: .seconds(10))
                 application.terminate(nil)
             }
@@ -64,7 +70,7 @@ private enum AccessibilitySmoke {
                 return
             }
             try await exerciseFixture(at: URL(fileURLWithPath: CommandLine.arguments[1]))
-            print("PASS  Cross-process read, AXSelectedText write status, verification and undo")
+            print("PASS  Cross-process read, AXSelectedText write status, 10,000-byte field and undo")
         } catch {
             print("FAIL  \(error.localizedDescription)")
             exit(1)
@@ -113,6 +119,11 @@ private enum AccessibilitySmoke {
               writes.allSatisfy({ $0.contains(success) }) else {
             throw EditorError.unexpectedResult
         }
+        // A genuine, complete AppKit value can also sit at the Chromium byte limit.
+        let boundary = String(repeating: "文", count: 3_333) + "."
+        let long = try await editor.replace(editor.capture(), with: boundary)
+        guard try editor.capture().text == boundary else { throw EditorError.unexpectedResult }
+        _ = try await editor.replace(long, with: original)
     }
 
     static func exerciseFixture(at url: URL) async throws {
@@ -125,11 +136,17 @@ private enum AccessibilitySmoke {
               host.bundleURL?.resolvingSymlinksInPath() == url.resolvingSymlinksInPath(),
               host.processIdentifier != ProcessInfo.processInfo.processIdentifier else { throw EditorError.cancelled }
         defer { host.terminate() }
+        host.activate(options: [.activateAllWindows])
+        let access = SystemAccessibilityAccess(only: host)
+        // The app can be frontmost before its text view has focus and a selection.
         let deadline = ContinuousClock.now + .seconds(3)
-        while NSWorkspace.shared.frontmostApplication != host {
+        while true {
             guard !host.isTerminated, ContinuousClock.now < deadline else { throw EditorError.cancelled }
+            if host.isFinishedLaunching, NSWorkspace.shared.frontmostApplication == host,
+               let field = try? access.read(), field.value == original,
+               field.selection == (original as NSString).range(of: "teh") { break }
             try await Task.sleep(for: .milliseconds(20))
         }
-        try await exercise(SystemAccessibilityAccess(only: host))
+        try await exercise(access)
     }
 }
