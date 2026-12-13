@@ -4,15 +4,15 @@
         <title>Typeee</title>
         <item>
             <title>2.0.0</title>
-            <pubDate>Sun, 13 Dec 2026 05:36:22 +0000</pubDate>
+            <pubDate>Sun, 13 Dec 2026 07:52:44 +0000</pubDate>
             <link>https://github.com/wozi-io/Typeee/</link>
             <sparkle:channel>test</sparkle:channel>
             <sparkle:minimumAutoupdateVersion>19</sparkle:minimumAutoupdateVersion>
-            <sparkle:version>32</sparkle:version>
+            <sparkle:version>33</sparkle:version>
             <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p><strong>Typeee 2.0.0 Beta 32</strong> is a prerelease for testing. Installing it replaces your current copy.</p>
+            <description><![CDATA[<p><strong>Typeee 2.0.0 Beta 33</strong> is a prerelease for testing. Installing it replaces your current copy.</p>
 <h2>Typeee 2.0.0</h2>
 <p>Typeee proofreads directly in the field where you write. Select a passage, or leave the selection empty to check the whole field, then double-tap Right Shift. In supported editors, corrections appear as they're ready. To restore the original, click Undo or double-tap again while the Fixed message is visible.</p>
 <h3>Before you install</h3>
@@ -24,11 +24,11 @@
   <li>Or connect OpenAI, OpenRouter, Amazon Bedrock or a compatible endpoint with your own key.</li>
 </ul>
 <p>Unless you proofread on your Mac, your chosen provider receives the passage, your writing instructions and any matching dictionary hints you enable. Its fees, usage limits and data policies apply.</p>
-<p>You can add writing instructions and save preferred spellings for each provider. Automatic learning starts off.</p>
+<p>You can add writing instructions and save preferred spellings in one personal dictionary. Every provider you choose uses the same dictionary, and lists from earlier betas are combined into it. Automatic learning starts off.</p>
 <p>Typeee checks GitHub for updates by default and asks before installing. You can turn off automatic checks in Settings.</p>
 <p>For help, contact <a href="mailto:typeee@wozi.io">typeee@wozi.io</a>.</p>
 ]]></description>
-            <enclosure url="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.32/Typeee-2.0.0-beta.32.dmg" length="2216082" type="application/octet-stream" sparkle:edSignature="lutVyVdQAl2DR0NYTAM7nBYog4BmjInugvdBFiw9hOg67kttrMlaSAiZ1XkcVGsCzfdy1HoU3PVLYzvMb+b+CQ=="/>
+            <enclosure url="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.33/Typeee-2.0.0-beta.33.dmg" length="2385545" type="application/octet-stream" sparkle:edSignature="w/NKjShcKL4WPZ3m81tNq3FfZhKH0N+RI2VxWFH87+iLvCMMw4OXVdIl5A3UjI6kQEtwFqn5FWX9zcZuSC0LBA=="/>
         </item>
     </channel>
 </rss>
