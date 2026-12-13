@@ -6,7 +6,7 @@ import TypeeeCore
 @testable import Typeee
 
 @MainActor
-@Test func hudFitsContentWithoutMovingTheAvatar() throws {
+@Test func hudFitsContentAndStaysCentred() throws {
     _ = NSApplication.shared
     let hud = HUD()
     let content = hud.preview(.working)
@@ -29,8 +29,10 @@ import TypeeeCore
     #expect(button.isHidden)
     let workingSize = panel.frame.size
     let avatar = try #require(content.subviews.compactMap { $0 as? HUDFace }.first)
-    let start = panel.convertToScreen(avatar.convert(avatar.bounds, to: nil))
-    let origin = panel.frame.origin
+    let place = avatar.frame
+    let top = panel.frame.maxY
+    // The preview screen is 1440 points wide. Windows sit on whole points, so allow half a point.
+    #expect(abs(panel.frame.midX - 720) <= 0.5)
     #expect(workingSize.height == 48)
     #expect(workingSize.width == 50 + ceil(title.intrinsicContentSize.width) + 16)
     #expect(!panel.hasShadow)
@@ -43,9 +45,9 @@ import TypeeeCore
     for state in states {
         _ = hud.preview(state)
         material.layoutSubtreeIfNeeded()
-        #expect(panel.frame.origin == origin)
-        #expect(panel.frame.height == 48)
-        #expect(panel.convertToScreen(avatar.convert(avatar.bounds, to: nil)) == start)
+        #expect(abs(panel.frame.midX - 720) <= 0.5)
+        #expect(panel.frame.maxY == top && panel.frame.height == 48)
+        #expect(avatar.frame == place)
         if !title.isHidden {
             // Allow for the cell insets so short labels such as “Fixed” never truncate.
             #expect(title.frame.width >= title.intrinsicContentSize.width + 4)
@@ -82,7 +84,6 @@ import TypeeeCore
     #expect(content.bounds.size == material.bounds.size)
     #expect(content.bounds.height == workingSize.height)
     #expect(content.bounds.width > workingSize.width)
-    #expect(panel.frame.origin == origin)
     #expect(content.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixed"])
     #expect(!button.isHidden && button.title == "Undo")
     #expect(button.accessibilityHelp() == "Double-tap Left Option to undo")
@@ -99,6 +100,50 @@ import TypeeeCore
 }
 
 @MainActor
+@Test func hudGrowsFromTheMiddle() async throws {
+    _ = NSApplication.shared
+    let name = "TypeeeTests." + UUID().uuidString
+    let preferences = try #require(UserDefaults(suiteName: name))
+    defer { preferences.removePersistentDomain(forName: name) }
+    let screen = try #require(NSScreen.screens.first)
+    let hud = HUD(preferences: preferences)
+    let panel = try #require(hud.preview(.fixed).window)
+    let fixed = panel.frame.width
+    _ = hud.preview(.working)
+    let working = panel.frame.width
+    let moving = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+    func settle(_ duration: Duration) async throws {
+        let end = ContinuousClock.now + duration
+        while ContinuousClock.now < end {
+            #expect(abs(panel.frame.midX - screen.visibleFrame.midX) <= 0.5)
+            #expect(panel.frame.maxY == screen.frame.maxY - 200)
+            try await Task.sleep(for: .milliseconds(4))
+        }
+    }
+
+    hud.show(.working, near: screen.frame)
+    try await settle(.milliseconds(60))
+    #expect(panel.frame.width == working)
+    hud.show(.fixed, near: screen.frame)
+    // The resize starts from the current width instead of jumping to the new one.
+    #expect(panel.frame.width == (moving ? working : fixed))
+    // Interrupt the growth, then let it finish.
+    try await settle(.milliseconds(60))
+    let interrupted = panel.frame.width
+    hud.show(.working, near: screen.frame)
+    #expect(panel.frame.width == (moving ? interrupted : working))
+    try await settle(.milliseconds(400))
+    #expect(panel.frame.width == working)
+    hud.show(.fixed, near: screen.frame)
+    try await settle(.milliseconds(400))
+    #expect(panel.frame.width == fixed)
+    hud.hide()
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(!panel.isVisible)
+}
+
+@MainActor
 @Test func hudDragsVerticallyAndRemembersItsPlace() throws {
     _ = NSApplication.shared
     let name = "TypeeeTests." + UUID().uuidString
@@ -109,7 +154,6 @@ import TypeeeCore
     let hud = HUD(preferences: preferences)
     let content = hud.preview(.working, screen: laptop)
     let panel = try #require(content.window)
-    let x = panel.frame.minX
     #expect(panel.frame.maxY == laptop.maxY - 200)
 
     // Every point except the button starts a drag, even over the label and the avatar.
@@ -131,7 +175,7 @@ import TypeeeCore
     hud.drag(to: 690)
     #expect(panel.frame.maxY == laptop.maxY - 250)
     _ = hud.preview(.fixed, screen: laptop)
-    #expect(panel.frame.minX == x && panel.frame.maxY == laptop.maxY - 250)
+    #expect(abs(panel.frame.midX - laptop.midX) <= 0.5 && panel.frame.maxY == laptop.maxY - 250)
     // It stays on the screen, and comes back with the pointer.
     hud.drag(to: 5000)
     #expect(panel.frame.maxY == laptop.maxY - 8)
@@ -147,7 +191,7 @@ import TypeeeCore
     let next = HUD(preferences: preferences)
     let moved = try #require(next.preview(.working, screen: display).window)
     #expect(moved.frame.maxY == display.maxY - 250)
-    #expect(moved.frame.minX == display.midX - 70)
+    #expect(abs(moved.frame.midX - display.midX) <= 0.5)
     next.beginDrag(at: 0)
     next.drag(to: -5000)
     next.endDrag()

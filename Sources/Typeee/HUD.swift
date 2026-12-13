@@ -1,7 +1,7 @@
 import AppKit
 
 /// One nonactivating panel follows the screen of the original edit, even in full screen.
-/// The user can drag it up or down. Its horizontal position is fixed.
+/// It stays centred and grows from the middle. The user can drag it up or down.
 @MainActor
 final class HUD {
     enum State {
@@ -25,9 +25,6 @@ final class HUD {
     /// A button held on the HUD never reaches the app being edited, so it must not stop an edit.
     private(set) static var dragging = false
 
-    // Centre the range between Fixing… (113 pt) and Fixed + Undo (167 pt) once.
-    // Every state shares this leading edge, including interrupted transitions.
-    private static let anchorOffset: CGFloat = 70
     private static let height: CGFloat = 48
     private static let margin: CGFloat = 8
     /// Where the top edge sits: points below the top of the screen or, when negative, above
@@ -94,13 +91,15 @@ final class HUD {
         let first = !panel.isVisible
         let initialAlpha = first ? 0.35 : panel.alphaValue
         let text = configure(state)
-        let target = layout()
+        let target = frame(width: layout())
         let previous = panel.frame
         let moving = !reduceMotion
         let working: Bool
         if case .working = state { working = true } else { working = false }
         let transition = !first && moving
-        let resize = transition && previous.origin == target.origin && previous.width != target.width
+        // Resize in place, even from partway through an earlier resize. A new screen or height jumps.
+        let resize = transition && previous.width != target.width
+            && previous.origin == frame(width: previous.width).origin
         if transition {
             face.settle = 0
             title.alphaValue = 0
@@ -120,26 +119,28 @@ final class HUD {
             while !Task.isCancelled {
                 guard let self else { return }
                 let elapsed = CACurrentMediaTime() - start
+                if resize {
+                    let progress = easeOut(elapsed / 0.24)
+                    // A drag may have changed the height since the last step.
+                    let next = frame(width: (previous.width + (target.width - previous.width) * progress).rounded())
+                    if panel.frame != next {
+                        panel.setFrame(next, display: false)
+                        updateHover()
+                    }
+                }
                 if fading {
                     let opacity = easeOut(elapsed / 0.14)
-                    if resize {
-                        // Keep the current origin, which a drag may have changed.
-                        var frame = panel.frame
-                        frame.size.width = (previous.width + (target.width - previous.width) * opacity).rounded()
-                        if panel.frame != frame {
-                            panel.setFrame(frame, display: false)
-                            updateHover()
-                        }
-                    }
                     if initialAlpha < 1 { panel.alphaValue = initialAlpha + (1 - initialAlpha) * opacity }
                     if transition {
-                        // On expansion, wait for the trailing edge to clear the incoming content.
+                        // On expansion, wait for the edges to clear the incoming content.
                         let reveal = resize && target.width > previous.width
-                            ? easeOut((elapsed - 0.06) / 0.08) : opacity
+                            ? easeOut((elapsed - 0.07) / 0.13) : opacity
                         title.alphaValue = reveal
                         action.alphaValue = max(0.02, reveal)
+                        fading = reveal < 1
+                    } else {
+                        fading = opacity < 1
                     }
-                    fading = opacity < 1
                 }
                 if working && moving {
                     let phase = (elapsed / 1.4).truncatingRemainder(dividingBy: 1)
@@ -195,7 +196,7 @@ final class HUD {
         let fromTop = area.frame.maxY - top
         let fromBottom = top - area.frame.minY
         offset = fromTop <= fromBottom ? fromTop : -fromBottom
-        panel.setFrameOrigin(origin)
+        panel.setFrameOrigin(frame(width: panel.frame.width).origin)
     }
 
     func endDrag() {
@@ -211,9 +212,11 @@ final class HUD {
         }
     }
 
-    private var origin: NSPoint {
+    /// Centred to within half a point, because macOS places windows on whole points.
+    private func frame(width: CGFloat) -> NSRect {
         let top = offset < 0 ? area.frame.minY - offset : area.frame.maxY - offset
-        return NSPoint(x: round(area.visible.midX - Self.anchorOffset), y: clamped(top) - Self.height)
+        return NSRect(x: floor(area.visible.midX - width / 2), y: clamped(top) - Self.height,
+                      width: width, height: Self.height)
     }
 
     /// Stay clear of the menu bar and the Dock.
@@ -291,7 +294,7 @@ final class HUD {
         panel.appearance = appearance
         area = Area(frame: screen, visible: screen)
         let text = configure(state)
-        panel.setFrame(layout(), display: false)
+        panel.setFrame(frame(width: layout()), display: false)
         if case .working = state {
             face.phase = phase
             animateLabel(text, phase: phase)
@@ -300,22 +303,18 @@ final class HUD {
     }
     #endif
 
-    private func layout() -> NSRect {
+    /// Place the content and return the width that fits it.
+    private func layout() -> CGFloat {
         face.frame = NSRect(x: 2, y: 2, width: 44, height: 44)
         // NSTextField draws two points inside its frame. Measure once before the colour wave starts.
         let labelWidth = title.isHidden ? 0 : ceil(title.intrinsicContentSize.width)
         // Allow for the cell's internal insets and pixel rounding without widening the panel.
         title.frame = NSRect(x: 48, y: 16, width: labelWidth + 6, height: 17)
-        let width: CGFloat
-        if action.isHidden {
-            width = 50 + labelWidth + 16
-        } else {
-            // The hit area extends 12 pt past each end of the painted button.
-            let buttonX: CGFloat = title.isHidden ? 50 : 50 + labelWidth + 15
-            action.frame = NSRect(x: buttonX - 12, y: 0, width: action.hitWidth, height: 48)
-            width = action.frame.maxX
-        }
-        return NSRect(origin: origin, size: NSSize(width: width, height: Self.height))
+        guard !action.isHidden else { return 50 + labelWidth + 16 }
+        // The hit area extends 12 pt past each end of the painted button.
+        let buttonX: CGFloat = title.isHidden ? 50 : 50 + labelWidth + 15
+        action.frame = NSRect(x: buttonX - 12, y: 0, width: action.hitWidth, height: 48)
+        return action.frame.maxX
     }
 
     private func animateLabel(_ text: String, phase: Double) {

@@ -94,8 +94,8 @@ function wave(elapsed) {
   });
 }
 
-// HUD.swift anchors the leading edge, fades in over 140 ms, and waits
-// 60 ms to reveal the label on expansion. FixController holds notices for 1.5 s.
+// HUD.swift keeps the bubble centered, grows it from the middle over 240 ms, and
+// waits 70 ms to reveal the label on expansion. FixController holds notices for 1.5 s.
 function showHUD(ms) {
   const hud = get("hud");
   hud.hidden = ms < fixing || ms >= restored + 1600;
@@ -104,15 +104,15 @@ function showHUD(ms) {
   const elapsed = ms - [fixing, fixed, restored][state];
   const widths = [113, 167, 168];
   const fade = easeOut(elapsed / 140);
-  const width = state ? mix(widths[state - 1], widths[state], fade) : widths[0];
-  hud.style.width = Math.round(width) + "px";
+  const width = state ? mix(widths[state - 1], widths[state], easeOut(elapsed / 240)) : widths[0];
+  hud.style.width = width + "px";
   hud.style.opacity = state ? 1 - easeOut((ms - restored - 1500) / 100) : .35 + .65 * fade;
   get("working").hidden = state !== 0;
   get("status").hidden = state === 0;
   get("undo").hidden = state !== 1;
   if (state === 0) wave(elapsed);
   else {
-    const reveal = easeOut((elapsed - 60) / 80);
+    const reveal = easeOut((elapsed - 70) / 130);
     get("status").textContent = state === 1 ? "Fixed" : "Original restored";
     get("status").style.opacity = reveal;
     get("undo").style.opacity = Math.max(.02, reveal);
@@ -147,16 +147,18 @@ function render(ms) {
   correct("grammar", "looks", "look", editTime - 5420);
   get("ending").textContent = "amazing!".slice(0, Math.floor(ms / 110));
   get("caret").style.opacity = ms < 1000 || ms % 1000 < 500 ? 1 : 0;
-  const swap = easeOut((ms - 7300) / 340);
-  get("fix").style.opacity = 1 - swap;
+  // Clear the first headline before the second arrives, so they never overlap.
+  const leave = easeOut((ms - 7300) / 180);
+  const swap = easeOut((ms - 7420) / 340);
+  get("fix").style.opacity = 1 - leave;
   get("restore").style.opacity = swap;
-  get("fix").style.transform = "translateY(" + (-14 * swap) + "px)";
+  get("fix").style.transform = "translateY(" + (-14 * leave) + "px)";
   get("restore").style.transform = "translateY(" + (14 * (1 - swap)) + "px)";
   press(ms);
   showHUD(ms);
 
   const close = easeOut((ms - 12000) / 360);
-  const intro = easeOut((ms - 12140) / 440);
+  const intro = easeOut((ms - 12300) / 440);
   get("scene").style.opacity = 1 - close;
   get("scene").style.transform = "translateY(" + (-22 * close) + "px)";
   get("outro").style.opacity = intro;

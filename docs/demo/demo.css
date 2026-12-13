@@ -4,9 +4,17 @@
   font-weight: 200 1000;
 }
 
+/* Everything inside the window is drawn at twice its size on a Mac, so 13 pt labels are 26 px. */
+:root {
+  --ink: #101b30;
+  --muted: #47576a;
+  --blue: #4674ff;
+  --mac: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: transparent; color: #101b30; }
+body { margin: 0; background: transparent; color: var(--ink); }
 main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; }
 #stage {
   width: 1280px;
@@ -25,25 +33,25 @@ main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; 
   background: linear-gradient(#f9fcffef, #f3fbff80 36%, transparent 78%);
 }
 #meadow { z-index: -1; }
-.brand { font-weight: 900; letter-spacing: -.04em; }
+.brand { font-weight: 870; letter-spacing: -.018em; }
 .brand::after {
   content: "";
   display: inline-block;
-  width: .115em;
+  width: .125em;
   height: 1em;
-  margin-left: .09em;
+  margin-left: .1em;
   vertical-align: -.18em;
-  background: #4674ff;
-  border-radius: .05em;
+  background: var(--blue);
+  border-radius: .07em;
 }
-#scene .brand { position: absolute; top: 30px; left: 44px; }
+#scene .brand { position: absolute; top: 40px; left: 40px; }
 .headline {
   position: absolute;
-  top: 52px;
+  top: 40px;
   width: 100%;
   text-align: center;
-  font-size: 66px;
-  letter-spacing: -.03em;
+  font-size: 64px;
+  letter-spacing: -.027em;
   font-weight: 860;
 }
 .headline span { position: relative; display: inline-block; isolation: isolate; }
@@ -60,34 +68,33 @@ main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; 
 #restore, #outro { opacity: 0; }
 .window {
   position: absolute;
-  top: 184px;
-  left: 230px;
-  width: 820px;
-  height: 288px;
-  border-radius: 28px;
-  color: #15191f;
+  top: 152px;
+  left: 272px;
+  width: 736px;
+  height: 368px;
+  border-radius: 32px;
   background: white;
   box-shadow: 0 0 0 1px #0002, 0 32px 60px -12px #15335756, 0 6px 18px #0d234717;
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: var(--mac);
 }
 .toolbar {
   position: relative;
   text-align: center;
-  font-size: 23px;
+  font-size: 26px;
   font-weight: 400;
-  line-height: 60px;
-  color: #747477;
+  line-height: 64px;
+  color: var(--muted);
   box-shadow: 0 1px #0002;
 }
-.toolbar strong { color: #535355; font-weight: 650; }
-.lights { display: flex; gap: 14px; position: absolute; top: 19px; left: 24px; }
-.lights i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; background: #ff605a; }
+.toolbar strong { font-weight: 600; }
+.lights { display: flex; gap: 16px; position: absolute; top: 20px; left: 32px; }
+.lights i { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; background: #ff605a; }
 .lights i:nth-child(2) { background: #ffbd44; }
 .lights i:last-child { background: #29c941; }
 .message {
-  margin: 31px 44px;
-  font-size: 42px;
-  line-height: 1.42;
+  margin: 28px 32px;
+  font-size: 44px;
+  line-height: 64px;
   font-weight: 500;
   letter-spacing: -.018em;
   white-space: nowrap;
@@ -98,28 +105,29 @@ main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; 
   background: radial-gradient(circle, #e44949 2.7px, transparent 3.2px) left bottom / 9px 6px repeat-x;
   padding-bottom: 3px;
 }
-.message span.corrected { background: #c8f5db; border-radius: 7px; padding: 0; }
+/* The shadow adds room around the word without moving its neighbors. */
+.message span.corrected { background: #c8f5db; box-shadow: 0 0 0 4px #c8f5db; border-radius: 4px; padding: 0; }
 .message span.corrected::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background: #4674ff;
+  inset: -4px;
+  background: var(--blue);
   opacity: var(--flash);
-  border-radius: inherit;
+  border-radius: 8px;
 }
 #caret {
   display: inline-block;
   vertical-align: -.18em;
   height: 1.12em;
   width: 4px;
-  background: #2871ff;
+  background: var(--blue);
   border-radius: 2px;
 }
 #hud {
   position: absolute;
-  top: 406px;
-  left: calc(50% - 140px);
-  transform: scale(2);
+  top: 400px;
+  left: 50%;
+  transform: scale(2) translateX(-50%);
   transform-origin: left top;
   display: flex;
   align-items: center;
@@ -131,7 +139,6 @@ main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; 
   box-shadow: 0 0 0 .7px #14263128, inset 0 0 0 1px #ffffffc9, 0 5px 20px #04233f20;
   -webkit-backdrop-filter: blur(18px) saturate(145%);
   backdrop-filter: blur(18px) saturate(145%);
-  color: #18191c;
   font: 600 13px/1 ui-rounded, Nunito, sans-serif;
   white-space: nowrap;
   overflow: hidden;
@@ -154,11 +161,11 @@ canvas {
 }
 .switch {
   position: absolute;
-  top: 554px;
-  left: 456px;
-  width: 368px;
-  height: 104px;
-  border-radius: 21px;
+  top: 552px;
+  left: 460px;
+  width: 360px;
+  height: 96px;
+  border-radius: 20px;
   background: #cdd0d6;
   box-shadow: 0 0 0 2px #858b94, 0 2px 3px 2px #10182729, 0 6px 8px #18213038,
               0 16px 30px #18213040, inset 0 -2px 2px #0002;
@@ -170,21 +177,21 @@ canvas {
   align-items: center;
   justify-content: center;
   gap: 16px;
-  color: #202937;
   background: linear-gradient(white, #f5f6f7);
   box-shadow: inset 0 2px 2px white, inset 0 -2px 2px #142b5012, 0 2px 2px #0001;
   border-radius: inherit;
-  font: 620 36px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  letter-spacing: -.025em;
+  font: 600 32px/1 var(--mac);
+  letter-spacing: -.015em;
 }
-.lamps { display: flex; gap: 9px; margin-left: 8px; }
+/* As wide as the arrow, which keeps the label in the middle of the key. */
+.lamps { display: flex; justify-content: flex-end; gap: 8px; width: 40px; }
 .lamps i { width: 12px; height: 12px; border-radius: 50%; background: #c6cbd3; box-shadow: inset 0 2px 3px #0004, 0 1px white; }
-.lamps i.on { background: #087aff; box-shadow: 0 0 10px #087aff88, inset 0 2px 2px #0648c9; }
-#outro { display: flex; flex-direction: column; align-items: center; padding-top: 126px; }
+.lamps i.on { background: var(--blue); box-shadow: 0 0 10px #4674ff88, inset 0 2px 2px #2450cf; }
+#outro { display: flex; flex-direction: column; align-items: center; padding-top: 128px; }
 .icon { position: relative; transform: rotate(-7deg); filter: drop-shadow(0 14px 12px #32689e24) drop-shadow(0 3px 3px #2449652e); }
-.icon svg { position: absolute; top: -14%; right: -46%; color: #396bf5; transform: rotate(7deg); }
-#outro .brand { font-size: 100px; margin-top: 16px; }
-.url { font-size: 38px; font-weight: 730; color: #193763; }
+.icon svg { position: absolute; top: -14%; right: -46%; color: var(--blue); transform: rotate(7deg); }
+#outro .brand { font-size: 96px; margin-top: 16px; }
+.url { font-weight: 700; margin-top: 8px; }
 #playback {
   position: absolute;
   bottom: 10px;
