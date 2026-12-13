@@ -31,6 +31,7 @@ enum WriteTrace {
         case axRead = "AX attribute read"
         case axReadRange = "AXSelectedTextRange read"
         case axReadValue = "AXValue read"
+        case axStringForRange = "Reading the full field with AXStringForRange"
         case axReadSelection = "AXSelectedText read"
         case unreadable = "Field could not be read"
         case changed = "Text or selection changed"

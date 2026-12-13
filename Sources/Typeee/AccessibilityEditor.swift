@@ -50,6 +50,7 @@ struct AccessibilityField {
     let frame: NSRect?
     let value: String
     var selection: NSRange
+    var readLimit: Int? = nil
 
     /// AX offsets count UTF-16 units. A host may report a range that splits
     /// an emoji or accent. Range(_:in:) alone can round an invalid offset.
@@ -266,6 +267,8 @@ final class AccessibilityEditor {
             throw EditorError.rejected
         }
         let expected = field.value.replacingCharacters(in: range, with: text)
+        // Do not dispatch a paste we already know would exceed the host read budget.
+        if let limit = field.readLimit, expected.utf16.count > limit { throw EditorError.rejected }
         let inserted = NSRange(location: snapshot.target.location, length: text.utf16.count)
         guard AccessibilityField.exactRange(inserted, in: expected) != nil else { throw EditorError.rejected }
         WriteTrace.note(.preflight)
