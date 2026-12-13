@@ -68,7 +68,7 @@ struct PasteAction {
         return ForegroundApplication.currentPID == pid
             && !IsSecureEventInputEnabled()
             && CGEventSource.flagsState(.combinedSessionState).intersection(held).isEmpty
-            && NSEvent.pressedMouseButtons == 0
+            && (NSEvent.pressedMouseButtons == 0 || HUD.dragging)
     }
 
     func perform(using lease: PasteboardLease) throws {

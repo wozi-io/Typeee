@@ -26,7 +26,11 @@ private final class TestHUD: FixHUD {
     var triggerName = ""
     var learned: String?
     var state: HUD.State?
-    func show(_ state: HUD.State, near: NSRect?) { self.state = state }
+    var near: NSRect?
+    func show(_ state: HUD.State, near: NSRect?) {
+        self.state = state
+        self.near = near
+    }
     func hide() { state = nil }
 }
 
@@ -165,6 +169,11 @@ struct PracticeTests {
         try #require(field.string == partial)
         #expect(model.working)
         guard case .working = hud.state else { Issue.record("Expected the working indicator"); return }
+        // Moving the HUD out of the way is not a click in the editor.
+        hud.containsMouse = true
+        flow.interrupt(mouse: true)
+        hud.containsMouse = false
+        #expect(model.working && field.string == partial)
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         #expect(!flow.activityLog.hasFile)
         #endif
@@ -271,6 +280,39 @@ struct PracticeTests {
         model.stage = .settings
         flow.prepare()
         #expect(prepared == [false, true])
+    }
+
+    @Test func cancelledShowsOnTheScreenOfTheFix() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.provider = Preset.foundationModels.defaults
+        model.access = .working
+        model.stage = .practice
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh example"
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+        let hud = TestHUD()
+        var sent = false
+        let flow = FixController(model: model, hud: hud, request: { _, _, _, _, _, _ in
+            sent = true
+            try await Task.sleep(for: .seconds(10))
+            return ("the example", [])
+        })
+        defer { flow.interrupt(silent: true) }
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(3)
+        while !sent && .now < until { await Task.yield() }
+        try #require(sent && model.working)
+        flow.interrupt()
+        guard case .notice("Cancelled") = hud.state else { Issue.record("No cancellation notice"); return }
+        #expect(hud.near == window.frame)
     }
 
     @Test func recoveryItemStillWorksAfterItsStatusExpires() async throws {

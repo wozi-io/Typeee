@@ -212,10 +212,10 @@ struct SettingsSwitch: View {
 
 extension View {
     func settingsSheet() -> some View {
+        // macOS keeps the opening height with .presentationSizing(.fitted), even as the form grows.
         font(.system(size: 13, design: .rounded))
             .padding(20).frame(width: 440)
             .background(Color(nsColor: .textBackgroundColor))
-            .presentationSizing(.fitted)
     }
 
     func settingsWell(radius: CGFloat = 12) -> some View {

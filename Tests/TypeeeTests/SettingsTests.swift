@@ -5,6 +5,43 @@ import TypeeeCore
 @testable import Typeee
 
 struct SettingsTests {
+    private struct SheetProbe: NSViewRepresentable {
+        let view = NSView()
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ view: NSView, context: Context) {}
+    }
+
+    @MainActor @Test func providerSheetGrowsAndShrinksWithItsContent() async throws {
+        _ = NSApplication.shared
+        let name = "Typeee.SettingsTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: defaults, credentials: SavedKeys())
+        let probe = SheetProbe()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 396),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        // Keep one sheet open while swapping in each provider's draft.
+        window.contentView = NSHostingView(rootView: Color.clear.sheet(isPresented: .constant(true)) {
+            ProviderForm(model: model, setup: false).id(model.preset).background(probe)
+        })
+
+        for preset in [Preset.openAI, .bedrock, .openAI] {
+            model.preset = preset
+            model.provider = preset.defaults
+            if preset == .bedrock { model.provider.extraJSON = "{}" }
+            let expected = NSHostingView(rootView: ProviderForm(model: model, setup: false)).fittingSize
+            let deadline = ContinuousClock.now + .seconds(2)
+            while probe.view.window?.contentView?.bounds.size != expected && .now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let sheet = try #require(probe.view.window)
+            #expect(!sheet.isVisible)
+            #expect(sheet.contentView?.bounds.size == expected)
+        }
+    }
+
     @Test func sampleResponseTimeUsesTheShortMessageTargets() {
         let cases: [(Int, ProviderTestResult.Speed)] = [
             (125, .fast), (1_500, .fast), (1_501, .moderate), (2_900, .moderate),

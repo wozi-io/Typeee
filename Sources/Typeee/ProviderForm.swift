@@ -260,7 +260,6 @@ struct ProviderForm: View {
                     .sheetAction().keyboardShortcut(.defaultAction).disabled(!canTest)
             }.frame(height: 28)
         }
-        .frame(minHeight: preset == .foundationModels ? 176 : preset == .custom ? 278 : 208)
         .fixedSize(horizontal: false, vertical: true)
         .settingsSheet()
     }
