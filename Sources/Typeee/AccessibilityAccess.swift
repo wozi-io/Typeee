@@ -170,6 +170,51 @@ enum TextMarkerSnapshot {
     }
 }
 
+/// Chromium can truncate AXValue at 10,000 UTF-8 bytes, backing up to a scalar
+/// boundary. AXNumberOfCharacters reports the same prefix. AXStringForRange
+/// uses the underlying text and accepts UTF-16 offsets past that prefix.
+struct AccessibilityText {
+    // Bound both the number of AX calls and the size of the final response.
+    static let rangeLimit = 1_048_576
+    let value: String
+    let readLimit: Int?
+
+    /// Probe with empty ranges so we never assemble a document from
+    /// different revisions. A nil probe means the offset is out of bounds.
+    init(_ reported: String, read: (NSRange) throws -> String?) throws {
+        guard (9_997...10_000).contains(reported.utf8.count) else {
+            value = reported
+            readLimit = nil
+            return
+        }
+
+        func contains(_ offset: Int) throws -> Bool {
+            guard let result = try read(NSRange(location: offset, length: 0)) else { return false }
+            guard result.isEmpty else { throw EditorError.unreadable }
+            return true
+        }
+
+        var end = reported.utf16.count
+        guard try contains(end) else { throw EditorError.unreadable }
+        if try contains(end + 1) {
+            end += 1
+            var outside = Self.rangeLimit + 1
+            guard try !contains(outside) else { throw EditorError.unreadable }
+            while outside - end > 1 {
+                let middle = end + (outside - end) / 2
+                if try contains(middle) { end = middle } else { outside = middle }
+            }
+        }
+
+        guard let text = try read(NSRange(location: 0, length: end)), text.utf16.count == end else {
+            throw EditorError.unreadable
+        }
+        guard text.utf8.starts(with: reported.utf8), try !contains(end + 1) else { throw EditorError.changed }
+        value = text
+        readLimit = Self.rangeLimit
+    }
+}
+
 /// Standalone terminals are rejected before requesting even the focused element (G7).
 enum AccessibilityPolicy {
     private static let terminals: Set<String> = [
@@ -264,9 +309,20 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         if selectionMode == .range,
            let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
            ranges.count > 1 { throw EditorError.unsupported }
-        let (value, range) = switch selectionMode {
-        case .range: try request.contents(of: element)
-        case .textMarkers: try request.markerContents(of: element)
+        let value: String
+        let range: NSRange
+        let readLimit: Int?
+        switch selectionMode {
+        case .range:
+            let (text, selected) = try request.contents(of: element, only: allowedApplication)
+            value = text.value
+            range = selected
+            readLimit = text.readLimit
+        case .textMarkers:
+            let (text, selected) = try request.markerContents(of: element)
+            value = text
+            range = selected
+            readLimit = nil
         }
         let frame = try? request.windowFrame(of: element)
         guard request.remaining > 0 else { throw EditorError.unreadable }
@@ -274,7 +330,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         return AccessibilityField(pid: pid, bundleIdentifier: identifier, element: element,
                                   frame: frame, value: value, selection: range,
-                                  selectionMode: selectionMode)
+                                  readLimit: readLimit, selectionMode: selectionMode)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
@@ -352,8 +408,8 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         guard pid == field.pid, identifier == field.bundleIdentifier, CFEqual(field.element, element) else {
             throw EditorError.cancelled
         }
-        let (text, range) = try request.contents(of: element)
-        guard range == field.selection, text.utf8.elementsEqual(field.value.utf8) else { throw EditorError.changed }
+        let (text, range) = try request.contents(of: element, only: allowedApplication)
+        guard range == field.selection, text.value.utf8.elementsEqual(field.value.utf8) else { throw EditorError.changed }
         guard ForegroundApplication.currentPID == pid,
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         try request.limitTimeout(on: element)
@@ -628,27 +684,61 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             return nil
         }
 
-        func contents(of element: AXUIElement) throws -> (String, NSRange) {
-            guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
+        private func selection(of element: AXUIElement) throws -> NSRange {
             var selection = CFRange()
             guard try value(kAXSelectedTextRangeAttribute, of: element, type: .cfRange, into: &selection),
                   selection.location >= 0, selection.length >= 0 else {
                 WriteTrace.note(.invalidSelection)
                 throw EditorError.unreadable
             }
+            return NSRange(location: selection.location, length: selection.length)
+        }
+
+        private func string(for range: NSRange, of element: AXUIElement) throws -> String? {
+            try Task.checkCancellation()
+            guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
+            var span = CFRange(location: range.location, length: range.length)
+            guard let parameter = AXValueCreate(.cfRange, &span) else { throw EditorError.unreadable }
+            try limitTimeout(on: element)
+            var result: CFTypeRef?
+            let status = AXUIElementCopyParameterizedAttributeValue(
+                element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &result)
+            // Chromium reports noValue past the end. NSTextView reports
+            // illegalArgument. Neither status is valid for the full read.
+            if range.length == 0 && (status == .noValue || status == .illegalArgument) { return nil }
+            guard status == .success, let string = result as? String else {
+                WriteTrace.note(.axStringForRange, status: status)
+                throw EditorError.unreadable
+            }
+            return string
+        }
+
+        func contents(of element: AXUIElement, only allowed: NSRunningApplication?) throws -> (AccessibilityText, NSRange) {
+            guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
+            let range = try selection(of: element)
             let selected = try attribute(kAXSelectedTextAttribute, of: element) as? String
-            guard let text = try attribute(kAXValueAttribute, of: element) as? String,
-                  selection.location <= text.utf16.count,
-                  selection.length <= text.utf16.count - selection.location else {
+            guard let value = try attribute(kAXValueAttribute, of: element) as? String else {
                 WriteTrace.note(.invalidValue)
                 throw EditorError.unreadable
             }
-            let range = NSRange(location: selection.location, length: selection.length)
-            guard let indices = AccessibilityField.exactRange(range, in: text) else {
+            let text = try AccessibilityText(value) { try string(for: $0, of: element) }
+            if text.readLimit != nil {
+                // The extra round trips can outlast a focus or selection change.
+                let (_, _, focused) = try focusedField(only: allowed)
+                guard CFEqual(focused, element) else { throw EditorError.cancelled }
+                guard try selection(of: element) == range else { throw EditorError.changed }
+                WriteTrace.detail(.axStringForRange, .field(text.value.utf16.count))
+            }
+            guard range.location <= text.value.utf16.count,
+                  range.length <= text.value.utf16.count - range.location else {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            }
+            guard let indices = AccessibilityField.exactRange(range, in: text.value) else {
                 WriteTrace.note(.invalidBoundary)
                 throw EditorError.unreadable
             }
-            if let selected, !text[indices].utf8.elementsEqual(selected.utf8) {
+            if let selected, !text.value[indices].utf8.elementsEqual(selected.utf8) {
                 WriteTrace.note(.inconsistentSelection)
                 throw EditorError.changed
             }

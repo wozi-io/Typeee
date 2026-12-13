@@ -55,16 +55,19 @@ struct AccessibilityField {
     let frame: NSRect?
     let value: String
     var selection: NSRange
+    var readLimit: Int? = nil
     let selectionMode: AccessibilitySelectionMode
 
     init(pid: pid_t, bundleIdentifier: String, element: AXUIElement, frame: NSRect?,
-         value: String, selection: NSRange, selectionMode: AccessibilitySelectionMode = .range) {
+         value: String, selection: NSRange, readLimit: Int? = nil,
+         selectionMode: AccessibilitySelectionMode = .range) {
         self.pid = pid
         self.bundleIdentifier = bundleIdentifier
         self.element = element
         self.frame = frame
         self.value = value
         self.selection = selection
+        self.readLimit = readLimit
         self.selectionMode = selectionMode
     }
 
@@ -284,6 +287,8 @@ final class AccessibilityEditor {
             throw EditorError.rejected
         }
         let expected = field.value.replacingCharacters(in: range, with: text)
+        // Do not dispatch a paste we already know would exceed the host read budget.
+        if let limit = field.readLimit, expected.utf16.count > limit { throw EditorError.rejected }
         let inserted = NSRange(location: snapshot.target.location, length: text.utf16.count)
         guard AccessibilityField.exactRange(inserted, in: expected) != nil else { throw EditorError.rejected }
         WriteTrace.note(.preflight)

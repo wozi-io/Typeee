@@ -5,6 +5,71 @@ import Testing
 
 @MainActor
 struct AccessibilityEditorTests {
+    @Test func largeFieldSelectionSurvivesIncrementalChangesAndUndo() async throws {
+        let passage = "teh example"
+        let original = passage + "中文本" + String(repeating: "a", count: 11_986)
+        let host = FakeField(original, selection: NSRange(location: 0, length: passage.utf16.count))
+        host.clipValue = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        #expect(target.text == passage)
+        let preview = try await editor.replaceIncrement(target, with: "the first example")
+        let final = try await editor.replaceIncrement(preview, with: "the example")
+        let undo = try await editor.finishIncrement(final)
+        #expect(host.text == "the example" + original.dropFirst(passage.count))
+        _ = try await editor.replace(undo, with: passage)
+        #expect(host.text == original)
+        #expect(host.writes == 3)
+    }
+
+    @Test func aSelectionPastThePrefixCanBeEditedAndUndone() async throws {
+        let prefix = String(repeating: "文", count: 4_800)
+        let host = FakeField(prefix + "teh!", selection: NSRange(location: 4_800, length: 3))
+        host.clipValue = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        #expect(target.text == "teh")
+        let undo = try await editor.replace(target, with: "the first")
+        #expect(host.text == prefix + "the first!")
+        _ = try await editor.replace(undo, with: target.text)
+        #expect(host.text == prefix + "teh!")
+    }
+
+    @Test func wholeFieldLimitUsesAllCharactersEvenWhenAXValueIsClipped() throws {
+        let host = FakeField(String(repeating: "文", count: 4_804))
+        host.clipValue = true
+        let editor = host.makeEditor()
+        #expect(throws: EditorError.tooLong(4_804)) { try editor.capture() }
+        host.text = String(repeating: "文", count: 3_360)
+        #expect(try editor.capture().text == host.text)
+        #expect(host.writes == 0)
+    }
+
+    @Test func changesBeyondThePrefixBlockWritesAndInvalidateSameSizeReplacements() async throws {
+        let host = FakeField("teh" + String(repeating: "a", count: 12_000),
+                             selection: NSRange(location: 0, length: 3))
+        host.clipValue = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.text += "!"
+        await expectFailure(.changed, editor, target, with: "the")
+        #expect(host.writes == 0)
+        let next = try editor.capture()
+        host.afterWriteRead = { $0.text = $0.text.dropLast() + "?" }
+        await expectFailure(.unexpectedResult, editor, next, with: "the")
+        #expect(host.text.hasSuffix("?"))
+        #expect(host.writes == 1)
+    }
+
+    @Test func rejectsGrowthBeyondRangeBudgetBeforeSelectingOrWriting() async throws {
+        let host = FakeField(String(repeating: "a", count: AccessibilityText.rangeLimit),
+                             selection: NSRange(location: 0, length: 1))
+        host.clipValue = true
+        let editor = host.makeEditor()
+        await expectFailure(.rejected, editor, try editor.capture(), with: "ab")
+        #expect(host.selectionWrites == 0 && host.writes == 0)
+    }
+
     @Test func selectionAndUndoPreserveSurroundingUnicode() async throws {
         let prefix = "🙋🏽‍♀️ e\u{301}\n"
         let suffix = "\n\nhttps://example.org "
@@ -484,6 +549,7 @@ private final class FakeField: AccessibilityAccess {
     var element = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
     var identifier = "example"
     var selectionMode: AccessibilitySelectionMode = .range
+    var clipValue = false
     var ignoreSelection = false
     var ignoreWrite = false
     var writes = 0
@@ -517,9 +583,19 @@ private final class FakeField: AccessibilityAccess {
             readBacks += 1
             try afterWriteRead?(self)
         } else if selectionWrites > 0 { afterSelectionRead?(self) }
+        var reported = text
+        if clipValue {
+            var bytes = text.utf8.prefix(10_000)
+            while String(validating: bytes, as: UTF8.self) == nil { bytes = bytes.dropLast() }
+            reported = String(decoding: bytes, as: UTF8.self)
+        }
+        let resolved = try AccessibilityText(reported) { range in
+            guard NSMaxRange(range) <= text.utf16.count else { return nil }
+            return (text as NSString).substring(with: range)
+        }
         return AccessibilityField(pid: 1, bundleIdentifier: identifier, element: element,
-                                  frame: nil, value: text, selection: selection,
-                                  selectionMode: selectionMode)
+                                  frame: nil, value: resolved.value, selection: selection,
+                                  readLimit: resolved.readLimit, selectionMode: selectionMode)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) {

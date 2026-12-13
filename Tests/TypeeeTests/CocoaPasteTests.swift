@@ -37,14 +37,19 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
         view.setAccessibilitySelectedTextRange(range)
     }
 
+    func pressPaste() {
+        // AppKit can enqueue the action and still return false. Never retry.
+        _ = item.accessibilityPerformPress()
+    }
+
     func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
         try field.check(read())
         try #require(board.name != .general)
         try #require(menu.item(at: 0) === item)
         let lease = try PasteboardLease.prepare(text, board: board)
-        // AppKit can enqueue a press and still return false. Dispatch only
-        // once and let the editor verify the actual change asynchronously.
-        _ = item.accessibilityPerformPress()
+        // Exercise the same target synchronously so scheduling a hidden
+        // AppKit menu cannot consume the editor's verification deadline.
+        menu.performActionForItem(at: 0)
         return lease
     }
 
@@ -58,6 +63,30 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
 
 @MainActor
 struct CocoaPasteTests {
+    @Test func accessibilityPressDeliversOnePasteToThePrivateMenu() async throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        try #require(board.name != .general)
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        try #require(board.setString("Fixture clipboard", forType: .string))
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 120))
+        view.isRichText = false
+        view.string = "Replace me"
+        let span = NSRange(location: 0, length: view.string.utf16.count)
+        view.setSelectedRange(span)
+        let field = CocoaPasteField(view: view, board: board)
+        let lease = try PasteboardLease.prepare("Replacement", board: board)
+        defer { _ = lease.restore() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        field.pressPaste()
+        while field.pressedRanges.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(field.pressedRanges == [span])
+        #expect(view.string == "Replacement")
+    }
+
     @Test(arguments: [false, true], [false, true])
     func replaceAndUndoInHiddenTextView(richText: Bool, selection: Bool) async throws {
         _ = NSApplication.shared
