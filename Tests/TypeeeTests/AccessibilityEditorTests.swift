@@ -327,6 +327,80 @@ struct AccessibilityEditorTests {
         #expect(host.writes == 1)
     }
 
+    @Test func textMarkerSnapshotValidatesUTF16BoundariesPrefixAndExactBytes() throws {
+        let reply = "👋 e\u{301} I like this a lot. This is one if the good design too"
+        let quoted = "\nOn 13 Dec 2026, Kevin wrote:\nHi Xinyang"
+        let full = reply + quoted
+        let start = "👋 e\u{301} ".utf16.count
+        let selected = "I like this a lot. This is one if the good design too"
+        let resolved = try TextMarkerSnapshot.resolve(
+            text: full, selected: selected,
+            startIndex: start, endIndex: start + selected.utf16.count,
+            prefixLength: start
+        )
+        #expect(resolved == NSRange(location: start, length: selected.utf16.count))
+        #expect(try TextMarkerSnapshot.resolve(
+            text: full, selected: selected,
+            startIndex: start, endIndex: start + selected.utf16.count,
+            prefixLength: nil
+        ) == resolved)
+        #expect(try TextMarkerSnapshot.resolve(
+            text: full, selected: "",
+            startIndex: full.utf16.count, endIndex: full.utf16.count,
+            prefixLength: full.utf16.count
+        ) == NSRange(location: full.utf16.count, length: 0))
+
+        #expect(throws: TextMarkerSnapshot.ValidationError.invalidSelection) {
+            try TextMarkerSnapshot.resolve(text: full, selected: "", startIndex: -1, endIndex: 0, prefixLength: nil)
+        }
+        #expect(throws: TextMarkerSnapshot.ValidationError.invalidSelection) {
+            try TextMarkerSnapshot.resolve(text: full, selected: "", startIndex: 5, endIndex: 3, prefixLength: nil)
+        }
+        #expect(throws: TextMarkerSnapshot.ValidationError.invalidValue) {
+            try TextMarkerSnapshot.resolve(text: full, selected: "", startIndex: 0, endIndex: full.utf16.count + 1, prefixLength: 0)
+        }
+        // Splits the leading surrogate pair or combining accent.
+        #expect(throws: TextMarkerSnapshot.ValidationError.invalidBoundary) {
+            try TextMarkerSnapshot.resolve(text: full, selected: "", startIndex: 1, endIndex: 2, prefixLength: 1)
+        }
+        #expect(throws: TextMarkerSnapshot.ValidationError.invalidBoundary) {
+            try TextMarkerSnapshot.resolve(text: full, selected: "", startIndex: 3, endIndex: 4, prefixLength: 3)
+        }
+        // Prefix length mismatch catches element-vs-document index drift even on a collapsed caret.
+        #expect(throws: TextMarkerSnapshot.ValidationError.inconsistentSelection) {
+            try TextMarkerSnapshot.resolve(text: full, selected: "", startIndex: start, endIndex: start, prefixLength: start + 1)
+        }
+        // Canonical-equivalent UTF-8 mismatch (NFD vs NFC) is rejected.
+        #expect(throws: TextMarkerSnapshot.ValidationError.inconsistentSelection) {
+            try TextMarkerSnapshot.resolve(text: "café", selected: "cafe\u{301}", startIndex: 0, endIndex: 4, prefixLength: 0)
+        }
+    }
+
+    @Test func textMarkerModeFixesMailSelectionPreservesQuoteAndRejectsModeSwitch() async throws {
+        let reply = "I like this a lot. This is one if the good design too"
+        let quoted = "\nOn 13 Dec 2026, Kevin wrote:\nHi Xinyang"
+        let host = FakeField(reply + quoted, selection: NSRange(location: 0, length: reply.utf16.count))
+        host.identifier = "com.apple.mail"
+        host.selectionMode = .textMarkers
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        #expect(target.isSelection && target.text == reply && target.bundleIdentifier == "com.apple.mail")
+
+        let fixed = "I like this a lot. This is one of the best designs too"
+        let after = try await editor.replace(target, with: fixed)
+        #expect(host.text == fixed + quoted)
+        #expect(host.selection == NSRange(location: fixed.utf16.count, length: 0))
+
+        // Undo selects the replaced range and restores the exact original reply.
+        _ = try await editor.replace(after, with: reply)
+        #expect(host.text == reply + quoted)
+
+        // Switching selection mode invalidates the captured snapshot.
+        let beforeSwitch = try editor.capture()
+        host.selectionMode = .range
+        await expectFailure(.cancelled, editor, beforeSwitch, with: fixed)
+    }
+
     private func expectFailure(_ expected: EditorError, _ editor: AccessibilityEditor,
                                _ target: EditorSnapshot, with text: String) async {
         do {
@@ -409,6 +483,7 @@ private final class FakeField: AccessibilityAccess {
     var selection: NSRange
     var element = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
     var identifier = "example"
+    var selectionMode: AccessibilitySelectionMode = .range
     var ignoreSelection = false
     var ignoreWrite = false
     var writes = 0
@@ -443,7 +518,8 @@ private final class FakeField: AccessibilityAccess {
             try afterWriteRead?(self)
         } else if selectionWrites > 0 { afterSelectionRead?(self) }
         return AccessibilityField(pid: 1, bundleIdentifier: identifier, element: element,
-                                  frame: nil, value: text, selection: selection)
+                                  frame: nil, value: text, selection: selection,
+                                  selectionMode: selectionMode)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) {

@@ -53,7 +53,8 @@ struct FocusRecoveryTests {
         #expect(!AttributeReadback.unlistedOptional(kAXSubroleAttribute, supported: listed))
         #expect(AttributeReadback.unlistedOptional(kAXSubroleAttribute, supported: [kAXRoleAttribute]))
         #expect(AttributeReadback.unlistedOptional(kAXSelectedTextRangesAttribute, supported: listed))
-        for key in [kAXIsEditableAttribute, kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXDOMIdentifierAttribute] {
+        for key in [kAXIsEditableAttribute, kAXEnabledAttribute, kAXPlaceholderValueAttribute,
+                    kAXDOMIdentifierAttribute, "AXEditableAncestor"] {
             #expect(AttributeReadback.unlistedOptional(key, supported: listed))
             #expect(!AttributeReadback.unlistedOptional(key, supported: listed + [key]))
         }
@@ -211,6 +212,7 @@ struct FocusRecoveryTests {
 
     @Test func adapterNamesDoNotExposeOtherAppIdentifiers() {
         #expect(EditorHost("com.apple.TextEdit") == .textEdit)
+        #expect(EditorHost("com.apple.mail") == .mail)
         #expect(EditorHost("com.apple.MobileSMS") == .messages)
         #expect(EditorHost("com.apple.iChat") == .messages)
         #expect(EditorHost("com.openai.codex") == .codex)
@@ -219,6 +221,7 @@ struct FocusRecoveryTests {
         #expect(EditorHost("com.tencent.xinWeChat") == .weChat)
         #expect(EditorHost("com.anysphere.sand.electron-helper") == .standard)
         #expect(EditorHost("com.apple.TextEdit.fake") == .standard)
+        #expect(EditorHost("com.apple.mail.fake") == .standard)
         #expect(EditorHost("other.private.application") == .standard)
     }
 }
