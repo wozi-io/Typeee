@@ -177,6 +177,48 @@ private func localClient(
     #expect(warmed.withLock { $0 } == [appleSettings().learningPrompt])
 }
 
+private final class FakeSession: Sendable {
+    let rules: String
+    let warmed = Mutex(0)
+    init(_ rules: String) { self.rules = rules }
+}
+
+@Test func prewarmedSessionIsHandedToOneMatchingFix() {
+    let slot = PrewarmedSession<FakeSession>()
+    let made = Mutex(0)
+    func prewarm(_ rules: String) {
+        slot.prewarm(rules: rules, make: { made.withLock { $0 += 1 }; return FakeSession($0) }) { session in
+            session.warmed.withLock { $0 += 1 }
+        }
+    }
+    prewarm("rules")
+    prewarm("rules")
+    // A second tap before any fix warms the same unused session again.
+    #expect(made.withLock { $0 } == 1)
+    let session = slot.take(rules: "rules")
+    #expect(session?.rules == "rules")
+    #expect(session?.warmed.withLock { $0 } == 2)
+    // Never handed to a second fix.
+    #expect(slot.take(rules: "rules") == nil)
+
+    // Known words or a literal tag change the rules. The fix makes its own session and the slot empties.
+    prewarm("rules")
+    #expect(slot.take(rules: "rules\n\nKnown words: Typeee") == nil)
+    #expect(slot.take(rules: "rules") == nil)
+
+    // New rules replace an unused session for old rules.
+    prewarm("old")
+    prewarm("new")
+    #expect(made.withLock { $0 } == 4)
+    #expect(slot.take(rules: "new")?.rules == "new")
+}
+
+@Test func prewarmedSessionExpires() {
+    let slot = PrewarmedSession<FakeSession>(lifetime: .zero)
+    slot.prewarm(rules: "rules", make: FakeSession.init) { _ in }
+    #expect(slot.take(rules: "rules") == nil)
+}
+
 @Test func appleAvailabilityAndFailureNeverFallBack() async {
     #expect(AppleProofreader.issue(for: .available) == nil)
     #expect(AppleProofreader.issue(for: .unavailable(.deviceNotEligible)) == .unsupported)

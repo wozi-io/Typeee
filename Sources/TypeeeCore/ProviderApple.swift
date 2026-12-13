@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import Synchronization
 
 public enum AppleModelIssue: String, Sendable {
     case unsupported = "This Mac doesn’t support Apple Intelligence."
@@ -27,6 +28,47 @@ private struct AppleCorrectionWithTerms {
     let terms: [String]
 }
 
+/// Keeps the session the first tap prewarmed so the fix can use it. A new session would process the
+/// instructions again, which measured about 90 ms slower. A session leaves this slot once and never
+/// comes back, so every fix starts with an empty transcript and none is kept after it.
+final class PrewarmedSession<Session: Sendable>: Sendable {
+    private struct Held: Sendable {
+        let rules: String
+        let session: Session
+        let since: ContinuousClock.Instant
+    }
+    private let held = Mutex<Held?>(nil)
+    private let lifetime: Duration
+
+    init(lifetime: Duration = .seconds(30)) {
+        self.lifetime = lifetime
+    }
+
+    private func fresh(_ held: Held?, for rules: String) -> Session? {
+        guard let held, held.rules == rules, ContinuousClock.now - held.since < lifetime else { return nil }
+        return held.session
+    }
+
+    /// Prewarms the unused session already held for these rules, or a new one. Warming under the lock
+    /// means a session the fix has taken is never touched again.
+    func prewarm(rules: String, make: (String) -> Session, warm: (Session) -> Void) {
+        held.withLock { held in
+            let session = fresh(held, for: rules) ?? make(rules)
+            warm(session)
+            held = Held(rules: rules, session: session, since: .now)
+        }
+    }
+
+    /// Hands over the held session only if it was prewarmed recently for exactly these rules.
+    /// Known words or a changed tag change the rules. The slot empties either way.
+    func take(rules: String) -> Session? {
+        held.withLock { held in
+            defer { held = nil }
+            return fresh(held, for: rules)
+        }
+    }
+}
+
 struct AppleProofreader: Sendable {
     typealias Output = (text: String, terms: [String])
     typealias Preview = @Sendable (String) -> Void
@@ -34,7 +76,13 @@ struct AppleProofreader: Sendable {
     var availability: @Sendable () -> AppleModelIssue? = { AppleProofreader.issue }
     var generate: @Sendable (ProofreadingInput, Preview?) async throws -> Output = live
     var warm: @Sendable (String) -> Void = { rules in
-        LanguageModelSession(model: SystemLanguageModel.default, instructions: rules).prewarm()
+        AppleProofreader.prewarmed.prewarm(rules: rules, make: AppleProofreader.makeSession) { $0.prewarm() }
+    }
+
+    static let prewarmed = PrewarmedSession<LanguageModelSession>()
+
+    private static func makeSession(_ rules: String) -> LanguageModelSession {
+        LanguageModelSession(model: SystemLanguageModel.default, instructions: rules)
     }
 
     static var issue: AppleModelIssue? { issue(for: SystemLanguageModel.default.availability) }
@@ -50,8 +98,8 @@ struct AppleProofreader: Sendable {
         }
     }
 
-    /// Load the model ahead of a likely fix. The model stays loaded after this session ends,
-    /// so the fix still gets its own. Runs off the caller's thread, which may be handling a key event.
+    /// Load the model and process the instructions ahead of a likely fix, which takes this session if
+    /// its instructions still match. Runs off the caller's thread, which may be handling a key event.
     @discardableResult
     func prewarm(rules: String) -> Task<Void, Never> {
         Task.detached(priority: .userInitiated) {
@@ -61,8 +109,9 @@ struct AppleProofreader: Sendable {
     }
 
     private static func live(_ input: ProofreadingInput, preview: Preview?) async throws -> Output {
-        // The system model runs on this Mac. Never retain a session's transcript across fixes.
-        let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: input.rules)
+        // The system model runs on this Mac. Each fix gets a session with no transcript and never
+        // reuses it: the one the first tap prewarmed for these exact rules, or a new one.
+        let session = prewarmed.take(rules: input.rules) ?? makeSession(input.rules)
         #if compiler(>=6.4)
         let options = GenerationOptions(samplingMode: .greedy)
         #else
