@@ -57,7 +57,9 @@ Each fix runs a fresh command in an empty directory. Typeee uses Codex's read-on
 
 ## Settings
 
-Open **Settings** from the menu bar to change the double-tap shortcut or turn on **Open at login**. Choose **Writing style** to edit your instructions, reset them or read the full prompt. **About & Updates** shows the version, privacy details and update options.
+Open **Settings** from the menu bar to change the double-tap shortcut or turn on **Open at login**. Choose **Writing style** to edit your instructions, reset them or read the full prompt.
+
+Choose **Check for Updates…** from the Typeee menu bar icon. Local builds open GitHub Releases. In distribution builds, **Settings → About & Updates** lets you turn automatic checks on or off.
 
 For troubleshooting, choose **Settings → Debug Log**. You can [save a local log](#local-activity-log), copy its path or delete it.
 

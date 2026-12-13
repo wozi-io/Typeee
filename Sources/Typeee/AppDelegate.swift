@@ -43,9 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.updates.start(whenIdle: { [weak self] in
             guard let self else { return false }
             return !locked && !model.working
-        }, refreshMenu: { [weak self] in
-            self?.lastIcon = nil
-            self?.refreshMenu()
         })
         #endif
         model.onChange = { [weak self] in
@@ -69,14 +66,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         center.addObserver(self, selector: #selector(resume), name: NSWorkspace.didWakeNotification, object: nil)
         checkAccess()
         refreshMenu()
-        if !model.complete { present() }
+        if !model.complete { present(automatically: true) }
         watch = Task {
             while !Task.isCancelled {
                 let interval = Access.pollInterval(visible: window?.isVisible == true, status: model.access)
                 do { try await Task.sleep(for: interval) } catch { break }
                 guard !locked else { continue }
                 checkAccess()
-                if startupNotice.shouldOpen(model.access, complete: model.complete, elapsed: .now - launched) { present() }
+                if startupNotice.shouldOpen(model.access, complete: model.complete, elapsed: .now - launched) {
+                    present(automatically: true)
+                }
             }
         }
     }
@@ -187,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func installEditingCommands() {
         let main = NSMenu()
         let application = NSMenu(title: "Typeee")
-        application.addItem(withTitle: "Settings…", action: #selector(present), keyEquivalent: ",").target = self
+        addSettingsCommands(to: application)
         application.addItem(withTitle: "Quit Typeee", action: #selector(quit), keyEquivalent: "q").target = self
         main.addItem(withTitle: "Typeee", action: nil, keyEquivalent: "").submenu = application
         let file = NSMenu(title: "File")
@@ -204,6 +203,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = main
     }
+
+    func addSettingsCommands(to menu: NSMenu) {
+        menu.addItem(withTitle: "Settings…", action: #selector(presentFromMenu), keyEquivalent: ",").target = self
+        #if TYPEEE_DISTRIBUTION
+        menu.addItem(model.updates.menuItem())
+        #else
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(openReleases), keyEquivalent: "").target = self
+        #endif
+    }
+
+    #if !TYPEEE_DISTRIBUTION
+    @objc private func openReleases() {
+        NSWorkspace.shared.open(URL(string: "https://github.com/wozi-io/Typeee/releases")!)
+    }
+    #endif
 
     private func refreshMenu() {
         let attention = model.access != .working
@@ -254,14 +268,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.addItem(.separator())
         }
         if attention {
-            add("Fix Typeee’s Access…", #selector(present))
+            add("Fix Typeee’s Access…", #selector(presentFromMenu))
             menu.addItem(.separator())
         }
         add(model.paused ? "Resume Typeee" : "Pause Typeee", #selector(pause))
-        add("Settings…", #selector(present), ",")
-        #if TYPEEE_DISTRIBUTION
-        if model.updates.reminder && !model.working { add("Update Available…", #selector(showUpdate)) }
-        #endif
+        addSettingsCommands(to: menu)
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         addDebugMenu(to: menu)
         #endif
@@ -304,10 +315,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     #endif
 
-    #if TYPEEE_DISTRIBUTION
-    @objc private func showUpdate() { model.updates.check() }
-    #endif
-
     @objc private func pause() {
         model.paused.toggle()
         if model.paused { listener.stop(); fixes.interrupt(silent: true) }
@@ -316,7 +323,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc private func quit() { NSApp.terminate(nil) }
 
-    @objc private func present() {
+    @objc private func presentFromMenu() {
+        // Let the status menu finish restoring focus before requesting it for Settings.
+        DispatchQueue.main.async { [weak self] in self?.present() }
+    }
+
+    private func present(automatically: Bool = false) {
         if model.complete { model.stage = .settings }
         if window == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 460),
@@ -327,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
             window.isRestorable = false
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.delegate = self
             let host = NSHostingView(rootView: RootView(model: model))
             host.sizingOptions = []
@@ -336,10 +349,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             resize()
             window.center()
         }
+        guard let window else { return }
         resize()
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
-        if model.stage == .practice, let field = model.practiceView { window?.makeFirstResponder(field) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        if automatically {
+            NSApp.activate()
+        } else {
+            // An accessory app can be visible without taking keyboard focus from the editor.
+            NSApp.activate(ignoringOtherApps: true)
+            if !NSApp.isActive { window.orderFrontRegardless() }
+        }
+        if model.stage == .practice, let field = model.practiceView { window.makeFirstResponder(field) }
     }
 
     private func resize() {

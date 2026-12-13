@@ -337,16 +337,7 @@ struct AboutSheet: View {
                 #if TYPEEE_DISTRIBUTION
                 if model.updates.unavailable {
                     Text("Updates unavailable").foregroundStyle(.secondary)
-                } else {
-                    Button(model.updates.reminder ? "View Update…" : "Check for Updates…") {
-                        model.updates.check()
-                    }
-                    .settingsButton()
-                    .disabled(model.working || !model.updates.canCheck)
                 }
-                #else
-                Link("Check for Updates…", destination: URL(string: "https://github.com/wozi-io/Typeee/releases")!)
-                    .settingsButton()
                 #endif
                 Spacer()
                 Button("Done") { dismiss() }.sheetAction().keyboardShortcut(.defaultAction)
