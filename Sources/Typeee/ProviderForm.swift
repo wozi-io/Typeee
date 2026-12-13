@@ -89,11 +89,17 @@ struct ProviderForm: View {
         }.labelsHidden().fixedSize()
     }
 
+    private var providerMenu: some View {
+        SettingsMenu(title: "AI provider", value: preset == .custom ? "Other" : preset.rawValue) {
+            picker.pickerStyle(.inline)
+        }
+    }
+
     private var setupForm: some View {
         VStack(spacing: 0) {
             Well {
                 Row("Provider") {
-                    picker
+                    providerMenu
                 }
                 if preset == .foundationModels {
                     Divider().padding(.horizontal, 10)
@@ -178,9 +184,7 @@ struct ProviderForm: View {
             HStack {
                 Text("AI provider").bold()
                 Spacer()
-                SettingsMenu(title: "AI provider", value: preset == .custom ? "Other" : preset.rawValue) {
-                    picker.pickerStyle(.inline)
-                }.disabled(loading != nil)
+                providerMenu.disabled(loading != nil)
             }.frame(height: 20)
             Text(destination).foregroundStyle(.settingsSecondary).padding(.top, 3)
             if preset == .foundationModels {
@@ -282,7 +286,7 @@ struct ProviderForm: View {
         } else if let loading {
             ProviderTestTimer()
             if setup {
-                Button("Stop") { loading.cancel() }.buttonStyle(.link)
+                Button("Stop") { loading.cancel() }.buttonStyle(.link).keyboardShortcut(.cancelAction)
             }
         } else if draft.kind.cli != nil {
             cliTimingHint
@@ -342,7 +346,7 @@ struct ProviderForm: View {
             if draft.keyFile != nil {
                 Button("Paste a Key") { draft.keyFile = nil; alert = nil }
             }
-        } label: { MenuChevron().contentShape(Rectangle()) }
+        } label: { MenuChevron(symbol: "chevron.down").contentShape(Rectangle()) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("Choose where the API key comes from")
             .accessibilityValue(draft.keyFile == nil ? "Pasted key" : "File")
@@ -462,8 +466,10 @@ private struct ProviderTestIndicator: View {
 }
 
 private struct MenuChevron: View {
+    // Up and down arrows pick a value. A single down arrow opens a menu of actions.
+    var symbol = "chevron.up.chevron.down"
     var body: some View {
-        Image(systemName: "chevron.up.chevron.down")
+        Image(systemName: symbol)
             .font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20)
             .background(.primary.opacity(0.085), in: Circle())
     }
