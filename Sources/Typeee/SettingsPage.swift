@@ -81,7 +81,7 @@ struct SettingsPage: View {
             }
             .padding(.horizontal, 20).padding(.top, 20)
             HStack(spacing: 12) {
-                Tile(size: 40)
+                Tile()
                 VStack(alignment: .leading, spacing: 3) {
                     Text(Self.version).bold()
                     Text(accessStatus).font(.system(size: 11, design: .rounded)).foregroundStyle(.settingsSecondary)
@@ -139,7 +139,7 @@ struct SettingsPage: View {
     private var accessStatus: String {
         switch model.access {
         case .working: "Can edit text in other apps"
-        case .shortcutUnavailable: "Shortcut unavailable"
+        case .shortcutUnavailable: "Can’t detect your shortcut"
         case .broken, .missing: "Can’t edit text in other apps"
         }
     }
@@ -149,7 +149,7 @@ struct SettingsPage: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .symbolRenderingMode(.multicolor).font(.system(size: 23)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(model.access == .shortcutUnavailable ? "Shortcut unavailable" : "Typeee can’t read your text")
+                Text(model.access == .shortcutUnavailable ? "Typeee can’t detect your shortcut" : "Typeee can’t read your text")
                     .bold()
                 Text(model.access == .broken && !model.relaunchFailed
                      ? "Turn Typeee’s access off and back on in System Settings. If that fails, relaunch Typeee, then restart your Mac."
@@ -158,7 +158,7 @@ struct SettingsPage: View {
                 HStack(spacing: 8) {
                     Button("Open System Settings", action: model.requestAccess).settingsButton()
                     Button("Relaunch Typeee") { model.relaunch?() }.settingsButton()
-                    if model.access == .missing && model.requestedAccess {
+                    if model.waitingForAccess {
                         Button("Show in Finder", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }.labelStyle(.iconOnly).settingsButton().help("Show Typeee in Finder")

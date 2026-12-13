@@ -68,14 +68,25 @@ enum AccessStatus: Equatable {
 
     var label: String {
         switch self {
-        case .missing: "Not allowed yet"
+        // Each is its own switch in System Settings. Setup names the one it needs.
+        case .missing, .shortcutUnavailable: "Not allowed yet"
         case .broken: "Can’t read other apps"
-        case .shortcutUnavailable: "Shortcut unavailable"
         case .working: "Allowed"
         }
     }
+
+    /// macOS allows Typeee, but this running copy can’t use the permission yet.
+    var needsRelaunch: Bool { self == .broken }
 }
-enum Stage { case permission, provider, practice, finished, settings }
+enum Stage: Int { case permission, provider, practice, finished, settings }
+
+/// What the keyboard in Setup shows. It follows the real key and never starts a fix.
+struct KeyFeedback: Equatable {
+    var down = false
+    var taps = 0
+    /// The first real key press ends the demonstration.
+    var used = false
+}
 
 /// One explicit sample, held only while the provider form displays it.
 struct ProviderTestResult {
@@ -123,15 +134,25 @@ final class AppModel {
     }
 
     static let sample = "Typeee fixes teh words you mistype, so you can keep you’re hands on the keybord."
-    var stage: Stage
+    static let mistakes = ["teh", "you’re", "keybord"]
+    var stage: Stage {
+        didSet {
+            guard stage != oldValue else { return }
+            movedBack = stage.rawValue < oldValue.rawValue
+            if stage == .practice { practiceKey = KeyFeedback() }
+        }
+    }
+    /// Setup slides the other way when it returns to an earlier step.
+    @ObservationIgnored private(set) var movedBack = false
+    var practiceKey = KeyFeedback()
     var access = AccessStatus.missing
-    var checkingAccess = false
     var requestedAccess = false
     var relaunchFailed = false
-    @ObservationIgnored var refreshAccess: (() -> Void)?
     @ObservationIgnored var relaunch: (() -> Void)?
 
     func receiveAccess(_ next: AccessStatus) {
+        // Input Monitoring is a second permission, so the user hasn’t been asked for it yet.
+        if (access == .shortcutUnavailable) != (next == .shortcutUnavailable), requestedAccess { requestedAccess = false }
         if access != next { access = next }
         if next == .working {
             if requestedAccess { requestedAccess = false }
@@ -142,19 +163,25 @@ final class AppModel {
         }
     }
 
-    func requestAccess() {
-        requestedAccess = true
-        if access == .shortcutUnavailable { Access.requestKeys() } else { Access.request() }
+    /// Asks macOS and opens System Settings. Tests replace it so that neither happens.
+    @ObservationIgnored var askForAccess: (AccessStatus) -> Void = {
+        if $0 == .shortcutUnavailable { Access.requestKeys() } else { Access.request() }
     }
 
-    var showRecovery: Bool { requestedAccess || access == .broken || access == .shortcutUnavailable }
+    func requestAccess() {
+        requestedAccess = true
+        askForAccess(access)
+    }
+
+    var waitingForAccess: Bool { requestedAccess && (access == .missing || access == .shortcutUnavailable) }
 
     var accessHelp: String {
         if relaunchFailed { return "Quit Typeee, then open it again from the same location." }
         switch access {
-        case .broken: return "macOS reports access is on, but Typeee can’t read other apps. Try relaunching Typeee."
-        case .shortcutUnavailable: return "Typeee can read other apps, but can’t detect your shortcut. Turn on Typeee in Input Monitoring, then relaunch it."
-        case .missing where requestedAccess:
+        case .broken: return "Access is on, but Typeee can’t use it yet. Relaunch it to pick up the change."
+        case .shortcutUnavailable where !requestedAccess:
+            return "Turn on Typeee under Input Monitoring in System Settings. If macOS asks, choose Quit & Reopen."
+        case .missing where requestedAccess, .shortcutUnavailable:
             return "If Typeee is already on, relaunch it. If access still fails, remove Typeee from the list and add this copy again."
         case .missing: return Access.guidance
         case .working: return "Typeee has access to other apps."
@@ -197,13 +224,26 @@ final class AppModel {
     var loginError: String?
     var dictionaryCount: Int?
 
-    func refreshDictionaryCount() {
-        dictionaryCount = try? vault.load(provider.identity).count
+    /// Look for old lists again after a switch. One kept for a server without a key
+    /// can only be found while that server is active.
+    @ObservationIgnored private var mergedFor: String?
+
+    func dictionary() throws -> Vocabulary {
+        if mergedFor != provider.identity {
+            try vault.mergeOldLists(of: Set(
+                Preset.allCases.map(\.defaults.identity) + credentials.identities() + [provider.identity]
+            ))
+            mergedFor = provider.identity
+        }
+        return try vault.load()
     }
 
-    func saveDictionary(_ words: Vocabulary, for identity: String) throws {
-        guard identity == provider.identity, !identity.isEmpty else { throw CredentialError.unavailable }
-        try vault.save(words, for: identity)
+    func refreshDictionaryCount() {
+        dictionaryCount = try? dictionary().count
+    }
+
+    func saveDictionary(_ words: Vocabulary) throws {
+        if words.count == 0 { try vault.clear() } else { try vault.save(words) }
         dictionaryCount = words.count
     }
     @ObservationIgnored var onDictionaryChange: (() -> Void)?
@@ -214,13 +254,17 @@ final class AppModel {
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored var close: (() -> Void)?
     @ObservationIgnored weak var practiceView: NSTextView?
+    /// Setup saved a provider since launch, so its key can be read again without surprising anyone.
+    @ObservationIgnored private(set) var connected = false
 
+    /// A new install starts with Apple’s model when this Mac can run it. A saved choice always wins.
     init(preferences: UserDefaults = AppModel.defaultPreferences, credentials: any CredentialStore = Keychain(),
-         wordsDirectory: URL? = nil) {
+         wordsDirectory: URL? = nil, appleReady: @autoclosure () -> Bool = ProviderClient.appleModelIssue == nil) {
         vault = VocabularyVault(credentials: credentials, directory: wordsDirectory)
         self.preferences = preferences
         self.credentials = credentials
-        let choice = Preset(rawValue: preferences.string(forKey: "preset") ?? "") ?? .openAI
+        let choice = Preset(rawValue: preferences.string(forKey: "preset") ?? "")
+            ?? (appleReady() ? .foundationModels : .openAI)
         let saved = preferences.data(forKey: "provider").flatMap {
             try? JSONDecoder().decode(ProviderSettings.self, from: $0)
         } ?? choice.defaults
@@ -256,11 +300,16 @@ final class AppModel {
         return try credentials.read(settings.identity)
     }
 
+    /// Sends the one-line sample. Tests replace it so that no request leaves the Mac.
+    @ObservationIgnored var sendSample: (String, ProviderSettings, String) async throws -> String = {
+        try await ProviderClient().correct($0, settings: $1, key: $2)
+    }
+
     func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> ProviderTestResult {
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
         let start = ContinuousClock.now
         let sample = "I recieved teh message."
-        let text = try await ProviderClient().correct(sample, settings: settings, key: key)
+        let text = try await sendSample(sample, settings, key)
         try Task.checkCancellation()
         let elapsed = start.duration(to: .now)
         guard text.lowercased().split(whereSeparator: { !$0.isLetter }) == ["i", "received", "the", "message"]
@@ -277,8 +326,13 @@ final class AppModel {
         }
         provider = settings
         preset = choice
+        connected = true
         if stage == .provider { stage = .practice }
         onChange?()
+    }
+
+    func changeProvider() {
+        if stage == .practice { stage = .provider }
     }
 }
 

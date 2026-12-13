@@ -1,17 +1,17 @@
 # Proofread on your Mac with Apple Foundation Models
 
-In Typeee, open **Settings → AI provider** and choose **Apple Foundation Models**. During first-time setup, choose it on the provider screen. You don't need an API key.
+In Typeee, open **Settings → AI provider** and choose **Apple Foundation Models**. During first-time setup, it's already selected if your Mac can run it. You don't need an API key.
 
-Click **Test**. Typeee uses the sample "I recieved teh message." When you see "I received the message." and the elapsed time, click **Connect**. Until you connect, your previous provider stays active for regular fixes.
+Click **Test**. Typeee uses the sample "I recieved teh message." When you see "I received the message." and the elapsed time, click **Connect**, or **Continue** during setup. Until you connect, your previous provider stays active for regular fixes.
 
 ## If Typeee says the model isn't ready
 
-Click **Setup Help** under **Apple Foundation Models** for offline instructions. Check the language first. Two settings can both say English and still use different variants.
+Click **Setup Help** under **Apple Foundation Models**, or **?** during setup, for offline instructions. Check the language first. Two settings can both say English and still use different variants.
 
 1. Open **System Settings → General → Language & Region**. Note the first language under **Preferred Languages**, including the variant in parentheses. Leave **Region** as it is.
 2. Open **System Settings → Siri**. On macOS 26, the pane is called **Apple Intelligence & Siri**. Typeee's **Siri Settings…** link opens this pane.
 3. Set **Language** in Siri to match the Mac's primary language. Changing **Voice** alone won't do this. If macOS also changes the voice, you can reselect your preferred voice.
-4. Return to Typeee. Click **Check Again**, or **Test** if the model is ready. Once the sample succeeds, click **Connect**.
+4. Return to Typeee. Click **Check Again**, or **Test** if the model is ready. Once the sample succeeds, click **Connect**, or **Continue** during setup.
 
 For example, on a Mac using **English (US)** with Siri set to **English (Singapore)**, choosing **English (United States)** for Siri made the model available. The Mac's region stayed Singapore and Siri stayed off on macOS 27. Use the variant that matches your own Mac.
 

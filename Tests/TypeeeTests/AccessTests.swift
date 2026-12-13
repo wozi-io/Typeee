@@ -51,18 +51,24 @@ struct AccessTests {
         #expect(model.stage == .permission)
         model.requestedAccess = true
         model.receiveAccess(.missing)
-        #expect(model.showRecovery)
+        #expect(model.waitingForAccess)
         model.receiveAccess(.shortcutUnavailable)
         #expect(model.stage == .permission)
+        // Input Monitoring is a second switch. Ask for it first, then wait for it the same way.
+        #expect(!model.waitingForAccess && !model.access.needsRelaunch)
+        #expect(SetupHeader.title(for: .permission, access: model.access) == "Allow Input Monitoring")
+        model.requestedAccess = true
+        model.receiveAccess(.shortcutUnavailable)
+        #expect(model.waitingForAccess)
         model.receiveAccess(.working)
         #expect(model.stage == .provider)
-        #expect(!model.showRecovery)
+        #expect(!model.waitingForAccess && !model.access.needsRelaunch)
         model.stage = .practice
         model.receiveAccess(.working)
         #expect(model.stage == .practice)
         model.receiveAccess(.broken)
         #expect(model.stage == .permission)
-        #expect(model.showRecovery)
+        #expect(model.access.needsRelaunch)
         preferences.set(true, forKey: "complete")
         model.stage = .settings
         model.receiveAccess(.missing)

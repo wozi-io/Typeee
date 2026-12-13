@@ -219,7 +219,7 @@ struct VisualTests {
         model.launchAtLogin = true
         let names = ["Aadhya", "Aarav", "Aditya", "Aiko", "Ainsley", "Akari", "Alina", "Amara", "Anika", "Anushka", "Arjun"]
         let vocabulary = try #require(Vocabulary(spellings: names))
-        try model.vault.save(vocabulary, for: Preset.openAI.defaults.identity)
+        try model.saveDictionary(vocabulary)
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let settingsHeight: CGFloat = 438
         #else
@@ -227,10 +227,10 @@ struct VisualTests {
         #endif
         let pages: [(String, Stage, AccessStatus, Preset, CGFloat)] = [
             ("permission", .permission, .missing, .openAI, 460),
-            ("permission-retry", .permission, .missing, .openAI, 460),
-            ("permission-checking", .permission, .missing, .openAI, 460),
+            ("permission-waiting", .permission, .missing, .openAI, 460),
             ("permission-broken", .permission, .broken, .openAI, 460),
             ("permission-shortcut", .permission, .shortcutUnavailable, .openAI, 460),
+            ("permission-shortcut-waiting", .permission, .shortcutUnavailable, .openAI, 460),
             ("provider", .provider, .working, .openAI, 460),
             ("provider-apple", .provider, .working, .foundationModels, 460),
             ("provider-codex", .provider, .working, .codex, 460),
@@ -244,7 +244,6 @@ struct VisualTests {
             ("settings-apple", .settings, .working, .foundationModels, settingsHeight),
             ("access-help", .settings, .broken, .openAI, settingsHeight + 120),
             ("access-retry", .settings, .missing, .openAI, settingsHeight + 120),
-            ("access-checking", .settings, .missing, .openAI, settingsHeight + 120),
             ("access-shortcut", .settings, .shortcutUnavailable, .openAI, settingsHeight + 120),
         ]
         for dark in [false, true] {
@@ -253,8 +252,7 @@ struct VisualTests {
             for (name, stage, access, preset, height) in pages {
                 model.stage = stage
                 model.access = access
-                model.requestedAccess = access != .working && name != "permission"
-                model.checkingAccess = name.hasSuffix("-checking")
+                model.requestedAccess = access != .working && name != "permission" && !name.hasSuffix("-shortcut")
                 model.preset = preset
                 model.provider = preset.defaults
                 if name == "bedrock-file" { model.provider.keyFile = NSHomeDirectory() + "/.config/example/providers.yaml" }
@@ -278,7 +276,16 @@ struct VisualTests {
                 window.setFrame(NSRect(origin: .zero, size: size), display: false)
                 try await Task.sleep(for: .milliseconds(35))
                 if stage == .finished {
-                    model.practiceView?.string = "Typeee fixes the words you mistype, so you can keep your hands on the keyboard."
+                    // Fix the sentence the way a correction does, while practice is still running.
+                    let field = try #require(model.practiceView)
+                    model.stage = .practice
+                    model.working = true
+                    field.replaceCharacters(in: NSRange(location: 0, length: field.string.utf16.count),
+                        with: "Typeee fixes the words you mistype, so you can keep your hands on the keyboard.")
+                    field.didChangeText()
+                    model.working = false
+                    model.stage = .finished
+                    try await Task.sleep(for: .milliseconds(700))
                 }
                 #expect(host.bounds.size == size)
                 try snapshot(host, to: output.appending(path: "\(name)-\(theme).png"))
@@ -312,7 +319,7 @@ struct VisualTests {
             log.delete()
             #endif
             try await renderSheet("dictionary", WordsSheet(model: model))
-            try await renderSheet("paste", PasteWordsSheet(provider: .openAI, existing: ["Aiko"],
+            try await renderSheet("paste", PasteWordsSheet(existing: ["Aiko"],
                 text: "Tanjong\nAiko\nTypeee\nKira42\nYūki") { _ in })
             for preset in Preset.allCases {
                 model.preset = preset
@@ -322,7 +329,9 @@ struct VisualTests {
                 if preset == .openRouter {
                     model.provider.model = "openai/gpt-4.1-mini"
                     model.provider.extraJSON = "{}"
+                    try model.saveDictionary(Vocabulary())
                     try await renderSheet("empty-dictionary", WordsSheet(model: model))
+                    try model.saveDictionary(vocabulary)
                 }
                 try await renderSheet("sheet-" + preset.rawValue, ProviderForm(model: model, setup: false))
                 if preset == .bedrock {
@@ -331,7 +340,7 @@ struct VisualTests {
                 }
             }
 
-            let help = NSHostingView(rootView: AppleModelHelp().background(Color(nsColor: .windowBackgroundColor)))
+            let help = NSHostingView(rootView: AppleModelHelp(finish: "Connect").background(Color(nsColor: .windowBackgroundColor)))
             let helpWindow = NSWindow(contentRect: NSRect(origin: .zero, size: help.fittingSize),
                                       styleMask: .borderless, backing: .buffered, defer: false)
             helpWindow.isReleasedWhenClosed = false
