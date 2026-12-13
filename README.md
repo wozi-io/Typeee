@@ -2,7 +2,7 @@
 
 Double-tap **Right Shift** to fix spelling and grammar in the app you're writing in. Double-tap again while **Fixed** is on screen to bring back your original text.
 
-[**Download for Mac**](https://github.com/wozi-io/Typeee/releases) · [Try it in your browser](https://typeee.com/#demo) · [Privacy](https://typeee.com/privacy.html) · [Report an issue](https://github.com/wozi-io/Typeee/issues)
+[**Download for Mac**](https://github.com/wozi-io/Typeee/releases/latest) · [Try it in your browser](https://typeee.com/#demo) · [Privacy](https://typeee.com/privacy.html) · [Report an issue](https://github.com/wozi-io/Typeee/issues)
 
 [![Typeee corrects a hurried message in place, from left to right. It fixes the spelling and grammar, adds a missing word and keeps “u” and “lol”. A second double-tap restores the original.](docs/fix-and-undo.gif)](https://typeee.com/#demo)
 
@@ -10,9 +10,11 @@ Double-tap **Right Shift** to fix spelling and grammar in the app you're writing
 
 You'll need an **Apple silicon Mac running macOS 26 or later**. Typeee is free and [open source](LICENSE). You don't need a Typeee account.
 
-1. Download the `.dmg` from [Releases](https://github.com/wozi-io/Typeee/releases). Open it, drag Typeee to Applications and launch it.
-2. Allow Accessibility access so Typeee can read and edit the focused field. Choose a proofreading model and try the shortcut on the practice text.
+1. Download the `.dmg` from the [latest release](https://github.com/wozi-io/Typeee/releases/latest). Open it, drag Typeee to Applications and launch it.
+2. Allow Accessibility access so Typeee can read and edit the focused field. If macOS also asks for Input Monitoring, allow it so the shortcut works. Choose a proofreading model and try the shortcut on the practice text.
 3. In your editor, select a passage or leave the cursor in the field to check the whole draft. Double-tap **Right Shift**. Keep writing to accept the changes. To undo, double-tap again or click **Undo** within five seconds.
+
+Coming from Typeee 1? Version 2 starts with fresh settings, so choose your provider and enter any key again. Your Typeee 1 settings stay on your Mac.
 
 Typeee lives in the menu bar. Open **Settings** to change the shortcut, add names to your personal dictionary or tell the model how you like to write.
 
