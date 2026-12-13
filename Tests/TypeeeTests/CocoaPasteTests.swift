@@ -37,19 +37,9 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
         view.setAccessibilitySelectedTextRange(range)
     }
 
-    /// The first AppKit menu action on a cold runner can take longer than
-    /// the editor's paste deadline. Prove the private menu and text view
-    /// are ready before starting the timed edit. Never retry a press.
-    func prepareFixture() async throws {
-        try #require(board.name != .general && view.string.isEmpty)
-        let deadline = ContinuousClock.now + .seconds(5)
+    func pressPaste() {
+        // AppKit can enqueue the action and still return false. Never retry.
         _ = item.accessibilityPerformPress()
-        while pressedRanges.isEmpty && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(pressedRanges == [NSRange(location: 0, length: 0)])
-        try #require(view.string == board.string(forType: .string))
-        pressedRanges.removeAll()
     }
 
     func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
@@ -57,9 +47,9 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
         try #require(board.name != .general)
         try #require(menu.item(at: 0) === item)
         let lease = try PasteboardLease.prepare(text, board: board)
-        // AppKit can enqueue a press and still return false. Dispatch only
-        // once and let the editor verify the actual change asynchronously.
-        _ = item.accessibilityPerformPress()
+        // Exercise the same target synchronously so scheduling a hidden
+        // AppKit menu cannot consume the editor's verification deadline.
+        menu.performActionForItem(at: 0)
         return lease
     }
 
@@ -73,6 +63,30 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
 
 @MainActor
 struct CocoaPasteTests {
+    @Test func accessibilityPressDeliversOnePasteToThePrivateMenu() async throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        try #require(board.name != .general)
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        try #require(board.setString("Fixture clipboard", forType: .string))
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 120))
+        view.isRichText = false
+        view.string = "Replace me"
+        let span = NSRange(location: 0, length: view.string.utf16.count)
+        view.setSelectedRange(span)
+        let field = CocoaPasteField(view: view, board: board)
+        let lease = try PasteboardLease.prepare("Replacement", board: board)
+        defer { _ = lease.restore() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        field.pressPaste()
+        while field.pressedRanges.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(field.pressedRanges == [span])
+        #expect(view.string == "Replacement")
+    }
+
     @Test(arguments: [false, true], [false, true])
     func replaceAndUndoInHiddenTextView(richText: Bool, selection: Bool) async throws {
         _ = NSApplication.shared
@@ -90,13 +104,12 @@ struct CocoaPasteTests {
         view.isAutomaticTextReplacementEnabled = false
         let original = "👋 Fix teh typo.\nKeep this line."
         let corrected = "👋 Fix the first typo.\nKeep this line."
+        view.string = original
         window.contentView = view
         window.makeFirstResponder(view)
-        let field = CocoaPasteField(view: view, board: board)
-        try await field.prepareFixture()
-        view.string = original
         let span = selection ? (original as NSString).range(of: "teh") : NSRange(location: 0, length: original.utf16.count)
         view.setSelectedRange(selection ? span : NSRange(location: NSMaxRange(span), length: 0))
+        let field = CocoaPasteField(view: view, board: board)
         let editor = AccessibilityEditor(access: field)
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
