@@ -151,7 +151,7 @@ struct PracticeTests {
             return ("the example", [])
         }
         defer { release.finish(); flow.interrupt(silent: true) }
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         flow.activityLog = ReplacementLog(directory: directory)
@@ -165,7 +165,7 @@ struct PracticeTests {
         try #require(field.string == partial)
         #expect(model.working)
         guard case .working = hud.state else { Issue.record("Expected the working indicator"); return }
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         #expect(!flow.activityLog.hasFile)
         #endif
         switch outcome {
@@ -185,7 +185,7 @@ struct PracticeTests {
         late?("stale preview ")
         await Task.yield()
         #expect(requests == 1)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let samples = try flow.activityLog.entries()
         if outcome != .success {
             #expect(samples.allSatisfy { $0.original == nil && $0.corrected == nil })
@@ -216,7 +216,7 @@ struct PracticeTests {
             #expect(field.string == "Try teh example 👋🏾")
             #expect(requests == 1)
             guard case .notice("Original restored") = hud.state else { Issue.record("No undo confirmation"); return }
-            #if TYPEEE_LOCAL_DIAGNOSTICS
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
             #expect(try flow.activityLog.entries().filter { $0.original != nil }.count == 1)
             #endif
         }
@@ -339,7 +339,7 @@ struct PracticeTests {
             requests += 1
             return ("the", [])
         }
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         flow.activityLog = ReplacementLog(directory: directory)
@@ -377,7 +377,7 @@ struct PracticeTests {
         #expect(field.string == "Try teh example 👋🏾")
         #expect(requests == 1)
         guard case .notice("Original restored") = (menuBarOnly ? flow.menuStatus : hud.state) else { Issue.record("No undo confirmation"); return }
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let samples = try flow.activityLog.entries()
         try #require(samples.count == 2)
         #expect(samples[0].event == "fix" && samples[1].event == "undo")

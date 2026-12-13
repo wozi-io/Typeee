@@ -84,7 +84,7 @@ struct PasteActionTests {
         let inserted = NSRange(location: target.location, length: corrected.utf16.count)
         field.selection = selected ? target : NSRange(location: NSMaxRange(target), length: 0)
         let editor = AccessibilityEditor(access: field)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         editor.debugLog = ReplacementLog(directory: scratch)
@@ -122,7 +122,7 @@ struct PasteActionTests {
         field.denyPaste = true
         if userMoved { field.movedCaret = NSRange(location: 1, length: 0) }
         let editor = AccessibilityEditor(access: field)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         editor.debugLog = ReplacementLog(directory: scratch)
@@ -146,7 +146,7 @@ struct PasteActionTests {
         board.setString("preexisting content", forType: .string)
         let field = DelayedPasteField(board: board)
         let editor = AccessibilityEditor(access: field)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         editor.debugLog = ReplacementLog(directory: scratch)
@@ -172,7 +172,7 @@ struct PasteActionTests {
         let field = DelayedPasteField(board: board, bundle: "org.example.editor")
         field.updateOnRead = .max
         let editor = AccessibilityEditor(access: field)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         editor.debugLog = ReplacementLog(directory: scratch)
@@ -195,7 +195,7 @@ struct PasteActionTests {
         let field = DelayedPasteField(board: board)
         field.updateOnRead = .max
         let editor = AccessibilityEditor(access: field)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         editor.debugLog = ReplacementLog(directory: scratch)

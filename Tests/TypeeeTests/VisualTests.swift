@@ -118,6 +118,11 @@ struct VisualTests {
         let names = ["Aadhya", "Aarav", "Aditya", "Aiko", "Ainsley", "Akari", "Alina", "Amara", "Anika", "Anushka", "Arjun"]
         let vocabulary = try #require(Vocabulary(spellings: names))
         try model.vault.save(vocabulary, for: Preset.openAI.defaults.identity)
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        let settingsHeight: CGFloat = 438
+        #else
+        let settingsHeight: CGFloat = 396
+        #endif
         let pages: [(String, Stage, AccessStatus, Preset, CGFloat)] = [
             ("permission", .permission, .missing, .openAI, 460),
             ("permission-retry", .permission, .missing, .openAI, 460),
@@ -133,12 +138,12 @@ struct VisualTests {
             ("custom", .provider, .working, .custom, 460),
             ("practice", .practice, .working, .openAI, 460),
             ("finished", .finished, .working, .openAI, 460),
-            ("settings", .settings, .working, .openAI, 396),
-            ("settings-apple", .settings, .working, .foundationModels, 396),
-            ("access-help", .settings, .broken, .openAI, 516),
-            ("access-retry", .settings, .missing, .openAI, 516),
-            ("access-checking", .settings, .missing, .openAI, 516),
-            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, 516),
+            ("settings", .settings, .working, .openAI, settingsHeight),
+            ("settings-apple", .settings, .working, .foundationModels, settingsHeight),
+            ("access-help", .settings, .broken, .openAI, settingsHeight + 120),
+            ("access-retry", .settings, .missing, .openAI, settingsHeight + 120),
+            ("access-checking", .settings, .missing, .openAI, settingsHeight + 120),
+            ("access-shortcut", .settings, .shortcutUnavailable, .openAI, settingsHeight + 120),
         ]
         for dark in [false, true] {
             let theme = dark ? "dark" : "light"
@@ -197,6 +202,13 @@ struct VisualTests {
             model.access = .working
             try await renderSheet("style", WritingStyleSheet(model: model))
             try await renderSheet("about", AboutSheet(model: model))
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+            let log = ReplacementLog(directory: output.appending(path: "Logs"), enabled: false)
+            try await renderSheet("log-off", DebugLogSheet(log: log))
+            log.setEnabled(true)
+            try await renderSheet("log-on", DebugLogSheet(log: log))
+            log.delete()
+            #endif
             try await renderSheet("dictionary", WordsSheet(model: model))
             try await renderSheet("paste", PasteWordsSheet(provider: .openAI, existing: ["Aiko"],
                 text: "Tanjong\nAiko\nTypeee\nKira42\nYūki") { _ in })

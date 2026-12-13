@@ -162,13 +162,13 @@ final class AccessibilityEditor {
         try snapshot.field.check(access.read())
     }
 
-    #if TYPEEE_LOCAL_DIAGNOSTICS
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     var debugLog = ReplacementLog.shared
     #endif
 
     func replace(_ snapshot: EditorSnapshot, with text: String,
                  allowWrite: @escaping @MainActor () -> Bool = { true }) async throws -> EditorSnapshot {
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         return try await debugLog.capture { try await self.replaceOnce(snapshot, with: text, allowWrite: allowWrite) }
         #else
         return try await replaceOnce(snapshot, with: text, allowWrite: allowWrite)

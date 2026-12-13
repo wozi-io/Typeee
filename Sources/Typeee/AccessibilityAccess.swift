@@ -416,7 +416,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             try limitTimeout(on: element)
             var result: CFTypeRef?
             var status = AXUIElementCopyAttributeValue(element, key as CFString, &result)
-            #if TYPEEE_LOCAL_DIAGNOSTICS
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
             if status != .success {
                 switch key {
                 case kAXFocusedUIElementAttribute: WriteTrace.note(.focusMissing, status: status)

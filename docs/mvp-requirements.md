@@ -10,9 +10,9 @@ Typeee v2 is a small Mac menu-bar app that does one thing. You double-tap a key,
 
 There is no window to type into, nothing happens while you type, and there is no Typeee account or server. Choose Apple Foundation Models for on-device proofreading, use an installed Codex CLI or Claude Code with its own sign-in, or connect directly to a server with your own credentials.
 
-**Privacy is a product requirement.** The public release writes no logs, sends no telemetry and never collects, stores or tracks usage data, even locally. Automatic word learning is off by default.
+**Privacy is a product requirement.** Typeee sends no telemetry. Local debug logging and automatic word learning are off by default in public releases.
 
-Local development builds with diagnostics save original and corrected text, timings and usage details together in [one local activity log](../README.md#local-activity-log). Public builds exclude these development tools.
+Users can opt in to [one local activity log](../README.md#local-activity-log) for troubleshooting. It contains original and corrected text, timings and diagnostic details. Development builds with diagnostics start with logging on.
 
 Typeee helps people who type quickly proofread English in chat and work apps.
 
@@ -57,7 +57,7 @@ These came from the owner and are treated as fixed. Section 11 explains one that
 | After the fix | Replace the text right away, then show "Fixed" and an Undo button for five seconds. |
 | Correction | Write what the author meant to say by default: fix mistakes, restore missing words and rebuild broken phrases, while keeping the author's voice. The user can customize the prompt to focus on specific areas. English first. |
 | Architecture | No Typeee server. Use the system model on this Mac or contact the selected provider directly. |
-| Privacy | No logging, telemetry or usage tracking in distributed builds. This applies to Typeee and bundled components. |
+| Privacy | No telemetry or usage tracking. Distributed builds save a local debug log only if the user turns it on. |
 | Personal dictionary | Save only explicitly starred words by default. Automatic learning requires the user to turn it on. Store spellings alone, without usage data. |
 | Providers | Apple Foundation Models on this Mac, Codex CLI, Claude Code, any OpenAI-compatible endpoint and Amazon Bedrock with a Bedrock API key. |
 | Licence | Free and open source, MIT, public repository `github.com/wozi-io/Typeee`. |
@@ -218,7 +218,7 @@ Why B6: macOS has been moving toward asking the user before an app reads the cli
 
 - **S3.** From macOS 27.3 the user can limit Typeee to specific apps, can choose to be asked every time, and sees a system indicator while Typeee controls another app [PL3]. Setup must say that Typeee needs access to each app the user writes in, and that "ask every time" makes it impractical. Typeee must behave sensibly when it has access to some apps and not others (section 5).
 - **S4.** Permission status is always visible in Settings and has three values: working, not granted, and granted but not working. The last one comes with recovery steps: switch the permission off and on again, relaunch Typeee, restart the Mac. There is one place in the code that decides this status, and it decides by trying a real read. Developers have reported macOS showing the permission as granted while reads return nothing [AF4][AF5], and that a running app does not always see a change until it is relaunched [AF3]. If setup is complete but Typeee still has no working access 10 seconds after launch, such as after an update, it opens Settings once.
-- **S5.** Settings is a single page with no tabs. It contains only: provider; trigger key; user instructions, with a reset and a view of the full prompt; personal dictionary and automatic learning (L9); launch at login; updates, including Check for Updates; and an About section with version, licence, a link to the repository and a privacy summary explaining the no-logging rule, what can be saved and which services receive requests (X1 to X6, X11).
+- **S5.** Settings is a single page with no tabs. It contains only: provider; trigger key; user instructions, with a reset and a view of the full prompt; personal dictionary and automatic learning (L9); launch at login; Debug Log; updates, including Check for Updates; and an About section with version, licence, a link to the repository and a privacy summary explaining the optional local log, what can be saved and which services receive requests (X1 to X6, X11).
 - **S6.** Provider fields.
   - Apple Foundation Models runs on this Mac without credentials. Show availability and offer to check again if macOS is preparing the model.
   - For Codex CLI and Claude Code, detect the command on the app's PATH or in common installation directories. Show its path or an installation link. Use the CLI's own sign-in. Offer the CLI default, model suggestions and a custom model ID. Test the selection before saving it.
@@ -227,7 +227,7 @@ Why B6: macOS has been moving toward asking the user before an app reads the cli
 
   One provider is active at a time. For servers, model names are typed in and Extra JSON is tucked under an Advanced disclosure, closed by default.
 - **S7.** The Base URL must use `https`. The only exception is a server on the same Mac (`localhost`, `127.0.0.1`, `::1`), which may use `http` and may have an empty key. If the user pastes a URL that already ends in `/chat/completions`, that ending is removed.
-- **S8.** The menu-bar icon has three looks: ready, working, needs attention. The menu has a status line (only when something is wrong), Pause or Resume, Settings, and Quit.
+- **S8.** The menu-bar icon has three looks: ready, working, needs attention. The menu has a status line (only when something is wrong), Pause or Resume, Settings, and Quit. Debug Log appears while logging is on or a log is available.
 - **S9.** The interface is in English only.
 
 ### 4.11 Distribution, updates and upgrading from v1
@@ -379,7 +379,7 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 | Model list for HTTP providers | Listing models differs between servers. Typing a name plus the Test button is enough. |
 | Other request formats (Anthropic or Gemini native), AWS credentials other than a Bedrock API key | OpenRouter covers most models. Each format is another thing to test. |
 | Per-app settings or exclusion lists | No evidence yet that they are needed. |
-| History of fixes; undo after the HUD has gone | The app's own ⌘Z covers most of it, and keeping text around is a privacy cost. |
+| Browsable correction history and undo after the HUD has gone | The editor’s own ⌘Z covers most cases. The optional diagnostic file is for troubleshooting only. |
 | Learned typo list, hand-written correction rules | v1 accumulated these one phrase at a time. The model plus the eval replaces them. Learned words (4.13) are different: names and jargon a model cannot know. |
 | Sending context (surrounding text, app name) to improve corrections | Privacy cost, and no evidence yet that it helps. |
 | "Fix and copy" for text that cannot be edited | A different feature. |
@@ -389,7 +389,7 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 | Interface translations | English only. |
 | Input methods mid-composition (for example Japanese or Chinese input) | Untested in the MVP. |
 | VoiceOver announcements for the HUD | Worth doing; not needed to release. |
-| Telemetry, analytics and crash reporting in any build; logs and usage statistics in public builds | The privacy principle applies even to anonymous, aggregate and device-only data (X4, X6). Local development builds keep one log on the Mac (X4a). |
+| Telemetry, analytics, crash reporting and usage statistics | Diagnostic entries stay on the Mac in the optional local log (X4a). |
 | Intel Macs; macOS older than 26 | v1 users are all on Apple silicon and macOS 26 or later. Nothing here needs macOS 26 specifically, so the minimum could be lowered later. |
 | An automated test app that stands in for other apps | Useful for catching regressions. Add it when the manual matrix becomes a burden. |
 
@@ -398,10 +398,10 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 - **X1. Where text goes.** With Apple Foundation Models the target text stays on this Mac. For server providers it goes only to the configured endpoint under S7. For CLI providers the installed command receives the passage, instructions and matching spellings. The CLI handles authentication, network traffic and its own diagnostics. There is no Typeee server.
 - **X2. What is sent.** Only what R3 lists.
 - **X3. Other network traffic.** Apart from provider requests, Typeee contacts GitHub only to check for and download updates, including GitHub's release asset redirects. GitHub can see request metadata such as the IP address and app version. Never send text, learned words, provider credentials or a system profile in update requests (V7).
-- **X4. No telemetry, and no logging in public builds.** No build has analytics, diagnostic uploads, crash reporting or tracking identifiers. Public builds write no application logs to files, the console or the macOS unified log, and have no switch to enable logging. Both rules cover bundled code such as the updater.
-- **X4a. Local development log.** `scripts/build-local.sh` includes a log unless it is run with `--no-diagnostics`. The log is one plain-text file on this Mac, `~/Library/Logs/Typeee-Local/activity.private.jsonl`, with the original and corrected text, timings, outcome and usage events. Only the owner can read it. It is excluded from backup and never uploaded, and the Debug Log menu can delete it. Setup and Settings must say that the build saves text. A distribution build that includes the log must fail to compile.
-- **X5. Temporary text.** Public builds never write the original, reply, clipboard contents or undo history to disk. Local development builds save only what X4a lists. Keep them in memory only as long as the current operation or HUD needs them, then discard them on completion, cancellation or failure. Use uncached provider requests without cookies. Only dictionary spellings permitted by L3 and L6 may persist from a fix.
-- **X6. No usage data.** Public builds never collect, store, transmit or aggregate statistics or histories of launches, fixes, undos, errors, apps used, timing, token use or word use. Even anonymous counters and local statistics are excluded. Discard temporary values when the current operation and its HUD finish. Local development builds keep this data only in the X4a log and never transmit it. Settings, Keychain credentials and the encrypted dictionary must contain no activity records.
+- **X4. No telemetry.** No build has analytics, diagnostic uploads, crash reporting or tracking identifiers. Typeee writes no correction data to the console or macOS unified log. Public builds start with local logging off.
+- **X4a. Local debug log.** Settings → Debug Log explains that the log contains original and corrected text, timings, outcomes and usage events in plain text. The switch persists across launches. Stable and beta builds use `~/Library/Logs/Typeee/activity.private.jsonl`. Development builds use `~/Library/Logs/Typeee-Local/activity.private.jsonl` and start with logging on unless built with `--no-diagnostics`, which omits the feature. Each file is owner-only, excluded from backup and never uploaded. Turning logging off stops new entries immediately and keeps the file. Users can open the log, show it in Finder, copy its path or delete it. Deleting it discards pending entries. If logging stays on, the next event starts a fresh file.
+- **X5. Temporary text.** Apart from the enabled X4a log and dictionary spellings permitted by L3 and L6, Typeee keeps original and corrected text, clipboard data and undo state only in memory. Discard them when the current operation or HUD finishes. Use uncached provider requests without cookies.
+- **X6. No usage tracking.** Never aggregate or transmit usage statistics. The enabled X4a log is the only place Typeee may record launches, fixes, undos, errors, editor details and timings. Settings, Keychain credentials and the encrypted dictionary must contain no activity records.
 - **X7. Keys.** API keys are stored in the macOS Keychain, on this Mac only, not synced to iCloud. They never appear in preference files or error messages. With a Bedrock key file (R5c), Typeee saves only the file's path and keeps no copy of the key.
 - **X8. Places Typeee will not read.** Password fields, anything while Secure Input is on, and terminals (G7). It never selects-all or copies unless G5 or G6 is satisfied.
 - **X9. Keyboard.** Typeee observes key events only to detect the trigger and to notice that the user has typed (T4). It never records keys.
@@ -414,12 +414,12 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 
 ## 8. Quality and speed
 
-Only the separate developer tools and controlled release tests measure quality and speed. The public app never samples real use. The release must meet the targets below.
+Use separate developer tools and controlled tests to evaluate quality and speed. The public app never samples writing for evaluation. The release must meet the targets below.
 
 ### The eval set
 
 - **Q1.** The eval set is a list of cases. Each case has an input, one or more acceptable outputs written by the owner, tags, and a list of pieces that must come back unchanged (URLs, code, names, emoji).
-- **Q2.** The owner can select private examples from the local development log or write them by hand. Review the proposed corrections before using them as acceptable outputs. Only invented test cases and aggregate test results may be committed. Keep private cases, outputs and judgments in a Git-ignored folder.
+- **Q2.** The owner can select private examples from the local debug log or write them by hand. Review the proposed corrections before using them as acceptable outputs. Only invented test cases and aggregate test results may be committed. Keep private cases, outputs and judgments in a Git-ignored folder.
 - **Q3.** Size (proposed): at least 200 cases, of which at least 150 are real and at least 50 are made up. Each tag below has at least 10 cases:
 
   light typos · badly mangled words · already correct · questions · requests and instructions, including text written as a prompt for an AI · URLs, email addresses and file paths · inline code or commands · emoji and slang · names and product terms · several lines or lists · very short (one to three words) · long (over 1,500 characters) · blunt or rude language · a few words of another language inside English.
@@ -464,7 +464,7 @@ Only the separate developer tools and controlled release tests measure quality a
 ### How it is measured
 
 - **Q8. Eval tool.** A separate command-line tool runs the prepared cases against a provider and model. It reports Q5 scores, response times and token counts for those tests. It shares the correction code with the app, reads keys from the environment and ships separately from the app. Run it before each release and after changes to the correction code. Commit only a dated summary of test results.
-- **Q9. Speed tests.** Use an external test harness with prepared text to time the steps in Q7. Test both the Accessibility and clipboard paths. Keep only the test summary. The release app has no code to measure usage.
+- **Q9. Speed tests.** Use an external test harness with prepared text to time the steps in Q7. Test both the Accessibility and clipboard paths. Keep only the test summary. The release app never aggregates usage statistics.
 - **Q10. Release check.** For at least seven days before release (proposed), the owner tries the candidate with each provider. Use the app matrix and prepared cases to check for false triggers, unintended sends, clipboard changes and text loss that Undo or ⌘Z cannot restore. Any such failure must be resolved before release. Do not tally everyday use.
 
 ## 9. Acceptance criteria
@@ -544,10 +544,10 @@ Other apps are best effort. Results for any that are tried are recorded but do n
 ### Privacy
 
 - **AC25.** Monitor v2 during setup, 20 fixes, an update check and an update download. Its only network destinations are the configured provider and the GitHub hosts serving the feed and release asset (X3).
-- **AC26.** On a public build, use distinctive test text and a test key. Exercise setup, successful fixes, undo, cancellations, errors, update checks and a restart. Inspect preferences, files, caches, Keychain, console and unified logs. The key appears only in Keychain. Typeee leaves no logs, text, usage counters or activity history. Verify the dictionary exceptions separately (AC41).
+- **AC26.** With logging off on a public build, use distinctive test text and a test key. Exercise setup, successful fixes, undo, cancellations, errors, update checks and a restart. Inspect preferences, files, caches, Keychain, console and unified logs. The key appears only in Keychain. Typeee leaves no logs, text, usage counters or activity history. Verify the dictionary exceptions separately (AC41).
 - **AC27.** The request body captured in a test contains only the fields in R3 to R5 and R8.
 - **AC28.** A search of the repository and its history finds no keys, certificates or real typing samples (X15).
-- **AC42.** Audit app code and dependencies for logging and tracking in debug and release builds. Public builds write no logs, and local development builds write only the X4a log. Inspect outbound requests during AC26. No build has telemetry calls, tracking identifiers, usage fields, analytics SDKs or crash reporters. The updater sends no system profile.
+- **AC42.** Verify X4a on a fresh public build and after a restart. Confirm that only an explicit opt-in starts logging, the log includes a synthetic fix and excludes credentials, and **Copy Path** identifies the file. Disable logging during a fix and verify no new entries appear. Verify deletion and isolation from the development log. Inspect outbound requests during AC26. No build has telemetry calls, tracking identifiers, usage fields, analytics SDKs or crash reporters. The updater sends no system profile.
 
 ### Learning words
 

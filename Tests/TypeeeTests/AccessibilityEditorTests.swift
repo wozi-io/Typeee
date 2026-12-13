@@ -335,7 +335,7 @@ struct AccessibilityEditorTests {
         } catch { #expect((error as? EditorError) == expected) }
     }
 
-    #if TYPEEE_LOCAL_DIAGNOSTICS
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     @Test func verifiedReplacementLogsOnlyStructuralDetails() async throws {
         try await checkDiagnostic([.matched, .verified], error: nil)
     }
@@ -417,7 +417,7 @@ private final class FakeField: AccessibilityAccess {
     var afterSelectionRead: ((FakeField) -> Void)?
     var afterWriteRead: ((FakeField) throws -> Void)?
 
-    #if TYPEEE_LOCAL_DIAGNOSTICS
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     private let scratch = FileManager.default.temporaryDirectory
         .appending(path: "Typeee-Diagnostic-\(UUID().uuidString)", directoryHint: .isDirectory)
 
@@ -426,7 +426,7 @@ private final class FakeField: AccessibilityAccess {
 
     func makeEditor() -> AccessibilityEditor {
         let editor = AccessibilityEditor(access: self)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         editor.debugLog = ReplacementLog(directory: scratch)
         #endif
         return editor

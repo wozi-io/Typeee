@@ -82,7 +82,7 @@ struct CocoaPasteTests {
         view.setSelectedRange(selection ? span : NSRange(location: NSMaxRange(span), length: 0))
         let field = CocoaPasteField(view: view, board: board)
         let editor = AccessibilityEditor(access: field)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         editor.debugLog = ReplacementLog(directory: scratch)

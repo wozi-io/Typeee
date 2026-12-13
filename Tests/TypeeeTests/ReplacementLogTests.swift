@@ -1,11 +1,94 @@
-#if TYPEEE_LOCAL_DIAGNOSTICS
-import Foundation
+#if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+import AppKit
 import ApplicationServices
 import Testing
 @testable import Typeee
 
 @MainActor
 struct ReplacementLogTests {
+    @Test func appPreferencesControlOnlyThisBuildsLog() async throws {
+        let suite = "Typeee.LogTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appending(path: suite)
+        defer {
+            preferences.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        #if TYPEEE_DISTRIBUTION
+        let bundle = "io.wozi.typeee-mac"
+        let folder = "Typeee"
+        #else
+        let bundle = "io.wozi.typeee-mac.local"
+        let folder = "Typeee-Local"
+        #endif
+        func launch() -> ReplacementLog {
+            ReplacementLog.forApp(bundleID: bundle, preferences: preferences, logs: root)
+        }
+        let log = launch()
+        #expect(log.file == root.appending(path: folder + "/activity.private.jsonl"))
+        #if TYPEEE_DISTRIBUTION
+        #expect(!log.isEnabled)
+        #else
+        #expect(log.isEnabled)
+        log.setEnabled(false)
+        #endif
+        log.event(.launched)
+        log.event(.permissionGranted)
+        let result = await log.capture(.fix) {
+            #expect(WriteTrace.current == nil)
+            WriteTrace.note(.accepted)
+            return "the"
+        }
+        #expect(result == "the")
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+
+        log.setEnabled(true)
+        #expect(log.hasFile)
+        #expect(launch().isEnabled)
+        let fixture = ReplacementLog.forApp(bundleID: "io.wozi.typeee.ax-fixture", preferences: preferences, logs: root)
+        #expect(!fixture.isEnabled)
+        #expect(fixture.file != log.file)
+        await log.capture(.fix) {
+            WriteTrace.current?.entry.original = "teh"
+            WriteTrace.current?.entry.corrected = "the"
+            WriteTrace.current?.entry.outcome = .applied
+        }
+        log.setEnabled(false)
+        let reopened = launch()
+        #expect(!reopened.isEnabled && reopened.hasFile)
+        reopened.event(.launched)
+        await reopened.capture(.undo) { WriteTrace.note(.restored) }
+        let entries = try reopened.entries()
+        #expect(entries.map(\.event) == ["event", "fix"])
+        #expect(entries.last?.original == "teh" && entries.last?.corrected == "the")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(reopened.copyPath(to: board))
+        #expect(board.string(forType: .string) == log.file.path)
+        reopened.delete()
+        #expect(!reopened.hasFile && !launch().isEnabled)
+        #expect(!reopened.copyPath(to: board))
+    }
+
+    @Test func togglingOrDeletingDuringAFixDiscardsThePendingEntry() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = ReplacementLog(directory: root)
+        await log.capture(.fix) {
+            WriteTrace.current?.entry.original = "discard"
+            log.setEnabled(false)
+            log.setEnabled(true)
+        }
+        #expect(try log.entries().map(\.event) == ["event"])
+        await log.capture(.fix) {
+            log.delete()
+            WriteTrace.current?.entry.original = "discard"
+        }
+        #expect(!log.hasFile)
+        log.event(.launched)
+        #expect(try log.entries().map(\.event) == ["launch"])
+    }
+
     @Test func historyPersistsAcrossAttemptsAndLaunches() async throws {
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
