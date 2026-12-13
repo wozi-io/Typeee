@@ -4,15 +4,15 @@
         <title>Typeee</title>
         <item>
             <title>2.0.0</title>
-            <pubDate>Sun, 13 Dec 2026 11:29:11 +0000</pubDate>
+            <pubDate>Sun, 13 Dec 2026 13:50:23 +0000</pubDate>
             <link>https://github.com/wozi-io/Typeee/</link>
             <sparkle:channel>test</sparkle:channel>
             <sparkle:minimumAutoupdateVersion>19</sparkle:minimumAutoupdateVersion>
-            <sparkle:version>36</sparkle:version>
+            <sparkle:version>37</sparkle:version>
             <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p><strong>Typeee 2.0.0 Beta 36</strong> is a prerelease for testing. Installing it replaces your current copy.</p>
+            <description><![CDATA[<p><strong>Typeee 2.0.0 Beta 37</strong> is a prerelease for testing. Installing it replaces your current copy.</p>
 <h2>Typeee 2.0.0</h2>
 <p>Typeee proofreads directly in the field where you write. Select a passage, or leave the selection empty to check the whole field, then double-tap Right Shift. In supported editors, corrections appear as they're ready. To restore the original, click Undo or double-tap again while the Fixed message is visible.</p>
 <h3>Before you install</h3>
@@ -28,7 +28,7 @@
 <p>Typeee checks GitHub for updates by default and asks before installing. You can turn off automatic checks in Settings.</p>
 <p>For help, contact <a href="mailto:typeee@wozi.io">typeee@wozi.io</a>.</p>
 ]]></description>
-            <enclosure url="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.36/Typeee-2.0.0-beta.36.dmg" length="2386457" type="application/octet-stream" sparkle:edSignature="3MUDcWI0nnhTS7kAwRC0hX7um2AMiPMJs+RYVxwGA5UPJ7CfuE8+VCGD+Gk/Ts6y2PnxNAa26fXoIj/tc0KaDg=="/>
+            <enclosure url="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.37/Typeee-2.0.0-beta.37.dmg" length="2389278" type="application/octet-stream" sparkle:edSignature="ElVmCqGwSA4K34EByT3RZlmjbOvNUmyyC/W7tzQDhJiwp80aBP8YBUvgsh5k1oAmaeFpLEe+62R/RtNi083+Bg=="/>
         </item>
     </channel>
 </rss>
