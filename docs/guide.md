@@ -72,9 +72,11 @@ When enabled, the [local activity log](#local-activity-log) records `First inlin
 
 ## Privacy and editing limits
 
+Typeee never asks you to create a Typeee account or share your email address with us. Our [privacy principle](privacy.md) explains what we keep out of Typeee's systems.
+
 With **Apple Foundation Models**, Typeee creates a fresh on-device session for each fix. The text, instructions and matching spelling hints stay on your Mac. After the system model downloads, proofreading works offline. If the model is unavailable or declines the request, Typeee stops. It never switches to a cloud provider automatically.
 
-With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matching spellings to the installed program through standard input. The CLI sends requests to its provider. Typeee requests a temporary session and leaves authentication to the CLI. The CLI's own diagnostics and the provider's retention policy still apply. Each CLI has a separate Typeee dictionary shared across its models and sign-ins.
+With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matching spellings to the installed program through standard input. The CLI sends requests to its provider. Typeee requests a temporary session and leaves authentication to the CLI. The CLI's own diagnostics and the provider's retention policy still apply.
 
 When you choose a server, Typeee sends the target text, instructions and any matching spelling hints directly to that server. That provider's terms and account settings govern what it retains. OpenRouter supports requiring zero data retention through the account or individual request options. Keep credentials in the key field. Extra request options and your writing instructions are stored as ordinary settings.
 
