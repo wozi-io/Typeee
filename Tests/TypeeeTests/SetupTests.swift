@@ -78,8 +78,11 @@ struct SetupTests {
     }()
 
     @Test func returnTestsThenContinuesAndEscapeStops() async throws {
-        let setup = try SetupWindow(appleReady: true)
+        let setup = try SetupWindow()
         defer { setup.close() }
+        // Needs no key, and unlike Apple's model it looks the same on every Mac.
+        setup.model.provider = Preset.codex.defaults
+        setup.model.preset = .codex
         var sent = 0, stopped = 0
         setup.model.sendSample = { _, _, _ in
             sent += 1
@@ -98,7 +101,7 @@ struct SetupTests {
         #expect(setup.model.stage == .provider)
         #expect(await setup.press(setup.pressReturn) { setup.model.stage == .practice })
         #expect(sent == 2)
-        #expect(setup.model.preset == .foundationModels)
+        #expect(setup.model.preset == .codex)
     }
 
     @Test func returnAsksForAccessAndSetupContinuesByItself() async throws {
