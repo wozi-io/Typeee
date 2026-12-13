@@ -43,6 +43,11 @@ struct EditorSnapshot {
     fileprivate let target: NSRange
 }
 
+enum AccessibilitySelectionMode: Equatable {
+    case range
+    case textMarkers
+}
+
 struct AccessibilityField {
     let pid: pid_t
     let bundleIdentifier: String
@@ -51,6 +56,20 @@ struct AccessibilityField {
     let value: String
     var selection: NSRange
     var readLimit: Int? = nil
+    let selectionMode: AccessibilitySelectionMode
+
+    init(pid: pid_t, bundleIdentifier: String, element: AXUIElement, frame: NSRect?,
+         value: String, selection: NSRange, readLimit: Int? = nil,
+         selectionMode: AccessibilitySelectionMode = .range) {
+        self.pid = pid
+        self.bundleIdentifier = bundleIdentifier
+        self.element = element
+        self.frame = frame
+        self.value = value
+        self.selection = selection
+        self.readLimit = readLimit
+        self.selectionMode = selectionMode
+    }
 
     /// AX offsets count UTF-16 units. A host may report a range that splits
     /// an emoji or accent. Range(_:in:) alone can round an invalid offset.
@@ -65,6 +84,7 @@ struct AccessibilityField {
 
     func check(_ current: Self) throws {
         guard current.pid == pid, current.bundleIdentifier == bundleIdentifier,
+              current.selectionMode == selectionMode,
               CFEqual(current.element, element) else { throw EditorError.cancelled }
         // Swift's String equality accepts canonically equivalent but differently encoded text.
         guard current.selection == selection, current.value.utf8.elementsEqual(value.utf8) else {

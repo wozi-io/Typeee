@@ -5,6 +5,7 @@ import Carbon.HIToolbox
 /// Closed categories keep arbitrary app names and identifiers out of the log.
 enum EditorHost: String {
     case textEdit = "textedit"
+    case mail = "mail"
     case weChat = "wechat"
     case grokBot = "grokbot"
     case messages, codex, paseo, standard
@@ -12,6 +13,7 @@ enum EditorHost: String {
     init(_ identifier: String) {
         switch identifier.lowercased() {
         case "com.apple.textedit": self = .textEdit
+        case "com.apple.mail": self = .mail
         case "com.apple.mobilesms", "com.apple.ichat": self = .messages
         case "com.openai.codex": self = .codex
         case "sh.paseo.desktop": self = .paseo

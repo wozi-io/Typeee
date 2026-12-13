@@ -118,10 +118,55 @@ enum AttributeReadback {
     static let optionalKeys: Set<String> = [
         kAXSubroleAttribute, kAXSelectedTextRangesAttribute, kAXIsEditableAttribute,
         kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXDOMIdentifierAttribute,
+        TextMarkerAttribute.editableAncestor,
     ]
 
     static func unlistedOptional(_ key: String, supported: [String]) -> Bool {
         optionalKeys.contains(key) && supported.contains(kAXRoleAttribute) && !supported.contains(key)
+    }
+}
+
+private enum TextMarkerAttribute {
+    static let webAreaRole = "AXWebArea"
+    static let editableAncestor = "AXEditableAncestor"
+    static let selectedRange = "AXSelectedTextMarkerRange"
+    static let startMarker = "AXStartTextMarker"
+    static let endMarker = "AXEndTextMarker"
+    static let rangeForElement = "AXTextMarkerRangeForUIElement"
+    static let elementForMarker = "AXUIElementForTextMarker"
+    static let stringForRange = "AXStringForTextMarkerRange"
+    static let lengthForRange = "AXLengthForTextMarkerRange"
+    static let indexForMarker = "AXIndexForTextMarker"
+    static let markerForIndex = "AXTextMarkerForIndex"
+}
+
+/// Validates WebKit text-marker reads against the document's UTF-16 boundaries.
+enum TextMarkerSnapshot {
+    enum ValidationError: Error, Equatable {
+        case invalidSelection
+        case invalidValue
+        case invalidBoundary
+        case inconsistentSelection
+    }
+
+    static func resolve(text: String, selected: String, startIndex: Int, endIndex: Int,
+                        prefixLength: Int?) throws(ValidationError) -> NSRange {
+        guard startIndex >= 0, endIndex >= startIndex else { throw .invalidSelection }
+        let length = endIndex - startIndex
+        guard startIndex <= text.utf16.count, length <= text.utf16.count - startIndex else {
+            throw .invalidValue
+        }
+        let range = NSRange(location: startIndex, length: length)
+        guard let indices = AccessibilityField.exactRange(range, in: text) else {
+            throw .invalidBoundary
+        }
+        if let prefixLength, prefixLength != startIndex {
+            throw .inconsistentSelection
+        }
+        guard text[indices].utf8.elementsEqual(selected.utf8) else {
+            throw .inconsistentSelection
+        }
+        return range
     }
 }
 
@@ -247,26 +292,56 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
     private func read(capturing: Bool, budget: TimeInterval = 0.5) throws -> AccessibilityField {
         let request = Request(budget: budget)
         let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
-        let setRange = try request.canSelect(on: element)
-        if capturing {
-            WriteTrace.detail(.capabilities, .canSetRange(setRange), .host(EditorHost(identifier)))
+        let selectionMode: AccessibilitySelectionMode
+        if try request.canSelect(on: element) {
+            selectionMode = .range
+        } else if try request.canSelectMarkers(on: element) {
+            selectionMode = .textMarkers
+        } else {
+            if capturing {
+                WriteTrace.detail(.capabilities, .canSetRange(false), .host(EditorHost(identifier)))
+            }
+            throw EditorError.rejected
         }
-        guard setRange else { throw EditorError.rejected }
-        if let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
+        if capturing {
+            WriteTrace.detail(.capabilities, .canSetRange(true), .host(EditorHost(identifier)))
+        }
+        if selectionMode == .range,
+           let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
            ranges.count > 1 { throw EditorError.unsupported }
-        let (text, range) = try request.contents(of: element, only: allowedApplication)
+        let value: String
+        let range: NSRange
+        let readLimit: Int?
+        switch selectionMode {
+        case .range:
+            let (text, selected) = try request.contents(of: element, only: allowedApplication)
+            value = text.value
+            range = selected
+            readLimit = text.readLimit
+        case .textMarkers:
+            let (text, selected) = try request.markerContents(of: element)
+            value = text
+            range = selected
+            readLimit = nil
+        }
         let frame = try? request.windowFrame(of: element)
         guard request.remaining > 0 else { throw EditorError.unreadable }
         guard ForegroundApplication.currentPID == pid,
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         return AccessibilityField(pid: pid, bundleIdentifier: identifier, element: element,
-                                  frame: frame, value: text.value, selection: range, readLimit: text.readLimit)
+                                  frame: frame, value: value, selection: range,
+                                  readLimit: readLimit, selectionMode: selectionMode)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
-        var span = CFRange(location: range.location, length: range.length)
-        guard let value = AXValueCreate(.cfRange, &span) else { throw EditorError.rejected }
-        try set(kAXSelectedTextRangeAttribute, value: value, in: field)
+        switch field.selectionMode {
+        case .range:
+            var span = CFRange(location: range.location, length: range.length)
+            guard let value = AXValueCreate(.cfRange, &span) else { throw EditorError.rejected }
+            try set(kAXSelectedTextRangeAttribute, value: value, in: field)
+        case .textMarkers:
+            try selectMarkers(range, in: field)
+        }
     }
 
     func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
@@ -347,6 +422,45 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         guard result == .success else { throw EditorError.rejected }
     }
 
+    private func selectMarkers(_ range: NSRange, in field: AccessibilityField) throws {
+        let request = Request()
+        let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
+        guard pid == field.pid, identifier == field.bundleIdentifier, CFEqual(field.element, element) else {
+            throw EditorError.cancelled
+        }
+        let (text, currentRange) = try request.markerContents(of: element)
+        guard currentRange == field.selection, text.utf8.elementsEqual(field.value.utf8) else {
+            throw EditorError.changed
+        }
+        guard let expectedIndices = AccessibilityField.exactRange(range, in: text),
+              let startMarker = try request.textMarker(forIndex: range.location, on: element) else {
+            throw EditorError.rejected
+        }
+        let endOffset = NSMaxRange(range)
+        let endMarker: AXTextMarker
+        if range.length == 0 {
+            endMarker = startMarker
+        } else {
+            guard let resolved = try request.textMarker(forIndex: endOffset, on: element) else {
+                throw EditorError.rejected
+            }
+            endMarker = resolved
+        }
+        let markerRange = AXTextMarkerRangeCreate(kCFAllocatorDefault, startMarker, endMarker)
+        guard try request.index(for: startMarker, on: element) == range.location,
+              try (range.length == 0 || request.index(for: endMarker, on: element) == endOffset),
+              let preview = try request.string(for: markerRange, on: element),
+              text[expectedIndices].utf8.elementsEqual(preview.utf8) else {
+            throw EditorError.rejected
+        }
+        guard ForegroundApplication.currentPID == pid,
+              !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
+        try request.limitTimeout(on: element)
+        let result = AXUIElementSetAttributeValue(element, TextMarkerAttribute.selectedRange as CFString, markerRange)
+        WriteTrace.note(.axSelect, status: result)
+        guard result == .success else { throw EditorError.rejected }
+    }
+
     @MainActor
     private struct Request {
         private let deadline: TimeInterval
@@ -402,11 +516,10 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 WriteTrace.note(.changedFocus)
                 throw EditorError.cancelled
             }
-            try checkContext(element, host: host)
-            return element
+            return try checkContext(element, owner: pid, host: host)
         }
 
-        private func checkContext(_ element: AXUIElement, host: EditorHost) throws {
+        private func checkContext(_ element: AXUIElement, owner pid: pid_t, host: EditorHost) throws -> AXUIElement {
             var node = element
             // Bound traversal for deep web accessibility trees and malformed parent cycles.
             for level in 0..<8 {
@@ -421,15 +534,27 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 let subrole = try attribute(kAXSubroleAttribute, of: node) as? String
                 if role == kAXSecureTextFieldSubrole || subrole == kAXSecureTextFieldSubrole { throw EditorError.secure }
                 if level == 0 {
-                    try AccessibilityPolicy.checkRole(role, subrole: subrole,
-                        editable: attribute(kAXIsEditableAttribute, of: node) as? Bool,
-                        enabled: attribute(kAXEnabledAttribute, of: node) as? Bool)
+                    let editable = try attribute(kAXIsEditableAttribute, of: node) as? Bool
+                    let enabled = try attribute(kAXEnabledAttribute, of: node) as? Bool
+                    do {
+                        try AccessibilityPolicy.checkRole(role, subrole: subrole,
+                                                          editable: editable, enabled: enabled)
+                    } catch EditorError.unsupported where editable != false && enabled != false {
+                        guard let resolved = try editableTextMarkerTarget(for: node, owner: pid) else {
+                            throw EditorError.unsupported
+                        }
+                        if !CFEqual(resolved, node) {
+                            try checkLeafSafety(node)
+                            try checkAncestors(resolved)
+                            return resolved
+                        }
+                    }
                     // TextEdit's native document view has no embedded terminal.
                     // Accessing its optional ancestor metadata can
                     // fail even when the document's text API is available.
                     if host == .textEdit && role == kAXTextAreaRole {
                         WriteTrace.note(.axDocument)
-                        return
+                        return element
                     }
                 }
                 let labels = try [
@@ -449,6 +574,114 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                       CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
                 node = parent as! AXUIElement
             }
+            return element
+        }
+
+        private func checkAncestors(_ element: AXUIElement) throws {
+            var node = element
+            for level in 0..<8 {
+                let role = try attribute(kAXRoleAttribute, of: node) as? String
+                if role == kAXWindowRole || role == kAXApplicationRole {
+                    guard level > 0 else {
+                        WriteTrace.note(.focusContainer)
+                        throw EditorError.unfocused
+                    }
+                    break
+                }
+                let subrole = try attribute(kAXSubroleAttribute, of: node) as? String
+                if role == kAXSecureTextFieldSubrole || subrole == kAXSecureTextFieldSubrole {
+                    throw EditorError.secure
+                }
+                let labels = try [
+                    role, subrole,
+                    attribute(kAXRoleDescriptionAttribute, of: node) as? String,
+                    attribute(kAXDescriptionAttribute, of: node) as? String,
+                    attribute(kAXIdentifierAttribute, of: node) as? String,
+                ]
+                try AccessibilityPolicy.checkMetadata(labels)
+                if level == 0 {
+                    try AccessibilityPolicy.checkSensitiveField(labels + [
+                        attribute(kAXPlaceholderValueAttribute, of: node) as? String,
+                        attribute(kAXDOMIdentifierAttribute, of: node) as? String,
+                    ])
+                }
+                guard let parent = try attribute(kAXParentAttribute, of: node),
+                      CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+                node = parent as! AXUIElement
+            }
+        }
+
+        private func checkLeafSafety(_ element: AXUIElement) throws {
+            let role = try attribute(kAXRoleAttribute, of: element) as? String
+            let subrole = try attribute(kAXSubroleAttribute, of: element) as? String
+            if role == kAXSecureTextFieldSubrole || subrole == kAXSecureTextFieldSubrole {
+                throw EditorError.secure
+            }
+            let labels = try [
+                role, subrole,
+                attribute(kAXRoleDescriptionAttribute, of: element) as? String,
+                attribute(kAXDescriptionAttribute, of: element) as? String,
+                attribute(kAXIdentifierAttribute, of: element) as? String,
+            ]
+            try AccessibilityPolicy.checkMetadata(labels)
+            try AccessibilityPolicy.checkSensitiveField(labels + [
+                attribute(kAXPlaceholderValueAttribute, of: element) as? String,
+                attribute(kAXDOMIdentifierAttribute, of: element) as? String,
+            ])
+        }
+
+        /// WebKit editable documents (such as Apple Mail compose) expose AXWebArea without
+        /// AXIsEditable or AXSelectedTextRange. Verify editability at both selection endpoints
+        /// via AXEditableAncestor before accepting the text-marker surface.
+        private func editableTextMarkerTarget(for element: AXUIElement, owner pid: pid_t) throws -> AXUIElement? {
+            guard try canSelectMarkers(on: element) else { return nil }
+            guard let rangeRef = try attribute(TextMarkerAttribute.selectedRange, of: element),
+                  CFGetTypeID(rangeRef) == AXTextMarkerRangeGetTypeID() else { return nil }
+            let markerRange = rangeRef as! AXTextMarkerRange
+            let startMarker = AXTextMarkerRangeCopyStartMarker(markerRange)
+            let endMarker = AXTextMarkerRangeCopyEndMarker(markerRange)
+            guard let startElement = try uiElement(for: startMarker, on: element) else { return nil }
+            let endElement: AXUIElement
+            if CFEqual(startMarker, endMarker) {
+                endElement = startElement
+            } else {
+                guard let resolved = try uiElement(for: endMarker, on: element) else { return nil }
+                endElement = resolved
+            }
+            try checkLeafSafety(startElement)
+            if !CFEqual(startElement, endElement) {
+                try checkLeafSafety(endElement)
+            }
+            guard let startEditable = try editableAncestor(of: startElement) else { return nil }
+            let endEditable: AXUIElement
+            if CFEqual(startElement, endElement) {
+                endEditable = startEditable
+            } else {
+                guard let resolved = try editableAncestor(of: endElement) else { return nil }
+                endEditable = resolved
+            }
+            guard CFEqual(startEditable, endEditable) else { return nil }
+            var targetOwner: pid_t = 0
+            guard AXUIElementGetPid(startEditable, &targetOwner) == .success, targetOwner == pid else {
+                WriteTrace.note(.changedFocus)
+                throw EditorError.cancelled
+            }
+            guard try attribute(kAXEnabledAttribute, of: startEditable) as? Bool != false,
+                  try attribute(kAXIsEditableAttribute, of: startEditable) as? Bool != false else {
+                return nil
+            }
+            return startEditable
+        }
+
+        private func editableAncestor(of element: AXUIElement) throws -> AXUIElement? {
+            if let ancestor = try attribute(TextMarkerAttribute.editableAncestor, of: element),
+               CFGetTypeID(ancestor) == AXUIElementGetTypeID() {
+                return (ancestor as! AXUIElement)
+            }
+            if try attribute(kAXIsEditableAttribute, of: element) as? Bool == true {
+                return element
+            }
+            return nil
         }
 
         private func selection(of element: AXUIElement) throws -> NSRange {
@@ -510,6 +743,105 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 throw EditorError.changed
             }
             return (text, range)
+        }
+
+        func markerContents(of element: AXUIElement) throws -> (String, NSRange) {
+            guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
+            guard let rangeRef = try attribute(TextMarkerAttribute.selectedRange, of: element),
+                  CFGetTypeID(rangeRef) == AXTextMarkerRangeGetTypeID() else {
+                WriteTrace.note(.invalidSelection)
+                throw EditorError.unreadable
+            }
+            let selectionRange = rangeRef as! AXTextMarkerRange
+            let startMarker = AXTextMarkerRangeCopyStartMarker(selectionRange)
+            let endMarker = AXTextMarkerRangeCopyEndMarker(selectionRange)
+            guard let fullRange = try fullMarkerRange(of: element),
+                  let text = try string(for: fullRange, on: element),
+                  let selected = try string(for: selectionRange, on: element) else {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            }
+            guard let startIndex = try index(for: startMarker, on: element),
+                  let endIndex = try index(for: endMarker, on: element) else {
+                WriteTrace.note(.invalidSelection)
+                throw EditorError.unreadable
+            }
+            let fullStart = AXTextMarkerRangeCopyStartMarker(fullRange)
+            let prefixRange = AXTextMarkerRangeCreate(kCFAllocatorDefault, fullStart, startMarker)
+            let prefixLength = try length(for: prefixRange, on: element)
+            do {
+                let range = try TextMarkerSnapshot.resolve(
+                    text: text, selected: selected,
+                    startIndex: startIndex, endIndex: endIndex, prefixLength: prefixLength
+                )
+                return (text, range)
+            } catch .invalidSelection {
+                WriteTrace.note(.invalidSelection)
+                throw EditorError.unreadable
+            } catch .invalidValue {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            } catch .invalidBoundary {
+                WriteTrace.note(.invalidBoundary)
+                throw EditorError.unreadable
+            } catch .inconsistentSelection {
+                WriteTrace.note(.inconsistentSelection)
+                throw EditorError.changed
+            }
+        }
+
+        private func fullMarkerRange(of element: AXUIElement) throws -> AXTextMarkerRange? {
+            if let ref = try parameterizedAttribute(TextMarkerAttribute.rangeForElement,
+                                                    of: element, parameter: element),
+               CFGetTypeID(ref) == AXTextMarkerRangeGetTypeID() {
+                return (ref as! AXTextMarkerRange)
+            }
+            guard try attribute(kAXRoleAttribute, of: element) as? String == TextMarkerAttribute.webAreaRole,
+                  let startRef = try attribute(TextMarkerAttribute.startMarker, of: element),
+                  let endRef = try attribute(TextMarkerAttribute.endMarker, of: element),
+                  CFGetTypeID(startRef) == AXTextMarkerGetTypeID(),
+                  CFGetTypeID(endRef) == AXTextMarkerGetTypeID() else { return nil }
+            return AXTextMarkerRangeCreate(kCFAllocatorDefault,
+                                           startRef as! AXTextMarker,
+                                           endRef as! AXTextMarker)
+        }
+
+        func uiElement(for marker: AXTextMarker, on element: AXUIElement) throws -> AXUIElement? {
+            guard let ref = try parameterizedAttribute(TextMarkerAttribute.elementForMarker,
+                                                       of: element, parameter: marker),
+                  CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+            return (ref as! AXUIElement)
+        }
+
+        func string(for range: AXTextMarkerRange, on element: AXUIElement) throws -> String? {
+            try parameterizedAttribute(TextMarkerAttribute.stringForRange, of: element, parameter: range) as? String
+        }
+
+        func length(for range: AXTextMarkerRange, on element: AXUIElement) throws -> Int? {
+            (try parameterizedAttribute(TextMarkerAttribute.lengthForRange, of: element, parameter: range) as? NSNumber)?.intValue
+        }
+
+        func index(for marker: AXTextMarker, on element: AXUIElement) throws -> Int? {
+            (try parameterizedAttribute(TextMarkerAttribute.indexForMarker, of: element, parameter: marker) as? NSNumber)?.intValue
+        }
+
+        func textMarker(forIndex index: Int, on element: AXUIElement) throws -> AXTextMarker? {
+            guard let ref = try parameterizedAttribute(TextMarkerAttribute.markerForIndex,
+                                                       of: element, parameter: NSNumber(value: index)),
+                  CFGetTypeID(ref) == AXTextMarkerGetTypeID() else { return nil }
+            return (ref as! AXTextMarker)
+        }
+
+        func parameterizedAttribute(_ key: String, of element: AXUIElement,
+                                    parameter: CFTypeRef) throws -> CFTypeRef? {
+            try limitTimeout(on: element)
+            var result: CFTypeRef?
+            let status = AXUIElementCopyParameterizedAttributeValue(element, key as CFString, parameter, &result)
+            switch status {
+            case .success: return result
+            case .attributeUnsupported, .noValue, .parameterizedAttributeUnsupported, .notImplemented: return nil
+            default: throw EditorError.unreadable
+            }
         }
 
         func attribute(_ key: String, of element: AXUIElement) throws -> CFTypeRef? {
@@ -575,6 +907,17 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             switch status {
             case .success: return settable.boolValue
             case .attributeUnsupported, .noValue: return false
+            default: throw EditorError.unreadable
+            }
+        }
+
+        func canSelectMarkers(on element: AXUIElement) throws -> Bool {
+            try limitTimeout(on: element)
+            var settable: DarwinBoolean = false
+            let status = AXUIElementIsAttributeSettable(element, TextMarkerAttribute.selectedRange as CFString, &settable)
+            switch status {
+            case .success: return settable.boolValue
+            case .attributeUnsupported, .noValue, .notImplemented: return false
             default: throw EditorError.unreadable
             }
         }
