@@ -24,6 +24,6 @@ For example, on a Mac using **English (US)** with Siri set to **English (Singapo
 ## If the sample works but a fix fails
 
 - **The request timed out or the text is too long.** Select a shorter passage and try again. Long custom instructions also use part of the model's context.
-- **Typeee offers Copy Fix.** If the model collapses a line break or blank line, Typeee restores the original spacing when the surrounding words identify where it belongs. If the location is ambiguous or the model changes an emoji, Typeee leaves the correction for you to review. For access issues, see the [Accessibility setup steps](../README.md#run-locally).
+- **Typeee offers Copy Fix.** If the model collapses a line break or blank line, Typeee restores the original spacing when the surrounding words identify where it belongs. If the location is ambiguous or the model changes an emoji, Typeee leaves the correction for you to review. For access issues, see the [Accessibility setup steps](guide.md#set-up-typeee).
 
 After the model downloads, proofreading works offline. Each fix starts a fresh session. If the model becomes unavailable, Typeee leaves the text alone and never switches to a cloud provider automatically.
