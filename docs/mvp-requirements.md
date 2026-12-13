@@ -12,7 +12,7 @@ There is no window to type into, nothing happens while you type, and there is no
 
 **Privacy is a product requirement.** The public release writes no logs, sends no telemetry and never collects, stores or tracks usage data, even locally. Automatic word learning is off by default.
 
-Local development builds with diagnostics save original and corrected text, timings and usage details together in [one local activity log](../README.md#local-activity-log). Public builds exclude these development tools.
+Local development builds with diagnostics save original and corrected text, timings and usage details together in [one local activity log](guide.md#local-activity-log). Public builds exclude these development tools.
 
 Typeee helps people who type quickly proofread English in chat and work apps.
 
