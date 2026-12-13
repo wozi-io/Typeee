@@ -37,6 +37,21 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
         view.setAccessibilitySelectedTextRange(range)
     }
 
+    /// The first AppKit menu action on a cold runner can take longer than
+    /// the editor's paste deadline. Prove the private menu and text view
+    /// are ready before starting the timed edit. Never retry a press.
+    func prepareFixture() async throws {
+        try #require(board.name != .general && view.string.isEmpty)
+        let deadline = ContinuousClock.now + .seconds(5)
+        _ = item.accessibilityPerformPress()
+        while pressedRanges.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(pressedRanges == [NSRange(location: 0, length: 0)])
+        try #require(view.string == board.string(forType: .string))
+        pressedRanges.removeAll()
+    }
+
     func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
         try field.check(read())
         try #require(board.name != .general)
@@ -75,12 +90,13 @@ struct CocoaPasteTests {
         view.isAutomaticTextReplacementEnabled = false
         let original = "👋 Fix teh typo.\nKeep this line."
         let corrected = "👋 Fix the first typo.\nKeep this line."
-        view.string = original
         window.contentView = view
         window.makeFirstResponder(view)
+        let field = CocoaPasteField(view: view, board: board)
+        try await field.prepareFixture()
+        view.string = original
         let span = selection ? (original as NSString).range(of: "teh") : NSRange(location: 0, length: original.utf16.count)
         view.setSelectedRange(selection ? span : NSRange(location: NSMaxRange(span), length: 0))
-        let field = CocoaPasteField(view: view, board: board)
         let editor = AccessibilityEditor(access: field)
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
