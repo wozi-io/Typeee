@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+import Observation
 
 /// Trace steps use typed stages and measurements, never arbitrary errors or editor contents.
 @MainActor
@@ -41,7 +42,8 @@ enum WriteTrace {
         case identical = "No write needed"
         case fix = "Correction triggered"
         case undo = "Undo requested"
-        case launched = "Development app started"
+        case launched = "Typeee started"
+        case loggingEnabled = "Debug logging enabled"
         case permissions = "Access state changed"
         case capture = "Reading focused field"
         case captured = "Captured target"
@@ -143,7 +145,7 @@ enum WriteTrace {
         case http(Int)
         case clipboard(ClipboardFailure)
 
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         var value: String {
             switch self {
             case .range(let span): "rangeUTF16=\(span.location)+\(span.length)"
@@ -183,10 +185,8 @@ enum WriteTrace {
     }
 
     static func event(_ step: Step, _ metrics: Metric...) {
-        #if TYPEEE_LOCAL_DIAGNOSTICS
-        if Bundle.main.bundleIdentifier == "io.wozi.typeee-mac.local" {
-            ReplacementLog.shared.event(step, metrics: metrics)
-        }
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        ReplacementLog.shared.event(step, metrics: metrics)
         #endif
     }
 
@@ -197,19 +197,19 @@ enum WriteTrace {
     }
 
     static func note(_ step: Step, status: AXError? = nil) {
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         current?.append(step, status: status)
         #endif
     }
 
     static func detail(_ step: Step, _ metrics: Metric...) {
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         current?.append(step, metrics: metrics)
         #endif
     }
 
     static func failure(_ error: Error) {
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         if error is CancellationError { note(.interrupted); return }
         switch error as? EditorError {
         case .unreadable: note(.unreadable)
@@ -230,7 +230,7 @@ enum WriteTrace {
         #endif
     }
 
-    #if TYPEEE_LOCAL_DIAGNOSTICS
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     @TaskLocal static var current: Attempt?
 
     @MainActor
@@ -263,7 +263,7 @@ enum WriteTrace {
             if step == .restored { entry.outcome = .restored }
             if step == .cancelled || step == .interrupted { entry.outcome = .cancelled }
             var line = "+\(ms)ms | " + step.rawValue
-            if step == .launched {
+            if step == .launched || step == .loggingEnabled {
                 let os = ProcessInfo.processInfo.operatingSystemVersion
                 line += " macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion) logFormat=3"
             }
@@ -291,13 +291,49 @@ enum WriteTrace {
     #endif
 }
 
-#if TYPEEE_LOCAL_DIAGNOSTICS
+#if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
 /// A single local JSON line per operation. Only a completed proofreading response
 /// may supply text. Low-level editor events carry measurements alone.
-@MainActor
+@MainActor @Observable
 final class ReplacementLog {
-    static let shared = ReplacementLog(directory: FileManager.default.homeDirectoryForCurrentUser
-        .appending(path: "Library/Logs/Typeee-Local", directoryHint: .isDirectory))
+    static let shared: ReplacementLog = {
+        #if TYPEEE_DISTRIBUTION
+        let preferences = AppModel.defaultPreferences
+        #else
+        let preferences = UserDefaults.standard
+        #endif
+        return forApp(bundleID: Bundle.main.bundleIdentifier, preferences: preferences,
+                      logs: FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs"))
+    }()
+
+    static func forApp(bundleID: String?, preferences: UserDefaults, logs: URL) -> ReplacementLog {
+        let folder: String
+        #if TYPEEE_DISTRIBUTION
+        switch bundleID {
+        case "io.wozi.typeee-mac": folder = "Typeee"
+        case "io.wozi.typeee-mac.rehearsal": folder = "Typeee-Rehearsal"
+        default: return inactive()
+        }
+        let defaultEnabled = false
+        #else
+        guard bundleID == "io.wozi.typeee-mac.local" else { return inactive() }
+        folder = "Typeee-Local"
+        let defaultEnabled = true
+        #endif
+        let enabled = preferences.object(forKey: preferenceKey) as? Bool ?? defaultEnabled
+        return ReplacementLog(directory: logs.appending(path: folder), enabled: enabled, preferences: preferences)
+    }
+
+    // Never let test runners or unbundled tools open the user's log.
+    private static func inactive() -> ReplacementLog {
+        ReplacementLog(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
+                       enabled: false)
+    }
+
+    private static let preferenceKey = "debugLogEnabled"
+    private let preferences: UserDefaults?
+    private(set) var isEnabled: Bool
+    @ObservationIgnored private var generation = 0
 
     enum Outcome: String, Codable {
         case applied, unchanged, unconfirmed, rejected, cancelled, failed, restored
@@ -344,24 +380,38 @@ final class ReplacementLog {
     }
 
     var hasFile: Bool {
+        access(keyPath: \.hasFile)
         guard let dir = try? openDirectory() else { return false }
         defer { _ = close(dir) }
         return ownsFile(in: dir)
     }
     private(set) var fileError = false
-    var onChange: (() -> Void)?
+    @ObservationIgnored var onChange: (() -> Void)?
 
-    init(directory: URL) {
+    init(directory: URL, enabled: Bool = true, preferences: UserDefaults? = nil) {
         file = directory.appending(path: "activity.private.jsonl")
+        self.preferences = preferences
+        isEnabled = enabled
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        generation += 1
+        isEnabled = enabled
+        preferences?.set(enabled, forKey: Self.preferenceKey)
+        if enabled { event(.loggingEnabled) }
+        onChange?()
     }
 
     func event(_ step: WriteTrace.Step, metrics: [WriteTrace.Metric] = []) {
+        guard isEnabled else { return }
         let attempt = WriteTrace.Attempt(step, metrics: metrics)
         save(attempt)
     }
 
     func capture<T>(_ start: WriteTrace.Step = .prepareWrite, _ operation: @MainActor () async throws -> T) async rethrows -> T {
-        if WriteTrace.current != nil { return try await operation() }
+        guard isEnabled, WriteTrace.current == nil else { return try await operation() }
+        let startedIn = generation
         let attempt = WriteTrace.Attempt(start)
         defer {
             if Task.isCancelled {
@@ -373,7 +423,8 @@ final class ReplacementLog {
                 attempt.entry.outcome = .failed
             }
             attempt.append(.end)
-            save(attempt)
+            // A pending request must not repopulate a deleted log or cross an off/on cycle.
+            if startedIn == generation { save(attempt) }
             // Child tasks may inherit the trace while the Undo offer is visible.
             attempt.entry.original = nil
             attempt.entry.corrected = nil
@@ -388,11 +439,9 @@ final class ReplacementLog {
     }
 
     private func save(_ attempt: WriteTrace.Attempt) {
-        // Only the installed local app owns the user's log. Tests and CLI
-        // fixtures must inject a separate log in a temporary directory.
-        if self === Self.shared && Bundle.main.bundleIdentifier != "io.wozi.typeee-mac.local" { return }
+        guard isEnabled else { return }
         let changed = !hasFile || fileError
-        defer { if changed || fileError { onChange?() } }
+        defer { if changed || fileError { fileChanged() } }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
@@ -423,6 +472,7 @@ final class ReplacementLog {
     }
 
     func delete() {
+        generation += 1
         do {
             if hasFile {
                 let dir = try openDirectory()
@@ -433,6 +483,11 @@ final class ReplacementLog {
             }
             fileError = false
         } catch { fileError = true }
+        fileChanged()
+    }
+
+    private func fileChanged() {
+        withMutation(keyPath: \.hasFile) {}
         onChange?()
     }
 }

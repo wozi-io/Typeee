@@ -183,8 +183,10 @@ private struct SetupPage: View {
             }
             Spacer()
             Group {
-                #if TYPEEE_LOCAL_DIAGNOSTICS
-                Text("This build saves original and corrected text on this Mac.")
+                #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+                Text(ReplacementLog.shared.isEnabled
+                     ? "Debug Log saves original and corrected text on this Mac."
+                     : "Typeee skips secure fields and doesn’t save keystrokes.")
                 #else
                 Text("Typeee skips secure fields and doesn’t save keystrokes.")
                 #endif

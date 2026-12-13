@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installEditingCommands()
         WriteTrace.event(.launched)
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         ReplacementLog.shared.onChange = { [weak self] in
             self?.lastIcon = nil
             self?.refreshMenu()
@@ -273,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         add(model.paused ? "Resume Typeee" : "Pause Typeee", #selector(pause))
         addSettingsCommands(to: menu)
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         addDebugMenu(to: menu)
         #endif
         menu.addItem(.separator())
@@ -281,9 +281,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         status.menu = menu
     }
 
-    #if TYPEEE_LOCAL_DIAGNOSTICS
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     private func addDebugMenu(to menu: NSMenu) {
         let log = ReplacementLog.shared
+        guard log.isEnabled || log.hasFile || log.fileError else { return }
         let submenu = NSMenu(title: "Debug Log")
         menu.addItem(withTitle: submenu.title, action: nil, keyEquivalent: "").submenu = submenu
         if log.fileError {
@@ -293,22 +294,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if log.hasFile {
             submenu.addItem(withTitle: "Open Log", action: #selector(openLog), keyEquivalent: "").target = self
             submenu.addItem(withTitle: "Show in Finder", action: #selector(revealLog), keyEquivalent: "").target = self
-            submenu.addItem(withTitle: "Delete Log", action: #selector(deleteLog), keyEquivalent: "").target = self
+            submenu.addItem(withTitle: "Copy Path", action: #selector(copyLogPath), keyEquivalent: "").target = self
+            submenu.addItem(withTitle: "Delete Log…", action: #selector(deleteLog), keyEquivalent: "").target = self
         } else {
-            submenu.addItem(withTitle: "No attempts yet", action: nil, keyEquivalent: "").isEnabled = false
+            submenu.addItem(withTitle: "No log yet", action: nil, keyEquivalent: "").isEnabled = false
         }
     }
 
-    @objc private func openLog() {
-        guard let editor = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
-            revealLog()
-            return
-        }
-        NSWorkspace.shared.open([ReplacementLog.shared.file], withApplicationAt: editor,
-                                configuration: NSWorkspace.OpenConfiguration())
+    @objc private func openLog() { ReplacementLog.shared.openInTextEdit() }
+    @objc private func revealLog() { ReplacementLog.shared.reveal() }
+    @objc private func copyLogPath() { ReplacementLog.shared.copyPath() }
+    @objc private func deleteLog() {
+        let alert = NSAlert()
+        alert.messageText = "Delete the debug log?"
+        alert.informativeText = ReplacementLog.shared.deletionMessage
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Delete Log").hasDestructiveAction = true
+        NSApp.activate()
+        if alert.runModal() == .alertSecondButtonReturn { ReplacementLog.shared.delete() }
     }
-    @objc private func revealLog() { NSWorkspace.shared.activateFileViewerSelecting([ReplacementLog.shared.file]) }
-    @objc private func deleteLog() { ReplacementLog.shared.delete() }
     #endif
 
     @objc private func pause() {

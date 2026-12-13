@@ -58,7 +58,7 @@ rtk env TYPEEE_RENDER_UI=1 swift test --scratch-path .build/distribution/test-up
   -Xswiftc -F -Xswiftc "$sdk" -Xlinker -F -Xlinker "$sdk" -Xlinker -rpath -Xlinker "$sdk"
 ```
 
-The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1). The script verifies the archive's pinned SHA-256 and extracts the SDK and matching release tools. It starts the bundled updater with network checks blocked, excludes local diagnostics and packages an ad hoc signed `Typeee-Rehearsal.dmg` with ID `io.wozi.typeee-mac.rehearsal` and automatic checks off. Verification mounts the image read-only and checks its embedded signatures, executable, updater and configuration.
+The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1). The script verifies the archive's pinned SHA-256 and extracts the SDK and matching release tools. It starts the bundled updater with network checks blocked, isolates the optional debug log in `~/Library/Logs/Typeee-Rehearsal/` and packages an ad hoc signed `Typeee-Rehearsal.dmg` with ID `io.wozi.typeee-mac.rehearsal` and automatic checks off. Verification mounts the image read-only and checks its embedded signatures, executable, updater and configuration.
 
 **Keep rehearsal images local.** Ad hoc signatures have no Team ID, so the rehearsal main executable runs without Hardened Runtime to allow its embedded framework to load. Both signed channels require Hardened Runtime, secure timestamps and the v1 signing team for the app and every nested executable. A clean installation and a v1 upgrade still need testing with those signatures.
 
@@ -68,7 +68,7 @@ The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Spar
 - Store valid [Apple notarization credentials](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) under the `notarytool` keychain profile `Typeee` or set `TYPEEE_NOTARY_PROFILE` to the profile name.
 - Use the v2 Sparkle EdDSA key from the secret manager. Set `TYPEEE_SPARKLE_KEY_STDIN=1` and pipe the key to the appcast command. Keep shell tracing off. Do not generate a replacement key. The scripts verify the DMG signature using `PUBLIC_KEY` in `scripts/distribution-common.sh`, which every v2 build embeds.
 - In `Resources/Info.plist`, set a numeric three-part public version and an increasing integer build number across both channels. V1 ended at 18. Build 19 is the v2 major-upgrade boundary. A published test consumes its build number. Increase it again before stable. Provide the highest already published build as `TYPEEE_PREVIOUS_BUILD`.
-- Check the [acceptance criteria](mvp-requirements.md), the changelog, the editor and provider matrix, privacy disclosures and license notices. Distribution builds exclude Typeee's local activity log. Stock Sparkle records its scheduling state and can write operational messages to the system log. Review this against X4 and AC42 before claiming zero logging.
+- Check the [acceptance criteria](mvp-requirements.md), the changelog, the editor and provider matrix, privacy disclosures and license notices. Confirm that a fresh install writes no activity log. In **Settings → Debug Log**, enable logging, try a synthetic fix, verify **Copy Path** and turn logging off. Confirm the file stops growing across a restart and **Delete Log…** removes it. Sparkle records its scheduling state and can write operational messages to the system log.
 
 ## Build, notarize and sign the feed
 

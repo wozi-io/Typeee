@@ -47,6 +47,8 @@ Open **Settings** from the menu bar to change the double-tap shortcut or turn on
 
 Choose **Check for Updates…** from the Typeee menu bar icon. Local builds open GitHub Releases. In distribution builds, **Settings → About & Updates** lets you turn automatic checks on or off.
 
+For troubleshooting, choose **Settings → Debug Log**. You can [save a local log](#local-activity-log), copy its path or delete it.
+
 In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word and ⌘G or ⇧⌘G to move between matches. **Copy All** copies the full list. To merge a list, choose **Paste…** or **Paste Words…**, paste with ⌘V, then review the skipped lines. Choose **Add Words** and **Save** to keep the additions for this provider. ⌘Return confirms either step. **Clear All…** asks for confirmation before deleting saved words.
 
 ## Live corrections in the text field
@@ -66,7 +68,7 @@ Turn on **Show fix status only in menu bar** in Settings to hide the floating bu
 
 When **Fixed** appears, double-tap your shortcut again or click **Undo** to restore the entire passage in one step. Hovering over the bubble pauses the five-second timer. If the bubble covers something, drag it up or down. Typeee remembers the position. Your editor's own Undo command may step through individual changes.
 
-The [local activity log](#local-activity-log) records `First inline correction verified` and `firstPreviewMs` for the first intermediate edit. Compare it with `Received correction` to see whether the field changed before the full reply arrived. Later intermediate edits show `Inline correction updated`. If the fix stops, look for `Restored original after interrupted correction` or `Editor changed during correction, original available`. The log omits partial text.
+When enabled, the [local activity log](#local-activity-log) records `First inline correction verified` and `firstPreviewMs` for the first intermediate edit. Compare it with `Received correction` to see whether the field changed before the full reply arrived. Later intermediate edits show `Inline correction updated`. If the fix stops, look for `Restored original after interrupted correction` or `Editor changed during correction, original available`. The log omits partial text.
 
 ## Privacy and editing limits
 
@@ -76,7 +78,9 @@ With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matc
 
 When you choose a server, Typeee sends the target text, instructions and any matching spelling hints directly to that server. That provider's terms and account settings govern what it retains. OpenRouter supports requiring zero data retention through the account or individual request options. Keep credentials in the key field. Extra request options and your writing instructions are stored as ordinary settings.
 
-Typeee saves settings, credentials in this Mac's Keychain and encrypted dictionary spellings for each provider endpoint. **Local development builds automatically save original and corrected text** in the [local activity log](#local-activity-log). Distribution builds omit that log. They use Sparkle to check GitHub for updates automatically by default. GitHub can see request metadata such as your IP address and app version. System profiling is disabled. Sparkle keeps update settings and the last check time. Sparkle and macOS can write operational diagnostics to the system log.
+Typeee saves settings, credentials in this Mac's Keychain and encrypted dictionary spellings for each provider endpoint. The [local activity log](#local-activity-log) saves original and corrected text when enabled. Logging is off by default in distributed builds. Local development builds with diagnostics enable it by default.
+
+Distributed builds use Sparkle to check GitHub for updates automatically by default. GitHub can see request metadata such as your IP address and app version. System profiling is disabled. Sparkle keeps update settings and the last check time. Sparkle and macOS can write operational diagnostics to the system log.
 
 The personal dictionary saves only starred spellings by default. A star right after a word, as in `Typeee*`, teaches the spelling and is removed, even if nothing else needs fixing. This works in any language, except for words written in Chinese, Japanese, Korean, Thai, Lao, Khmer or Burmese characters. The star stays if it closes `*some emphasis*` or if a footnote such as `*Terms apply` follows later in the text. A final correction such as `Try type today. *Typeee` can replace an unambiguous earlier word locally. Undo cancels a pending addition. Review, edit, delete or clear entries under Personal dictionary in Settings. Automatic learning is optional and off by default. With the dictionary disabled, star commands still work for the current fix without saving words or sending spelling hints.
 
@@ -101,13 +105,20 @@ For each paste, Typeee temporarily places the changed text on the clipboard with
 
 ## Local activity log
 
-In the development build, choose **Typeee → Debug Log → Open Log**. Everything is in `~/Library/Logs/Typeee-Local/activity.private.jsonl`. **Show in Finder** reveals the file. **Delete Log** clears both the correction history and usage details. The next event starts a new file.
+Choose **Settings → Debug Log → Save a debug log on this Mac** before reproducing a problem. The switch is off by default in stable and beta releases. Typeee remembers your choice across launches. Turning it off stops new entries and leaves the file available for analysis.
+
+Use **Copy Path** to give a local tool the file location, or **Show in Finder** to reveal it. The menu bar icon also offers **Debug Log → Open Log**. **Delete Log…** clears the file. If logging is still on, the next event starts a new file.
+
+| Build | File |
+| --- | --- |
+| Stable and beta | `~/Library/Logs/Typeee/activity.private.jsonl` |
+| Local development with diagnostics | `~/Library/Logs/Typeee-Local/activity.private.jsonl` |
 
 Each line is one JSON object. For evaluation, filter for `event == "fix"` with both `original` and `corrected`. The row includes the selected passage or full field you triggered, the suggestion, provider, model ID when applicable, outcome, duration in milliseconds and diagnostic steps. Review the suggestion before treating it as a reference answer.
 
 Usage events such as startup, access checks, failed requests and cancellations carry no text pair. An Undo row links back to the correction through `fixID` without saving the text again. Ordinary typing, partial results and setup tests are excluded.
 
-This owner-only **plain text** file stays on the Mac and grows until deleted. It is excluded from backup. Any sensitive details in the passage are saved as written. Typeee never uploads the log. Build with `bash scripts/build-local.sh release --no-diagnostics` to omit the logger. Run `swift test --no-parallel -Xswiftc -DTYPEEE_LOCAL_DIAGNOSTICS` to test it.
+This owner-only **plain text** file stays on the Mac and grows until deleted. It is excluded from backup. Any sensitive details in the passage are saved as written. Typeee never uploads the log. Review the contents before sharing it or giving a tool access. Build with `bash scripts/build-local.sh release --no-diagnostics` to omit the logger. Run `swift test --no-parallel -Xswiftc -DTYPEEE_LOCAL_DIAGNOSTICS` to test it.
 
 ## Local verification
 

@@ -1,10 +1,6 @@
 import AppKit
 import Observation
 
-#if TYPEEE_DISTRIBUTION && TYPEEE_LOCAL_DIAGNOSTICS
-#error("Distribution builds must exclude local activity logging")
-#endif
-
 /// The signed app chooses the channel. The ordinary channel has no Sparkle tag.
 enum UpdateChannel: String {
     case stable, test

@@ -102,8 +102,9 @@ verify_app() {
     [[ "$(lipo -archs "$binary")" == arm64 ]] || fail "Expected Apple silicon executable"
     otool -L "$binary" | grep -F '@rpath/Sparkle.framework/Versions/B/Sparkle' >/dev/null || fail "Missing Sparkle linkage"
     otool -l "$binary" | grep -F 'path @executable_path/../Frameworks ' >/dev/null || fail "Missing Frameworks runpath"
-    if LC_ALL=C grep -aE 'activity\.private\.jsonl|Typeee-Local' "$binary" >/dev/null; then
-        fail "Local diagnostics found in executable"
+    if LC_ALL=C grep -aF 'Typeee-Local' "$binary" >/dev/null; then
+        fail "Development log directory found in executable"
     fi
+    LC_ALL=C grep -aF 'activity.private.jsonl' "$binary" >/dev/null || fail "Missing opt-in debug log"
 }
 

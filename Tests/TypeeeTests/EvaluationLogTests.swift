@@ -1,4 +1,4 @@
-#if TYPEEE_LOCAL_DIAGNOSTICS
+#if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
 import Foundation
 import Testing
 @testable import Typeee

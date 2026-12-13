@@ -21,7 +21,7 @@ final class FixController {
     @MainActor private struct Undo {
         let original: String
         let destination: Target
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         let fixID = WriteTrace.current?.entry.id
         #endif
     }
@@ -30,7 +30,7 @@ final class FixController {
     private let hud: any FixHUD
     private let request: Request
     private let prewarm: @MainActor (ProviderSettings, Bool) -> Void
-    #if TYPEEE_LOCAL_DIAGNOSTICS
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     var activityLog = ReplacementLog.shared
     #endif
     private var task: Task<Void, Never>?
@@ -88,7 +88,7 @@ final class FixController {
     }
 
     private func track(_ step: WriteTrace.Step, _ operation: @MainActor () async -> Void) async {
-        #if TYPEEE_LOCAL_DIAGNOSTICS
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         await activityLog.capture(step, operation)
         #else
         await operation()
@@ -143,7 +143,7 @@ final class FixController {
 
     private func performFix(front: NSRunningApplication?, readDeadline: ContinuousClock.Instant) async {
             guard !Task.isCancelled else { return }
-            #if TYPEEE_LOCAL_DIAGNOSTICS
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
             var record: ((String, ReplacementLog.Outcome) -> Void)?
             #endif
             var transaction: InlineCorrection?
@@ -204,7 +204,7 @@ final class FixController {
                 }
                 WriteTrace.detail(.transport, .dictionary(dictionary), .learning(automatic), transport)
                 let words = dictionary ? try model.vault.load(settings.identity) : nil
-                #if TYPEEE_LOCAL_DIAGNOSTICS
+                #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                 // Keep exactly the triggered selection or field, before dictionary processing.
                 if let attempt = WriteTrace.current {
                     attempt.entry.provider = Preset.resolve(settings).rawValue
@@ -238,7 +238,7 @@ final class FixController {
                 guard !KeyListener.secure, model.access == .working, model.provider == settings else { throw EditorError.cancelled }
                 guard ContinuousClock.now <= requestDeadline else { throw ProviderError.timeout }
                 let unchanged = proof.text.utf8.elementsEqual(target.text.utf8)
-                #if TYPEEE_LOCAL_DIAGNOSTICS
+                #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                 var outcome: ReplacementLog.Outcome = unchanged ? .unchanged : .unconfirmed
                 // Keep disk I/O out of the interval between verification and the edit.
                 defer { record?(proof.text, outcome) }
@@ -246,7 +246,7 @@ final class FixController {
                 if unchanged {
                     if stream.needsRecovery {
                         guard await stream.rollback() else {
-                            #if TYPEEE_LOCAL_DIAGNOSTICS
+                            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                             outcome = .unconfirmed
                             #endif
                             throw EditorError.unexpectedResult
@@ -269,7 +269,7 @@ final class FixController {
                     after = try await stream.complete(with: proof.text)
                     try Task.checkCancellation()
                     WriteTrace.note(.accepted)
-                    #if TYPEEE_LOCAL_DIAGNOSTICS
+                    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                     outcome = .applied
                     #endif
                 } catch let issue as EditorError where issue == .rejected || issue == .changed
@@ -320,7 +320,7 @@ final class FixController {
                 }
                 guard !Task.isCancelled else { return }
                 if let provider = error as? ProviderError {
-                    #if TYPEEE_LOCAL_DIAGNOSTICS
+                    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                     if case .unsafeReply(let text) = provider { record?(text, .rejected) }
                     #endif
                     if case .server(let code) = provider {
@@ -331,7 +331,7 @@ final class FixController {
                 } else if error is CredentialError {
                     WriteTrace.detail(.notSubmitted, .cause(.credentials))
                 } else if error is ChangedTarget {
-                    #if TYPEEE_LOCAL_DIAGNOSTICS
+                    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                     if case ChangedTarget.fixed(let text) = error { record?(text, .unconfirmed) }
                     #endif
                     WriteTrace.note(.changed)
@@ -386,7 +386,7 @@ final class FixController {
         statusChanged?()
         task = Task { [self] in
             await track(.undo) { [self] in
-                #if TYPEEE_LOCAL_DIAGNOSTICS
+                #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                 WriteTrace.current?.entry.fixID = offer.fixID
                 #endif
                 do {

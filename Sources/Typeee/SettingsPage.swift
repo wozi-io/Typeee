@@ -8,11 +8,19 @@ struct SettingsPage: View {
 
     private enum Detail: String, Identifiable {
         case provider, style, dictionary, about
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        case debugLog
+        #endif
         var id: Self { self }
     }
 
     static func height(for access: AccessStatus) -> CGFloat {
-        access == .working ? 396 : 516
+        let height: CGFloat = access == .working ? 396 : 516
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        return height + 42
+        #else
+        return height
+        #endif
     }
 
     static var version: String {
@@ -61,7 +69,13 @@ struct SettingsPage: View {
                     navigation("Writing style", model.provider.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                ? "Default" : "Custom", .style)
                         .settingsDivider()
-                    navigation("Personal dictionary", dictionarySummary, .dictionary)
+                    let dictionary = navigation("Personal dictionary", dictionarySummary, .dictionary)
+                    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+                    dictionary.settingsDivider()
+                    navigation("Debug Log", ReplacementLog.shared.isEnabled ? "On" : "Off", .debugLog)
+                    #else
+                    dictionary
+                    #endif
                 }.settingsWell()
             }
             .padding(.horizontal, 20).padding(.top, 20)
@@ -82,6 +96,9 @@ struct SettingsPage: View {
             case .provider: ProviderForm(model: model, setup: false)
             case .style: WritingStyleSheet(model: model)
             case .dictionary: WordsSheet(model: model)
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+            case .debugLog: DebugLogSheet(log: .shared)
+            #endif
             case .about: AboutSheet(model: model)
             }
         }
@@ -270,8 +287,11 @@ struct AboutSheet: View {
         let destination = model.preset == .foundationModels
             ? "Your text, instructions and matching spellings stay on this Mac."
             : "\(model.preset == .custom ? "Your server" : model.preset.rawValue) receives the text you fix, your instructions and matching spellings."
-        #if TYPEEE_LOCAL_DIAGNOSTICS
-        return destination + " This build saves settings, keys, your dictionary and a local log of original and corrected text. Manage it under Debug Log."
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        let logging = ReplacementLog.shared.isEnabled
+            ? "Debug Log saves original and corrected text on this Mac."
+            : "Debug Log is off. You can delete any saved log in Settings."
+        return destination + " Typeee saves settings, keys and your dictionary on this Mac. " + logging
         #else
         return destination + " Typeee saves settings, keys and your dictionary on this Mac. It keeps no correction history."
         #endif
