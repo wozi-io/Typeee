@@ -164,7 +164,8 @@ Why K4: v1's output checker grew past a thousand lines of rules for particular f
 
 ### 4.7 The HUD
 
-- **H1.** The HUD is a small floating panel at the bottom centre of the screen that holds the focused window. It never takes keyboard focus, shows above full-screen apps and on every Space, and can be clicked without the app underneath losing focus.
+- **H1.** The HUD is a small floating panel at the centre of the screen that holds the focused window, with its top edge 200 pt below the top of the screen, clear of the input box in most apps. Every state uses that screen, including errors and cancellation. Without a window, use the screen with the pointer. It never takes keyboard focus, shows above full-screen apps and on every Space, and can be clicked without the app underneath losing focus.
+- **H1a.** The user can drag the HUD up or down from anywhere except its button, in any state. It moves only vertically and stays on its screen, clear of the menu bar and the Dock. Remember the position as the distance from the nearer of the top and bottom edges, so that it carries over to screens of other heights. A press on the HUD is not a click in the app and never cancels a fix. The HUD never closes while it is held.
 - **H2.** The panel is 48 pt tall. Anchor its left edge 70 pt left of the screen's horizontal centre. The 32 × 32 pt avatar stays 8 pt from the top and left edges. Keep the tile and its soft shadow stationary. The panel has no window shadow. Use regular Liquid Glass on macOS 27 and later and the frosted surface on macOS 26.
 - **H3.** Fit the width to one line of SF Pro Rounded, with 16 pt after a label or 12 pt after a button. "Fixing…" is about 113 pt wide and "Fixed" with Undo is about 167 pt wide. Move only the right edge and fade in the new content over 140 ms. The avatar can change expression in place over 250 ms. With Reduce Motion, switch the width and expression immediately and keep the working state still.
 - **H4.** Aim to show the working state within 100 ms. Keep "Fixed" for 5 s and pause the timer on hover. Keep recovery messages for 8 s or until clicked and short confirmations for 1.5 s.
@@ -384,7 +385,7 @@ Everything in sections 3 to 5, the privacy rules in section 7 and the pre-releas
 | Sending context (surrounding text, app name) to improve corrections | Privacy cost, and no evidence yet that it helps. |
 | "Fix and copy" for text that cannot be edited | A different feature. |
 | Leaving the fixed text on the clipboard when replacing fails | v1 did this and needed a timed clipboard hand-back. A Copy button is simpler and never surprises. |
-| HUD placed next to the cursor | Finding the cursor took hundreds of lines in v1. Bottom centre is predictable. |
+| HUD placed next to the cursor | Finding the cursor took hundreds of lines in v1. A fixed position that the user can adjust is predictable. |
 | Languages other than English | Not blocked (the prompt says never translate), but not evaluated. |
 | Interface translations | English only. |
 | Input methods mid-composition (for example Japanese or Chinese input) | Untested in the MVP. |
@@ -607,7 +608,7 @@ Keep the bundle ID and use the old feed only for the transition in section 4.11.
 | D7 | Upgrade style (V3, V4). | Ask-first major upgrade; test builds on their own channel. |
 | D8 | Should the first release support Amazon Bedrock? | Yes. |
 
-Smaller choices made here that the owner may want to overrule: the 4,000-character limit (G4); no built-in default model (Q6); the Extra JSON field (R8); typing or clicking cancels a fix (P1); the HUD always at bottom centre (H1).
+Smaller choices made here that the owner may want to overrule: the 4,000-character limit (G4); no built-in default model (Q6); the Extra JSON field (R8); typing or clicking cancels a fix (P1).
 
 ### Assumptions that were open to challenge
 

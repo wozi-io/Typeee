@@ -1,6 +1,7 @@
 import AppKit
 
 /// One nonactivating panel follows the screen of the original edit, even in full screen.
+/// The user can drag it up or down. Its horizontal position is fixed.
 @MainActor
 final class HUD {
     enum State {
@@ -18,12 +19,30 @@ final class HUD {
     /// A single eligible spelling proposed for the next result. Saving is deferred until dismissal.
     var learned: String?
     var containsMouse: Bool {
-        panel.isVisible && !panel.ignoresMouseEvents && panel.frame.contains(NSEvent.mouseLocation)
+        // The pointer can drift off sideways during a drag.
+        grab != nil || panel.isVisible && !panel.ignoresMouseEvents && panel.frame.contains(NSEvent.mouseLocation)
     }
+    /// A button held on the HUD never reaches the app being edited, so it must not stop an edit.
+    private(set) static var dragging = false
 
     // Centre the range between Fixing… (113 pt) and Fixed + Undo (167 pt) once.
     // Every state shares this leading edge, including interrupted transitions.
     private static let anchorOffset: CGFloat = 70
+    private static let height: CGFloat = 48
+    private static let margin: CGFloat = 8
+    /// Where the top edge sits: points below the top of the screen or, when negative, above
+    /// the bottom. Measuring from the nearer edge keeps a low HUD low on a taller screen.
+    private static let defaultOffset: CGFloat = 200
+    private struct Area {
+        let frame: NSRect
+        let visible: NSRect
+    }
+    private let preferences: UserDefaults
+    private var offset: CGFloat
+    private var area = Area(frame: .zero, visible: .zero)
+    /// From the pointer up to the panel's top edge, while the user drags it.
+    private var grab: CGFloat?
+    private var hideAfterDrag = false
     private let panel = HUDPanel()
     private let surface = HUDSurface()
     private let face = HUDFace()
@@ -33,9 +52,19 @@ final class HUD {
     private var hovering = false
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init() {
+    private var savedOffset: CGFloat {
+        (preferences.object(forKey: "hudOffset") as? Double).map { CGFloat($0) } ?? Self.defaultOffset
+    }
+
+    init(preferences: UserDefaults = AppModel.defaultPreferences) {
+        self.preferences = preferences
+        offset = Self.defaultOffset
+        offset = savedOffset
         panel.contentView = surface.wrappedInMaterial()
         surface.hoverChanged = { [weak self] in self?.updateHover() }
+        surface.pressed = { [weak self] in self?.beginDrag(at: $0) }
+        surface.dragged = { [weak self] in self?.drag(to: $0) }
+        surface.released = { [weak self] in self?.endDrag() }
 
         title.lineBreakMode = .byTruncatingTail
         title.usesSingleLineMode = true
@@ -50,17 +79,22 @@ final class HUD {
     }
 
     func show(_ state: State, near rect: NSRect?) {
+        // In a background app, NSScreen.main can lag behind the window in front.
+        // Without a window to go by, the pointer is the better sign of the active screen.
         let screen = rect.flatMap { target in
             NSScreen.screens.filter { $0.frame.intersects(target) }
                 .max { $0.frame.intersection(target).area < $1.frame.intersection(target).area }
-        } ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { hide(); return }
+        } ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let screen else { hide(); return }
+        // Never pull the HUD to another screen while the user is holding it.
+        if grab == nil { area = Area(frame: screen.frame, visible: screen.visibleFrame) }
 
+        hideAfterDrag = false
         animation?.cancel()
         let first = !panel.isVisible
         let initialAlpha = first ? 0.35 : panel.alphaValue
         let text = configure(state)
-        let target = layout(in: visible)
+        let target = layout()
         let previous = panel.frame
         let moving = !reduceMotion
         let working: Bool
@@ -89,7 +123,8 @@ final class HUD {
                 if fading {
                     let opacity = easeOut(elapsed / 0.14)
                     if resize {
-                        var frame = target
+                        // Keep the current origin, which a drag may have changed.
+                        var frame = panel.frame
                         frame.size.width = (previous.width + (target.width - previous.width) * opacity).rounded()
                         if panel.frame != frame {
                             panel.setFrame(frame, display: false)
@@ -120,8 +155,9 @@ final class HUD {
     }
 
     func hide() {
-        animation?.cancel()
         learned = nil
+        guard grab == nil else { hideAfterDrag = true; return }
+        animation?.cancel()
         guard panel.isVisible else { return }
         panel.ignoresMouseEvents = true
         updateHover()
@@ -146,6 +182,43 @@ final class HUD {
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
+    }
+
+    func beginDrag(at y: CGFloat) {
+        grab = panel.frame.maxY - y
+        Self.dragging = true
+    }
+
+    func drag(to y: CGFloat) {
+        guard let grab else { return }
+        let top = clamped((y + grab).rounded())
+        let fromTop = area.frame.maxY - top
+        let fromBottom = top - area.frame.minY
+        offset = fromTop <= fromBottom ? fromTop : -fromBottom
+        panel.setFrameOrigin(origin)
+    }
+
+    func endDrag() {
+        guard grab != nil else { return }
+        grab = nil
+        Self.dragging = false
+        if offset != savedOffset { preferences.set(Double(offset), forKey: "hudOffset") }
+        if hideAfterDrag {
+            hideAfterDrag = false
+            hide()
+        } else {
+            updateHover()
+        }
+    }
+
+    private var origin: NSPoint {
+        let top = offset < 0 ? area.frame.minY - offset : area.frame.maxY - offset
+        return NSPoint(x: round(area.visible.midX - Self.anchorOffset), y: clamped(top) - Self.height)
+    }
+
+    /// Stay clear of the menu bar and the Dock.
+    private func clamped(_ top: CGFloat) -> CGFloat {
+        min(max(top, area.visible.minY + Self.margin + Self.height), area.visible.maxY - Self.margin)
     }
 
     @objc private func performAction() {
@@ -213,10 +286,12 @@ final class HUD {
 
     #if DEBUG
     /// Render the same panel content offscreen, without ordering a window or starting a timer.
-    func preview(_ state: State, phase: Double = 0.35, appearance: NSAppearance? = nil) -> NSView {
+    func preview(_ state: State, phase: Double = 0.35, appearance: NSAppearance? = nil,
+                 screen: NSRect = NSRect(x: 0, y: 0, width: 1440, height: 900)) -> NSView {
         panel.appearance = appearance
+        area = Area(frame: screen, visible: screen)
         let text = configure(state)
-        panel.setFrame(layout(in: NSRect(x: 0, y: 0, width: 1440, height: 900)), display: false)
+        panel.setFrame(layout(), display: false)
         if case .working = state {
             face.phase = phase
             animateLabel(text, phase: phase)
@@ -225,7 +300,7 @@ final class HUD {
     }
     #endif
 
-    private func layout(in screen: NSRect) -> NSRect {
+    private func layout() -> NSRect {
         face.frame = NSRect(x: 2, y: 2, width: 44, height: 44)
         // NSTextField draws two points inside its frame. Measure once before the colour wave starts.
         let labelWidth = title.isHidden ? 0 : ceil(title.intrinsicContentSize.width)
@@ -240,7 +315,7 @@ final class HUD {
             action.frame = NSRect(x: buttonX - 12, y: 0, width: action.hitWidth, height: 48)
             width = action.frame.maxX
         }
-        return NSRect(x: round(screen.midX - Self.anchorOffset), y: screen.minY + 44, width: width, height: 48)
+        return NSRect(origin: origin, size: NSSize(width: width, height: Self.height))
     }
 
     private func animateLabel(_ text: String, phase: Double) {
@@ -300,6 +375,9 @@ private final class HUDPanel: NSPanel {
 
 private final class HUDSurface: NSView {
     var hoverChanged: (() -> Void)?
+    var pressed: ((CGFloat) -> Void)?
+    var dragged: ((CGFloat) -> Void)?
+    var released: (() -> Void)?
     override var isFlipped: Bool { true }
     override var allowsVibrancy: Bool { false }
 
@@ -337,6 +415,18 @@ private final class HUDSurface: NSView {
 
     override func mouseEntered(with event: NSEvent) { hoverChanged?() }
     override func mouseExited(with event: NSEvent) { hoverChanged?() }
+
+    /// Drag from anywhere except the button. The label and the avatar would swallow the press.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is NSButton ? hit : self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // Use screen coordinates. Positions within the window shift as the window moves.
+    override func mouseDown(with event: NSEvent) { pressed?(NSEvent.mouseLocation.y) }
+    override func mouseDragged(with event: NSEvent) { dragged?(NSEvent.mouseLocation.y) }
+    override func mouseUp(with event: NSEvent) { released?() }
 }
 
 private final class FrostedHUDView: NSVisualEffectView {

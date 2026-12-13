@@ -73,7 +73,8 @@ final class FixController {
 
     func interrupt(mouse: Bool = false, silent: Bool = false, focusChanged: Bool = false) {
         if silent { pendingWords = nil }
-        if mouse && hud.containsMouse && action != nil { return }
+        // Pressing or dragging the HUD doesn't touch the app being edited.
+        if mouse && hud.containsMouse { return }
         if model.working {
             WriteTrace.event(silent ? .interrupted : focusChanged ? .interruptFocus : mouse ? .interruptClick : .interruptKey)
             if let stream = activeStream, stream.needsRecovery {
@@ -124,6 +125,8 @@ final class FixController {
             }
         }
         let readDeadline = ContinuousClock.now + .milliseconds(500)
+        // Know the active screen before reading the field, which can be slow or fail.
+        frame = front.flatMap { ForegroundApplication.windowFrame(of: $0.processIdentifier) }
         model.working = true
         if model.menuBarOnly {
             menuStatus = .working
@@ -170,12 +173,12 @@ final class FixController {
                 let captured = try await editor.capture(in: triggerPID, until: readDeadline, requestText: { [self] in
                     guard let ready = ElectronText.request(from: front, pid: triggerPID) else { return nil }
                     waited = true
-                    if !model.menuBarOnly { hud.show(.working, near: nil) }
+                    if !model.menuBarOnly { hud.show(.working, near: frame) }
                     return ready
                 })
                 target = .external(captured, editor: editor)
             }
-                frame = target.frame
+                frame = target.frame ?? frame
                 if !model.menuBarOnly {
                     if !waited { hud.show(.working, near: frame) }
                     statusChanged?()
@@ -474,7 +477,6 @@ final class FixController {
             try? model.saveDictionary(words, for: identity)
         }
         pendingWords = nil
-        frame = nil
         model.working = false
         hud.learned = nil
         menuStatus = nil
