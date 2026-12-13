@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 
 #if TYPEEE_DISTRIBUTION && TYPEEE_LOCAL_DIAGNOSTICS
@@ -35,21 +35,16 @@ protocol UpdateService: AnyObject {
 final class Updates: NSObject {
     let channel = UpdateChannel(Bundle.main.object(forInfoDictionaryKey: "TypeeeUpdateChannel") as? String)
     @ObservationIgnored private var updater: (any UpdateService)?
-    @ObservationIgnored private var availability: NSKeyValueObservation?
     @ObservationIgnored private var idle: () -> Bool = { false }
-    @ObservationIgnored private var refresh: () -> Void = {}
 
     private(set) var automatic = false
-    private(set) var canCheck = false
     private(set) var unavailable = false
-    private(set) var reminder = false {
-        didSet { if oldValue != reminder { refresh() } }
-    }
+    private(set) var reminder = false
+    var canCheck: Bool { updater?.canCheckForUpdates == true && idle() }
 
-    func start(_ updater: any UpdateService, whenIdle: @escaping () -> Bool, refreshMenu: @escaping () -> Void) {
+    func start(_ updater: any UpdateService, whenIdle: @escaping () -> Bool) {
         guard self.updater == nil, !unavailable else { return }
         idle = whenIdle
-        refresh = refreshMenu
         // v1 could save an override in the shared app domain. Never consult that old feed.
         _ = updater.clearFeedURLFromUserDefaults()
         updater.sendsSystemProfile = false
@@ -64,7 +59,6 @@ final class Updates: NSObject {
         }
         self.updater = updater
         automatic = updater.automaticallyChecksForUpdates
-        canCheck = updater.canCheckForUpdates
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -73,13 +67,28 @@ final class Updates: NSObject {
         automatic = updater.automaticallyChecksForUpdates
     }
 
-    func check() {
-        guard let updater, updater.canCheckForUpdates, idle() else { return }
-        updater.checkForUpdates()
+    @objc func check() {
+        guard canCheck else { return }
+        updater?.checkForUpdates()
     }
 
     func permitCheck() throws {
         guard idle() else { throw CancellationError() }
+    }
+}
+
+extension Updates: NSMenuItemValidation {
+    private var menuTitle: String { reminder ? "Update Available…" : "Check for Updates…" }
+
+    func menuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: menuTitle, action: #selector(check), keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.title = menuTitle
+        return canCheck
     }
 }
 
@@ -89,14 +98,10 @@ import Sparkle
 extension SPUUpdater: UpdateService {}
 
 extension Updates: SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
-    func start(whenIdle: @escaping () -> Bool, refreshMenu: @escaping () -> Void) {
+    func start(whenIdle: @escaping () -> Bool) {
         let driver = SPUStandardUserDriver(hostBundle: .main, delegate: self)
         let service = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
-        start(service, whenIdle: whenIdle, refreshMenu: refreshMenu)
-        guard !unavailable else { return }
-        availability = service.observe(\.canCheckForUpdates, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor in self?.canCheck = self?.updater?.canCheckForUpdates == true }
-        }
+        start(service, whenIdle: whenIdle)
     }
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> { channel.allowed }

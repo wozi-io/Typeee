@@ -57,7 +57,9 @@ Each fix runs a fresh command in an empty directory. Typeee uses Codex's read-on
 
 ## Settings
 
-Open **Settings** from the menu bar to change the double-tap shortcut or turn on **Open at login**. Choose **Writing style** to edit your instructions, reset them or read the full prompt. **About & Updates** shows the version, privacy details and update options.
+Open **Settings** from the menu bar to change the double-tap shortcut or turn on **Open at login**. Choose **Writing style** to edit your instructions, reset them or read the full prompt.
+
+Choose **Check for Updates…** from the Typeee menu bar icon. Local builds open GitHub Releases. In distribution builds, **Settings → About & Updates** lets you turn automatic checks on or off.
 
 In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word and ⌘G or ⇧⌘G to move between matches. **Copy All** copies the full list. To merge a list, choose **Paste…** or **Paste Words…**, paste with ⌘V, then review the skipped lines. Choose **Add Words** and **Save** to keep the additions for this provider. ⌘Return confirms either step. **Clear All…** asks for confirmation before deleting saved words.
 

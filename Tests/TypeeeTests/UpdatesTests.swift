@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Typeee
 
@@ -36,6 +36,48 @@ private final class FakeUpdates: UpdateService {
 
 @MainActor
 struct UpdatesTests {
+    @Test func updateCommandIsNextToSettings() throws {
+        _ = NSApplication.shared
+        let delegate = AppDelegate()
+        let menu = NSMenu()
+        delegate.addSettingsCommands(to: menu)
+        menu.update()
+        #expect(menu.items.map(\.title) == ["Settings…", "Check for Updates…"])
+        #expect(menu.items.first?.keyEquivalent == ",")
+        let item = try #require(menu.item(withTitle: "Check for Updates…"))
+        #expect(item.action != nil && item.target != nil)
+        #if TYPEEE_DISTRIBUTION
+        #expect(!item.isEnabled) // Sparkle hasn't started.
+        #else
+        #expect(item.isEnabled)
+        #endif
+    }
+
+    @Test func menuChecksLiveAvailabilityAndRunsTheUpdater() {
+        _ = NSApplication.shared
+        let updates = Updates()
+        let service = FakeUpdates(updates.channel.feed)
+        updates.start(service, whenIdle: { !service.busy })
+        let menu = NSMenu()
+        let item = updates.menuItem()
+        menu.addItem(item)
+        menu.update()
+        #expect(item.isEnabled)
+        menu.performActionForItem(at: 0)
+        #expect(service.checks == 1)
+
+        service.busy = true
+        menu.update()
+        #expect(!item.isEnabled)
+        service.busy = false
+        service.canCheckForUpdates = false
+        menu.update()
+        #expect(!item.isEnabled)
+        service.canCheckForUpdates = true
+        menu.update()
+        #expect(item.isEnabled)
+    }
+
     @Test func onlyExplicitTestBuildsSelectTheTestChannel() {
         for value in [nil, "stable", "", "TEST", "unknown"] {
             #expect(UpdateChannel(value).allowed.isEmpty)
@@ -50,7 +92,7 @@ struct UpdatesTests {
         let updates = Updates()
         let service = FakeUpdates(updates.channel.feed)
         service.automaticallyChecksForUpdates = automatic
-        updates.start(service, whenIdle: { !service.busy }, refreshMenu: {})
+        updates.start(service, whenIdle: { !service.busy })
         #expect(!updates.unavailable && updates.canCheck)
         #expect(updates.automatic == automatic)
         #expect(service.starts == 1 && service.checks == 0)
@@ -75,7 +117,7 @@ struct UpdatesTests {
         let updates = Updates()
         let service = FakeUpdates(unexpected ? "https://other.invalid/appcast.xml" : updates.channel.feed)
         service.fail = true
-        updates.start(service, whenIdle: { true }, refreshMenu: {})
+        updates.start(service, whenIdle: { true })
         #expect(updates.unavailable && !updates.canCheck)
         updates.check()
         updates.setAutomatic(true)

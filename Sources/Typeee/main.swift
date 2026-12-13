@@ -10,7 +10,7 @@ if CommandLine.arguments.dropFirst().contains("--smoke-updater") {
               == "io.wozi.typeee-mac.rehearsal.v2.updates" else { exit(2) }
     let updates = Updates()
     guard updates.channel == .test else { exit(3) }
-    updates.start(whenIdle: { false }, refreshMenu: {})
+    updates.start(whenIdle: { false })
     guard !updates.unavailable, !updates.automatic else { exit(4) }
     print("Typeee updater smoke test passed")
     exit(0)
