@@ -130,6 +130,9 @@ nav a { color: inherit; }
 }
 .intro { font-size: clamp(19px, 1.65vw, 23px); font-weight: 560; line-height: 1.43; margin: 34px auto 0; color: #263954; }
 .intro { max-width: 92%; text-wrap: balance; }
+/* The promise, then what the app is. A line break in the copy is kept. */
+.intro span { display: block; white-space: pre-line; font-weight: 700; }
+.intro span + span { margin-top: .5em; font-size: max(14px, .86em); font-weight: inherit; }
 .cta { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 90%; margin: 30px auto 0; }
 .cta .button { min-height: 56px; padding: 0 30px; font-size: 18px; background: #1559e0; box-shadow: inset 0 1px #ffffff47, 0 1px 2px #0b2f7a4d, 0 8px 20px #0f4fcf3d; }
 .cta p { margin: 0; color: #1a2942; font-size: 15px; line-height: 1.4; text-wrap: balance; }
@@ -447,9 +450,6 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .shortcut svg { width: 19px; height: 19px; }
   .indicators { inset-inline-end: 9px; }
 }
-@media (max-width: 370px) {
-  .intro br { display: none; }
-}
 @media (max-width: 359px) {
   .topbar { gap: 12px; }
   .topbar nav a:nth-child(2) { display: none; }
@@ -503,9 +503,6 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
 @media (max-width: 550px) {
   html:not(:lang(en)) .hero h1 { max-width: 92%; }
   html:is(:lang(es), :lang(fr)) .hero h1 { font-size: min(11.3vw, 54px); }
-  html:not(:lang(en)) .intro br { display: none; }
-  html:lang(zh) .intro br { display: block; }
-  html:is(:lang(ko), :lang(ja)) .intro span { display: block; white-space: pre-line; text-wrap: balance; }
 }
 @media (max-width: 375px) {
   html:is(:lang(fr), :lang(es)) .primary .keycap { font-size: 12px; }
@@ -543,8 +540,6 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   .hero-art .face { width: clamp(68px, 11svh, 92px); height: auto; aspect-ratio: 1; }
   .hero-art svg:last-child { width: 34px; }
   .intro { margin-top: 30px; font-size: 21px; max-width: 24em; }
-  .intro br { display: none; }
-  html:is(:lang(ko), :lang(ja)) .intro span { display: block; white-space: pre-line; }
   .pitch .cta { align-items: flex-start; width: auto; }
   .demo { width: 100%; margin: 56px 0 0; }
 }

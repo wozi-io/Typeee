@@ -1,7 +1,7 @@
     <section class="hero" aria-labelledby="headline">
       <div class="pitch">
         <h1 id="headline">$headline</h1>
-        <p class="intro"><span>$intro</span><br> <span>$introMac</span></p>
+        <p class="intro"><span>$intro</span> <span>$introMac</span></p>
         <div class="cta">
           <a class="button" href="$ctaLink">$cta</a>
           <p>$ctaNote</p>
