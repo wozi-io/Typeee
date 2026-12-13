@@ -15,15 +15,15 @@ The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an ex
 
 ## Set up Typeee
 
-1. Open System Settings from the welcome screen and allow Typeee to access other apps. Setup checks once a second and when you return. Click the refresh arrow to check immediately. If access is already on, choose Relaunch Typeee. If the entry is stale after a rebuild, use Show in Finder to locate this copy. Remove the old Typeee entry in System Settings, drag the current app into the list, and enable it. On versions that offer per-app access, allow the apps you write in.
-2. Choose **Apple Foundation Models** to proofread on this Mac without a key, server address or model ID. On macOS 26, enable Apple Intelligence in System Settings. On macOS 27, it's included automatically on eligible Macs.
+1. Open System Settings from the welcome screen and allow Typeee to access other apps. Setup checks once a second and continues by itself when access works. If access is already on but nothing happens, click **?** and choose **Relaunch Typeee**. If the entry is stale after a rebuild, use **Show in Finder** to locate this copy. Remove the old Typeee entry in System Settings, drag the current app into the list, and enable it. On versions that offer per-app access, allow the apps you write in.
+2. Choose your AI provider. If your Mac can run **Apple Foundation Models**, it's already selected. It proofreads on this Mac without a key, server address or model ID. On macOS 26, enable Apple Intelligence in System Settings. On macOS 27, it's included automatically on eligible Macs.
 
    If the model isn't ready, match Siri's language to your Mac's primary language, including the regional variant. You can leave **Region** unchanged. See [how to check the languages, finish the download and retest](apple-foundation-models.md).
 
    To use an existing developer account, choose **Codex CLI** or **Claude Code**. [Sign in through the installed CLI](#codex-cli-and-claude-code). Typeee won't ask for an API key.
 
    For OpenAI, OpenRouter, Amazon Bedrock or another OpenAI-compatible server, enter your key and an available model ID. For Bedrock, enter the region. Use a short-term key where possible. Long-term keys expire on the date chosen in AWS and should have only the permissions the model requires. If another tool renews your short-term key in a file, such as Raycast's `providers.yaml`, open the menu beside **API key** and choose **Read from a File…**. Typeee reads the newest key for your region each time and never changes or copies the file. A local server on `localhost`, `127.0.0.1` or `::1` may use HTTP and omit the key.
-3. **Test** proofreads a short sample and shows how long the full reply took. **Connect** saves the provider and any required key. To switch later, open **Settings → AI provider**. Click the practice text and double-tap **Right Shift**. You can change the shortcut later in Settings.
+3. **Test** proofreads a short sample and shows how long the full reply took. **Continue** saves the provider and any required key. Then double-tap **Right Shift** to fix the practice sentence. To try another provider first, click **Change Provider**. You can change the provider and the shortcut later in Settings.
 
 Select part of a field to limit the fix to that selection. With no selection, Typeee attempts the whole editable field. The limit is 4,000 characters.
 
@@ -49,7 +49,7 @@ Choose **Check for Updates…** from the Typeee menu bar icon. Local builds open
 
 For troubleshooting, choose **Settings → Debug Log**. You can [save a local log](#local-activity-log), copy its path or delete it.
 
-In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word and ⌘G or ⇧⌘G to move between matches. **Copy All** copies the full list. To merge a list, choose **Paste…** or **Paste Words…**, paste with ⌘V, then review the skipped lines. Choose **Add Words** and **Save** to keep the additions for this provider. ⌘Return confirms either step. **Clear All…** asks for confirmation before deleting saved words.
+In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word and ⌘G or ⇧⌘G to move between matches. **Copy All** copies the full list. To merge a list, choose **Paste…** or **Paste Words…**, paste with ⌘V, then review the skipped lines. Choose **Add Words** and **Save** to keep the additions. Every AI provider uses the same dictionary. ⌘Return confirms either step. **Clear All…** asks for confirmation before deleting saved words.
 
 ## Live corrections in the text field
 
@@ -78,7 +78,7 @@ With **Codex CLI or Claude Code**, Typeee passes the text, instructions and matc
 
 When you choose a server, Typeee sends the target text, instructions and any matching spelling hints directly to that server. That provider's terms and account settings govern what it retains. OpenRouter supports requiring zero data retention through the account or individual request options. Keep credentials in the key field. Extra request options and your writing instructions are stored as ordinary settings.
 
-Typeee saves settings, credentials in this Mac's Keychain and encrypted dictionary spellings for each provider endpoint. The [local activity log](#local-activity-log) saves original and corrected text when enabled. Logging is off by default in distributed builds. Local development builds with diagnostics enable it by default.
+Typeee saves settings, credentials in this Mac's Keychain and one encrypted dictionary. Matching spellings go to whichever AI provider you're using, including words you saved with a different one. The [local activity log](#local-activity-log) saves original and corrected text when enabled. Logging is off by default in distributed builds. Local development builds with diagnostics enable it by default.
 
 Distributed builds use Sparkle to check GitHub for updates automatically by default. GitHub can see request metadata such as your IP address and app version. System profiling is disabled. Sparkle keeps update settings and the last check time. Sparkle and macOS can write operational diagnostics to the system log.
 

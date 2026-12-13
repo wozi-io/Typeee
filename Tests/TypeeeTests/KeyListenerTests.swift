@@ -8,6 +8,8 @@ import TypeeeCore
 @Test func firstTapIsReportedOnceAndNeverForACapitalLetter() throws {
     let listener = KeyListener()
     var firstTaps = 0, triggers = 0
+    var shown: [String] = []
+    listener.onKey = { down, taps in shown.append("\(down ? "down" : "up") \(taps)") }
     listener.onFirstTap = { firstTaps += 1 }
     listener.onTrigger = { triggers += 1 }
     var now: UInt64 = 1_000_000_000
@@ -29,10 +31,14 @@ import TypeeeCore
     try shift(true)
     try shift(false)
     #expect(firstTaps == 1 && triggers == 1)
+    // Setup's keyboard follows the same two taps.
+    #expect(shown == ["down 1", "up 1", "down 2", "up 2"])
+    shown = []
 
     try shift(true)
     try send(.keyDown, key: 0, down: true)
     try send(.keyUp, key: 0, down: false)
     try shift(false)
     #expect(firstTaps == 1 && triggers == 1)
+    #expect(shown == ["down 1", "up 0", "up 0"])
 }

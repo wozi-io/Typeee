@@ -41,7 +41,7 @@ final class FixController {
     private var hovered = false
     private var undo: Undo?
     private var frame: NSRect?
-    private var pendingWords: (Vocabulary, String)?
+    private var pendingWords: Vocabulary?
     private var action: (() -> Void)?
     var showSettings: (() -> Void)?
     private(set) var menuStatus: HUD.State?
@@ -203,7 +203,7 @@ final class FixController {
                 case .openAI: .openAI
                 }
                 WriteTrace.detail(.transport, .dictionary(dictionary), .learning(automatic), transport)
-                let words = dictionary ? try model.vault.load(settings.identity) : nil
+                let words = dictionary ? try model.dictionary() : nil
                 #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                 // Keep exactly the triggered selection or field, before dictionary processing.
                 if let attempt = WriteTrace.current {
@@ -253,7 +253,7 @@ final class FixController {
                         }
                     }
                     if let updated = proof.vocabulary, updated != words {
-                        pendingWords = (updated, settings.identity)
+                        pendingWords = updated
                         hud.learned = proof.learned.first
                     }
                     WriteTrace.note(.unchangedReply)
@@ -286,7 +286,7 @@ final class FixController {
                 }
                 if let updated = proof.vocabulary, updated != words {
                     // Defer storing until the Undo offer expires. Undo simply discards this proposal.
-                    pendingWords = (updated, settings.identity)
+                    pendingWords = updated
                 }
                 undo = Undo(original: target.text, destination: after)
                 if model.stage == .practice { model.acceptPractice() }
@@ -473,8 +473,9 @@ final class FixController {
         action = nil
         undo = nil
         hovered = false
-        if let (words, identity) = pendingWords, model.dictionaryEnabled, model.provider.identity == identity {
-            try? model.saveDictionary(words, for: identity)
+        if let pendingWords, model.dictionaryEnabled, var words = try? model.dictionary() {
+            words.add(pendingWords)
+            try? model.saveDictionary(words)
         }
         pendingWords = nil
         model.working = false

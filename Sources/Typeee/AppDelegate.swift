@@ -37,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.fixes.prepare()
         }
         listener.onInterrupt = { [weak self] mouse in self?.fixes.interrupt(mouse: mouse) }
+        listener.onKey = { [weak self] down, taps in
+            guard let self, !self.locked, self.model.stage == .practice else { return }
+            self.model.practiceKey = KeyFeedback(down: down, taps: taps, used: true)
+        }
         fixes.showSettings = { [weak self] in self?.present() }
         fixes.statusChanged = { [weak self] in self?.refreshMenu() }
         #if TYPEEE_DISTRIBUTION
@@ -53,7 +57,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onDictionaryChange = { [weak self] in self?.fixes.interrupt(silent: true) }
         model.close = { [weak self] in self?.window?.performClose(nil) }
-        model.refreshAccess = { [weak self] in self?.refreshAccess() }
         model.relaunch = { [weak self] in self?.relaunch() }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(suspend), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
@@ -116,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !locked { checkAccess() }
     }
 
-    private func checkAccess(logRequest: Bool = false) {
+    private func checkAccess() {
         guard !locked else { return }
         let trusted = AXIsProcessTrusted()
         let readable = Access.canRead()
@@ -129,8 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if model.access == .working { fixes.interrupt(silent: true) }
         }
         let previous = model.access
+        let waiting = model.stage == .permission && model.requestedAccess && window != nil
         model.receiveAccess(next)
-        if !checkedAccess || logRequest || previous != next {
+        if !checkedAccess || previous != next {
             checkedAccess = true
             let step: WriteTrace.Step = switch next {
             case .working: .permissionGranted
@@ -144,23 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             lastIcon = nil
             refreshMenu()
             resize()
-        }
-    }
-
-    private func refreshAccess() {
-        guard !locked, !model.checkingAccess else { return }
-        model.requestedAccess = true
-        model.checkingAccess = true
-        model.relaunchFailed = false
-        Task { [weak self] in
-            guard let self else { return }
-            self.checkAccess(logRequest: true)
-            // Keep feedback visible for a fast unsuccessful check. A successful
-            // read advances onboarding immediately, without waiting for animation.
-            if self.model.access != .working {
-                try? await Task.sleep(for: .milliseconds(400))
-            }
-            self.model.checkingAccess = false
+            // The user is in System Settings, where they just turned access on. Bring Setup back,
+            // either to continue or to ask for the second permission.
+            if waiting && (next == .working || next == .shortcutUnavailable) { present() }
         }
     }
 

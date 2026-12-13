@@ -43,6 +43,7 @@ func easeOut(_ fraction: Double) -> Double {
 }
 
 /// The eyes and label use the same 1.4 s clock. Only the drawn features move.
+/// Everything is drawn on a 44-point grid and scales with the view, so Setup can show it larger.
 final class HUDFace: NSView {
     var name = "" {
         didSet {
@@ -54,6 +55,7 @@ final class HUDFace: NSView {
     var phase: Double? { didSet { needsDisplay = true } }
     var settle = 1.0 { didSet { needsDisplay = true } }
     private var artwork: NSImage?
+    private var opening: Task<Void, Never>?
     private let tile = NSRect(x: 0, y: 0, width: 32, height: 32)
     override var isFlipped: Bool { true }
 
@@ -64,18 +66,36 @@ final class HUDFace: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    /// Close the eyes, then open the next face. The HUD runs the same change on its own clock.
+    func open(_ next: String) {
+        name = next
+        settle = 0
+        opening?.cancel()
+        let start = CACurrentMediaTime()
+        opening = Task { [weak self] in
+            while !Task.isCancelled, let self, self.settle < 1 {
+                self.settle = min((CACurrentMediaTime() - start) / 0.25, 1)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let artwork else { return }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         // The artwork occupies the inner 32 points. Paint the shadows into the surrounding six.
+        let scale = bounds.width / 44
         let offset = NSAffineTransform()
+        offset.scale(by: scale)
         offset.translateX(by: 6, yBy: 6)
         offset.concat()
         for (dy, blur, alpha) in [(1.0, 3.0, 0.1), (0.5, 1.0, 0.22)] {
             let shadow = NSShadow()
-            shadow.shadowOffset = NSSize(width: 0, height: dy)
-            shadow.shadowBlurRadius = blur
+            // Shadows ignore the transform, and on screen a negative height falls downwards.
+            // View snapshots draw it the other way up.
+            shadow.shadowOffset = NSSize(width: 0, height: -dy * scale)
+            shadow.shadowBlurRadius = blur * scale
             shadow.shadowColor = NSColor.black.withAlphaComponent(alpha)
             NSGraphicsContext.saveGraphicsState()
             shadow.set()
@@ -115,7 +135,8 @@ final class HUDFace: NSView {
             NSColor.white.setFill()
             NSRect(x: 7, y: 17, width: 16, height: 9).fill()
             let scale = 0.7 + 0.3 * easeOut((settle - 0.32) / 0.68)
-            drawPart(artwork, in: NSRect(x: 7, y: 17, width: 16, height: 9), scale: scale)
+            // Every mouth fits here. Any wider, and the shrunken cursor shows beside it.
+            drawPart(artwork, in: NSRect(x: 10, y: 17, width: 11.5, height: 9), scale: scale)
         }
     }
 

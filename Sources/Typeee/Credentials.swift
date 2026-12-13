@@ -4,6 +4,12 @@ import Security
 protocol CredentialStore {
     func read(_ identity: String) throws -> String
     func save(_ key: String, for identity: String) throws
+    /// Where a key has been saved before. Never the keys themselves.
+    func identities() -> [String]
+}
+
+extension CredentialStore {
+    func identities() -> [String] { [] }
 }
 
 enum CredentialError: LocalizedError {
@@ -37,6 +43,20 @@ struct Keychain: CredentialStore {
               let key = String(data: data, encoding: .utf8)
         else { throw CredentialError.unavailable }
         return key
+    }
+
+    func identities() -> [String] {
+        let lookup: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrSynchronizable as String: false,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(lookup as CFDictionary, &items) == errSecSuccess,
+              let entries = items as? [[String: Any]] else { return [] }
+        return entries.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
     func save(_ key: String, for identity: String) throws {

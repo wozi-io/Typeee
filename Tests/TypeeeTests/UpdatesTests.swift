@@ -222,7 +222,7 @@ struct UpdatesTests {
         legacy.set(true, forKey: "learning")
         legacy.set(false, forKey: "dictionaryEnabled")
         legacy.set("Old", forKey: "preset")
-        let model = AppModel(preferences: current)
+        let model = AppModel(preferences: current, appleReady: false)
         #expect(!model.complete && model.stage == .permission)
         #expect(!model.learning && model.dictionaryEnabled && model.preset == .openAI)
         model.acceptPractice()

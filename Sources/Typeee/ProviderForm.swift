@@ -9,12 +9,30 @@ struct ProviderForm: View {
     @State private var draft: ProviderSettings
     @State private var apiKey = ""
     @State private var loading: Task<Void, Never>?
-    @State private var alert: String?
+    @State private var problem: Problem?
     @State private var result: ProviderTestResult?
     @State private var advanced = false
     @State private var showAppleHelp = false
     @State private var keyIdentity = ""
     @State private var choosingFile = false
+    @FocusState private var focus: Field?
+
+    private enum Field { case server, key }
+
+    private struct Problem: Equatable {
+        let message: String
+        var needsNewKey = false
+
+        init(_ message: String) { self.message = message }
+
+        init(_ error: Error) {
+            message = error.localizedDescription
+            switch error as? ProviderError {
+            case .unauthorized, .invalidKey, .keyExpired: needsNewKey = true
+            default: break
+            }
+        }
+    }
 
     init(model: AppModel, setup: Bool) {
         self.model = model
@@ -25,16 +43,27 @@ struct ProviderForm: View {
     }
 
     var body: some View {
-        Group {
-            if setup { setupForm } else { settingsForm }
+        if setup {
+            // Two separate views, so the button can stay put while the fields slide.
+            respondingToChanges(setupForm).setupStep(model)
+            MainButton(label: buttonLabel) { submit() }.disabled(!canTest).setupButton()
+        } else {
+            respondingToChanges(settingsForm)
         }
+    }
+
+    private func respondingToChanges(_ form: some View) -> some View {
+        form
         .font(.system(size: 13, design: .rounded))
         .onAppear {
-            guard !setup, model.provider.kind.usesServerSettings, model.provider.keyFile == nil else { return }
+            focusFirstField()
+            // A first setup has no key yet. Coming back from practice does.
+            guard !setup || model.connected, model.provider.kind.usesServerSettings,
+                  model.provider.keyFile == nil else { return }
             keyIdentity = model.provider.identity
             if !keyIdentity.isEmpty {
                 do { apiKey = try model.credentials.read(keyIdentity) }
-                catch { alert = error.localizedDescription }
+                catch { problem = Problem(error) }
             }
         }
         .onDisappear { loading?.cancel(); apiKey = ""; result = nil }
@@ -46,31 +75,38 @@ struct ProviderForm: View {
             advanced = false
             showAppleHelp = false
             result = nil
-            alert = nil
+            problem = nil
             draft = preset.defaults
             draft.instructions = model.provider.instructions
+            focusFirstField()
         }
         .onChange(of: appleIssue) {
             if appleIssue != nil {
                 loading?.cancel()
                 result = nil
             }
-            alert = nil
+            problem = nil
         }
         .onChange(of: draft.identity) {
             // A key typed for one endpoint must never follow an edit to the URL or region.
             apiKey = ""
-            alert = nil
+            problem = nil
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { choice in
             guard case .success(let file) = choice else { return }
             apiKey = ""
-            alert = nil
+            problem = nil
             draft.keyFile = file.path
         }
         // Tools usually keep keys in hidden folders, such as ~/.config.
         .fileDialogBrowserOptions(.includeHiddenFiles)
         .fileDialogDefaultDirectory(keyFolder)
+    }
+
+    /// Setup has one thing to fill in next, so put the cursor there.
+    private func focusFirstField() {
+        guard setup, draft.kind.usesServerSettings else { return }
+        focus = preset == .custom ? .server : .key
     }
 
     private var keyFolder: URL {
@@ -96,76 +132,101 @@ struct ProviderForm: View {
     }
 
     private var setupForm: some View {
-        VStack(spacing: 0) {
-            Well {
-                Row("Provider") {
-                    providerMenu
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            SetupHeader(title: SetupHeader.title(for: .provider),
+                        subtitle: "This AI corrects your text.\nNo API key? Choose Apple Foundation Models.")
+                .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                Row("Provider") { providerMenu }
+                fieldDivider
                 if preset == .foundationModels {
-                    Divider().padding(.horizontal, 10)
-                    Label {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Your text stays on this Mac. Once the model is ready, you can proofread offline without an API key.")
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Button("Setup Help") { showAppleHelp = true }
-                                .buttonStyle(.link)
-                                .popover(isPresented: $showAppleHelp) { AppleModelHelp() }
-                        }
-                    } icon: { Image(systemName: "lock.shield").foregroundStyle(.secondary) }
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    HStack(alignment: .top, spacing: 9) {
+                        Image(systemName: "lock.shield").accessibilityHidden(true)
+                        Text("Your text stays on this Mac. Once the model is ready,\nyou can proofread offline without an API key.")
+                            .fixedSize()
+                        Spacer(minLength: 0)
+                        HelpLink { showAppleHelp = true }
+                            .accessibilityLabel("Setup Help").help("Setup Help")
+                            .popover(isPresented: $showAppleHelp) { AppleModelHelp(finish: "Continue") }
+                    }
+                    .font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary).padding(10)
                 } else if let cli = draft.kind.cli {
-                    fieldDivider
                     CLIFields(cli: cli, model: $draft.model).id(cli)
                 } else {
                     serverFields
                 }
             }
-            .disabled(loading != nil)
-            HStack(spacing: 6) {
-                if let issue = appleIssue {
+            .settingsWell()
+            .disabled(loading != nil).opacity(loading == nil ? 1 : 0.45)
+            .padding(.top, 14)
+            setupNotes.font(.system(size: 11, design: .rounded)).padding(.horizontal, 10).padding(.top, 8)
+        }
+        .frame(width: 380).padding(.top, 94)
+    }
+
+    /// The line beside Advanced says what to do or how the test went. The line below says where text goes.
+    private var setupNotes: some View {
+        VStack(alignment: .leading, spacing: 6.5) {
+            if let issue = appleIssue {
+                HStack(spacing: 10) {
                     let message = issue == .notReady
-                        ? (alert == nil
+                        ? (problem == nil
                             ? "Model not ready. Match Siri’s language and variant to your Mac’s."
                             : "Still unavailable. If the languages match, allow time for the download on Wi-Fi and power.")
                         : issue.rawValue
                     Label(message, systemImage: "exclamationmark.circle")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else if let alert {
-                    Label(alert, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
-                        .lineLimit(2).help(alert)
-                } else if loading != nil || result != nil {
-                    testStatus
-                } else if let cli = draft.kind.cli {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(destination) No API key needed.\nIf signed out, run \(cli.loginCommand) in Terminal.")
-                            .textSelection(.enabled)
-                        cliTimingHint
+                    Spacer(minLength: 0)
+                    if issue == .disabled || issue == .notReady {
+                        Link("Siri Settings…", destination: AppleModelHelp.siriSettings).fixedSize()
+                    } else if issue == .unsupported {
+                        Link("Requirements ↗", destination: URL(string: "https://support.apple.com/121115")!).fixedSize()
                     }
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else if let link = preset.keyPage, let url = URL(string: link) {
-                    Link("Get a key from " + preset.rawValue, destination: url)
+                }.frame(minHeight: 24)
+            } else if let cli = draft.kind.cli, problem == nil, loading == nil, result == nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(destination) No API key needed.\nIf signed out, run \(cli.loginCommand) in Terminal.")
+                        .foregroundStyle(.secondary).lineSpacing(1).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    cliTimingHint
                 }
-                Spacer(minLength: 0)
-                if appleIssue == .disabled || appleIssue == .notReady {
-                    Link("Siri Settings…", destination: AppleModelHelp.siriSettings)
-                        .fixedSize()
-                } else if appleIssue == .unsupported {
-                    Link("Requirements ↗", destination: URL(string: "https://support.apple.com/121115")!)
-                        .fixedSize()
-                } else if draft.kind.usesServerSettings {
-                    Button("Advanced…") { advanced = true }
-                        .buttonStyle(.link).disabled(loading != nil)
-                        .popover(isPresented: $advanced) { options }
+            } else if preset != .foundationModels || problem != nil || loading != nil || result != nil {
+                HStack(spacing: 10) {
+                    setupStatus
+                    Spacer(minLength: 0)
+                    if draft.kind.usesServerSettings {
+                        Button("Advanced…") { advanced = true }
+                            .settingsButton().font(.system(size: 13, design: .rounded))
+                            .disabled(loading != nil).opacity(loading == nil ? 1 : 0.45)
+                            .popover(isPresented: $advanced) { options }
+                    }
+                }.frame(minHeight: 24)
+                if let problem, problem.needsNewKey, let link = preset.keyPage, let url = URL(string: link) {
+                    Link("Get a new key from \(preset.rawValue) ↗", destination: url).padding(.leading, 18)
+                } else if preset.keyPage != nil || problem != nil || loading != nil || result != nil {
+                    let reply = result.map { "It replied “\($0.sample)”" }
+                    // A second line would touch the main button, so a long name gives way to the reply.
+                    ViewThatFits(in: .horizontal) {
+                        Text([destination, reply].compactMap { $0 }.joined(separator: " "))
+                        Text(reply ?? destination)
+                    }.foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            .font(.system(size: 11, design: .rounded))
-            .frame(height: draft.kind.cli != nil ? 58 : draft.kind.usesServerSettings ? 24 : 40)
-            .padding(.horizontal, 8)
-            Spacer(minLength: 1)
-            MainButton(label: buttonLabel) { submit() }
-                .disabled(!canTest).padding(.bottom, 28)
+        }
+    }
+
+    @ViewBuilder private var setupStatus: some View {
+        if let problem {
+            HStack(spacing: 7) {
+                Image(systemName: "exclamationmark.circle.fill")
+                Text(problem.message).lineLimit(2).fixedSize(horizontal: false, vertical: true).help(problem.message)
+            }.foregroundStyle(.red).accessibilityElement(children: .combine)
+        } else if loading != nil || result != nil {
+            testStatus
+        } else if let link = preset.keyPage, let url = URL(string: link) {
+            Link("Get a key from \(preset.rawValue) ↗", destination: url)
+        } else {
+            Text(destination).foregroundStyle(.secondary)
         }
     }
 
@@ -195,7 +256,8 @@ struct ProviderForm: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Button("Setup Help") { showAppleHelp = true }
-                            .buttonStyle(.link).popover(isPresented: $showAppleHelp) { AppleModelHelp() }
+                            .buttonStyle(.link)
+                            .popover(isPresented: $showAppleHelp) { AppleModelHelp(finish: "Connect") }
                     }.padding(.top, 12)
                 }
             } else if let cli = draft.kind.cli {
@@ -249,12 +311,12 @@ struct ProviderForm: View {
                 }
             }
             Spacer(minLength: 20)
-            if let alert {
-                Text(alert).foregroundStyle(.red).font(.callout)
+            if let problem {
+                Text(problem.message).foregroundStyle(.red).font(.callout)
                     .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
             }
             HStack(spacing: 8) {
-                if alert == nil {
+                if problem == nil {
                     testStatus
                 }
                 Spacer(minLength: 0)
@@ -280,13 +342,14 @@ struct ProviderForm: View {
 
     @ViewBuilder private var testStatus: some View {
         if let result {
-            ProviderTestIndicator(result: result, showSample: setup) {
+            ProviderTestIndicator(result: result, setup: setup) {
                 submit(retest: true)
             }
         } else if let loading {
             ProviderTestTimer()
             if setup {
-                Button("Stop") { loading.cancel() }.buttonStyle(.link).keyboardShortcut(.cancelAction)
+                Button("Stop") { loading.cancel() }.settingsButton()
+                    .font(.system(size: 13, design: .rounded)).keyboardShortcut(.cancelAction)
             }
         } else if draft.kind.cli != nil {
             cliTimingHint
@@ -296,7 +359,7 @@ struct ProviderForm: View {
     private var buttonLabel: String {
         if loading != nil { return "Testing…" }
         if appleIssue != nil { return "Check Again" }
-        return result == nil ? "Test" : "Connect"
+        return result == nil ? "Test" : setup ? "Continue" : "Connect"
     }
 
     private var canTest: Bool {
@@ -308,9 +371,8 @@ struct ProviderForm: View {
     }
 
     @ViewBuilder private var serverFields: some View {
-        if setup { fieldDivider }
         if preset == .custom {
-            field("Server address", "https://", $draft.baseURL)
+            field("Server address", "https://", $draft.baseURL).focused($focus, equals: .server)
             fieldDivider
             if !setup {
                 field("Model", "Required", $draft.model)
@@ -330,7 +392,7 @@ struct ProviderForm: View {
                     get: { apiKey }, set: { keyIdentity = draft.identity; apiKey = $0 }
                 ))
                     .textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                    .accessibilityLabel("API key")
+                    .focused($focus, equals: .key).accessibilityLabel("API key")
             }
             if preset == .bedrock { keySource }
         }
@@ -344,7 +406,7 @@ struct ProviderForm: View {
         Menu {
             Button(draft.keyFile == nil ? "Read from a File…" : "Choose Another File…") { choosingFile = true }
             if draft.keyFile != nil {
-                Button("Paste a Key") { draft.keyFile = nil; alert = nil }
+                Button("Paste a Key") { draft.keyFile = nil; problem = nil }
             }
         } label: { MenuChevron(symbol: "chevron.down").contentShape(Rectangle()) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -353,7 +415,7 @@ struct ProviderForm: View {
             .help("Paste a key, or read one that another tool keeps renewed in a file.")
     }
 
-    private var fieldDivider: some View { Divider().padding(.horizontal, 10) }
+    private var fieldDivider: some View { FieldDivider() }
 
     private func field(_ title: String, _ hint: String, _ value: Binding<String>) -> some View {
         Row(title) {
@@ -379,19 +441,19 @@ struct ProviderForm: View {
         settings.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.baseURL = draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if settings.baseURL.hasSuffix("/chat/completions") { settings.baseURL.removeLast("/chat/completions".count) }
-        alert = nil
+        problem = nil
         let key: String
         do {
             key = settings.keyFile == nil ? apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 : try model.key(for: settings)
         } catch {
             result = nil
-            alert = error.localizedDescription
+            problem = Problem(error)
             return
         }
         guard settings.keyFile != nil || key.isEmpty || (!settings.identity.isEmpty && keyIdentity == settings.identity) else {
             apiKey = ""
-            alert = "Enter the key for this server."
+            problem = Problem("Enter the key for this server.")
             return
         }
         if !retest, result != nil, appleIssue == nil {
@@ -399,7 +461,7 @@ struct ProviderForm: View {
                 try model.connect(settings, preset: preset, key: key)
                 if !setup { dismiss() }
             } catch {
-                alert = error.localizedDescription
+                problem = Problem(error)
             }
             return
         }
@@ -413,7 +475,7 @@ struct ProviderForm: View {
                 result = sample
             } catch is CancellationError {
             } catch {
-                if !Task.isCancelled { alert = error.localizedDescription }
+                if !Task.isCancelled { problem = Problem(error) }
             }
         }
     }
@@ -434,7 +496,7 @@ private struct ProviderTestTimer: View {
 
 private struct ProviderTestIndicator: View {
     let result: ProviderTestResult
-    let showSample: Bool
+    let setup: Bool
     let retest: () -> Void
 
     private var color: Color {
@@ -445,24 +507,31 @@ private struct ProviderTestIndicator: View {
         }
     }
 
+    @ViewBuilder private var retestButton: some View {
+        if setup {
+            Button("Test Again", action: retest).settingsButton().font(.system(size: 13, design: .rounded))
+        } else {
+            Button("Test Again", action: retest).buttonStyle(.link)
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 5) {
+        HStack(spacing: setup ? 10 : 8) {
+            HStack(spacing: setup ? 7 : 5) {
                 Image(systemName: result.speed == .slow ? "clock.badge.exclamationmark" : "checkmark.circle.fill")
                     .foregroundStyle(color)
-                if showSample {
-                    Text(result.sample).lineLimit(1).foregroundStyle(.secondary)
-                }
                 Text("\(result.time) · \(result.speed.rawValue)").monospacedDigit().fixedSize()
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Test passed. \(result.sample) \(result.time). \(result.speed.rawValue).")
             .help("Test passed. \(result.sample)\nFull sample response time. Fast up to 1.5 seconds, moderate up to 3 seconds. For slow results, try another model or provider.")
-            Button("Test Again", action: retest)
-                .buttonStyle(.link).fixedSize()
-                .help("Send the same sample again and replace this timing.")
+            retestButton.fixedSize().help("Send the same sample again and replace this timing.")
         }
     }
+}
+
+private struct FieldDivider: View {
+    var body: some View { Color.clear.frame(height: 1).settingsDivider(inset: 10) }
 }
 
 private struct MenuChevron: View {
@@ -527,7 +596,7 @@ private struct CLIFields: View {
             let models = await cli.suggestedModels()
             if !Task.isCancelled { suggestions = models }
         }
-        Divider().padding(.horizontal, 10)
+        FieldDivider()
         Row("Model") {
             if enteringID {
                 TextField("CLI default", text: $model)
@@ -566,6 +635,8 @@ private struct CLIFields: View {
 }
 
 struct AppleModelHelp: View {
+    /// The main button after a successful test.
+    let finish: String
     static let siriSettings = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!
 
     var body: some View {
@@ -576,7 +647,7 @@ struct AppleModelHelp: View {
             if #unavailable(macOS 27) {
                 Text("On macOS 26, turn on Apple Intelligence in **Apple Intelligence & Siri**.")
             }
-            Text("Keep your Mac on Wi-Fi and power while the model downloads. Click **Check Again** or **Test**, then **Connect** when the sample succeeds.")
+            Text("Keep your Mac on Wi-Fi and power while the model downloads. Click **Check Again** or **Test**, then **\(finish)** when the sample succeeds.")
             Link("Siri Settings…", destination: Self.siriSettings)
         }
         .font(.system(size: 13, design: .rounded))

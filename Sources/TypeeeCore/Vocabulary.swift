@@ -233,6 +233,8 @@ public struct Vocabulary: Sendable, Codable, Equatable {
 
     public mutating func clear() { spellings.removeAll() }
 
+    public mutating func add(_ other: Vocabulary) { spellings.formUnion(other.spellings) }
+
     // A single edit to a token of at least four letters leaves either its
     // first two or its last two letters intact. Only compare those buckets.
     private struct NearMatchIndex {

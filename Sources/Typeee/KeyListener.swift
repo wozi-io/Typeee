@@ -37,6 +37,8 @@ final class KeyListener {
     /// A clean tap that may become a trigger. Never read or send anything here.
     var onFirstTap: (() -> Void)?
     var onInterrupt: ((_ mouse: Bool) -> Void)?
+    /// Whether the trigger key is down and how many taps count so far. Any other key reports neither.
+    var onKey: ((_ down: Bool, _ taps: Int) -> Void)?
     /// Whether the keyboard still reports any ordinary key down. Never says which one.
     var keyHeld: () -> Bool = {
         // Codes 54 to 63 are the modifiers, Caps Lock and Fn.
@@ -134,11 +136,15 @@ final class KeyListener {
               event.flags.rawValue & otherKeys == 0, !event.flags.contains(.maskSecondaryFn),
               NSEvent.pressedMouseButtons == 0 else {
             taps = DoubleTap()
-            onInterrupt?(type != .flagsChanged && type != .keyDown)
+            let mouse = type != .flagsChanged && type != .keyDown
+            if !mouse { onKey?(false, 0) }
+            onInterrupt?(mouse)
             return
         }
         let down = event.flags.rawValue & key.deviceMask != 0
-        if taps.receive(down ? .down : .up, at: event.timestamp) { onTrigger?() }
+        let fired = taps.receive(down ? .down : .up, at: event.timestamp)
+        onKey?(down, fired ? 2 : taps.count)
+        if fired { onTrigger?() }
         else if taps.awaitsSecondTap { onFirstTap?() }
     }
 }
@@ -202,9 +208,9 @@ enum Access {
     }
 
     static var guidance: String {
-        if #available(macOS 27.3, *) { return "Allow Typeee in System & App Protection Override." }
-        if #available(macOS 27, *) { return "Turn on Device Control and Data Access for Typeee." }
-        return "In Accessibility, turn on Typeee."
+        if #available(macOS 27.3, *) { return "Turn on Typeee under System & App Protection Override." }
+        if #available(macOS 27, *) { return "Turn on Typeee under Device Control and Data Access." }
+        return "Turn on Typeee under Accessibility."
     }
 }
 

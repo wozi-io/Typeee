@@ -132,7 +132,8 @@ struct SettingsTests {
         #expect(Vocabulary(spellings: WordList(copied).words) == dictionary)
     }
 
-    @MainActor @Test func savesAndClearsOnlyTheActiveEncryptedDictionary() throws {
+    /// A dictionary folder and settings of its own, removed at the end.
+    @MainActor private func withWords(_ body: @MainActor (UserDefaults, URL) throws -> Void) throws {
         let name = "Typeee.SettingsTests." + UUID().uuidString
         let directory = FileManager.default.temporaryDirectory.appending(path: name)
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -140,20 +141,92 @@ struct SettingsTests {
             defaults.removePersistentDomain(forName: name)
             try? FileManager.default.removeItem(at: directory)
         }
-        let model = AppModel(preferences: defaults, credentials: TestKey(), wordsDirectory: directory)
-        let openAI = model.provider.identity
-        let words = try #require(Vocabulary(spellings: ["Typeee", "Yūki"]))
-        try model.saveDictionary(words, for: openAI)
-        #expect(model.dictionaryCount == 2)
-        model.provider = Preset.foundationModels.defaults
-        model.refreshDictionaryCount()
-        #expect(model.dictionaryCount == 0)
-        #expect(throws: CredentialError.self) { try model.saveDictionary(words, for: openAI) }
-        try model.saveDictionary(words, for: model.provider.identity)
-        try model.saveDictionary(Vocabulary(), for: model.provider.identity)
-        #expect(model.dictionaryCount == 0)
-        #expect(try model.vault.load(model.provider.identity).count == 0)
-        #expect(try model.vault.load(openAI) == words)
+        try body(defaults, directory)
+    }
+
+    private func words(_ spellings: String...) throws -> Vocabulary { try #require(Vocabulary(spellings: spellings)) }
+
+    @MainActor @Test func everyProviderSharesOneEncryptedDictionary() throws {
+        try withWords { defaults, directory in
+            let model = AppModel(preferences: defaults, credentials: TestKey(), wordsDirectory: directory, appleReady: false)
+            let saved = try words("Typeee", "Yūki")
+            try model.saveDictionary(saved)
+            #expect(model.dictionaryCount == 2)
+            model.provider = Preset.foundationModels.defaults
+            model.refreshDictionaryCount()
+            #expect(model.dictionaryCount == 2)
+            #expect(try model.dictionary() == saved)
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            #expect(files.count == 1)
+            #expect(try Data(contentsOf: files[0]).range(of: Data("Typeee".utf8)) == nil)
+            try model.saveDictionary(Vocabulary())
+            #expect(model.dictionaryCount == 0)
+            #expect(try model.dictionary().count == 0)
+        }
+    }
+
+    @MainActor @Test func oldListsJoinTheSharedDictionaryOnce() throws {
+        try withWords { defaults, directory in
+            let keys = SavedKeys(vocabularyKey: true)
+            var server = Preset.custom.defaults, local = server
+            server.baseURL = "https://example.com/v1"
+            local.baseURL = "http://localhost:1234/v1"
+            let vault = VocabularyVault(credentials: keys, directory: directory)
+            try vault.save(words("Typeee", "Yūki"), as: Preset.openAI.defaults.identity)
+            try vault.save(words("Typeee", "Aiko"), as: Preset.foundationModels.defaults.identity)
+            try vault.save(words("Kira"), as: server.identity)
+            try vault.save(words("Tanjong"), as: local.identity)
+            // A saved key is the only trace of a server the user no longer uses.
+            try keys.save("key", for: server.identity)
+            @MainActor func open() -> AppModel {
+                AppModel(preferences: defaults, credentials: keys, wordsDirectory: directory, appleReady: false)
+            }
+            func files() throws -> Int {
+                try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { !$0.hasSuffix(".merged") }.count
+            }
+
+            let model = open()
+            #expect(try model.dictionary() == words("Typeee", "Yūki", "Aiko", "Kira"))
+            #expect(try files() == 5, "The old lists stay, beside the shared one")
+            // A word deleted after the merge must not come back.
+            try model.saveDictionary(words("Typeee", "Kira"))
+            #expect(try open().dictionary() == words("Typeee", "Kira"))
+            // The local server never had a key. Its list joins when it is used again.
+            model.provider = local
+            #expect(try model.dictionary() == words("Typeee", "Kira", "Tanjong"))
+
+            try model.saveDictionary(Vocabulary())
+            #expect(try files() == 1, "Clearing removes the old copies too")
+            #expect(try open().dictionary().count == 0)
+        }
+    }
+
+    @MainActor @Test func aDamagedOrLockedListIsNeverLost() throws {
+        try withWords { defaults, directory in
+            let keys = SavedKeys(vocabularyKey: true)
+            let vault = VocabularyVault(credentials: keys, directory: directory)
+            try vault.save(words("Damaged"), as: Preset.openAI.defaults.identity)
+            let damaged = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+            try Data("not a list".utf8).write(to: damaged)
+            try vault.save(words("Aiko"), as: Preset.foundationModels.defaults.identity)
+            let model = AppModel(preferences: defaults, credentials: keys, wordsDirectory: directory, appleReady: false)
+
+            keys.locked = true
+            #expect(throws: CredentialError.self) { try model.dictionary() }
+            model.refreshDictionaryCount()
+            #expect(model.dictionaryCount == nil, "Unavailable, not empty")
+            keys.locked = false
+            #expect(try model.dictionary() == words("Aiko"))
+            #expect(try Data(contentsOf: damaged) == Data("not a list".utf8))
+
+            // Without the old key the old lists can’t be opened, but a new dictionary still works.
+            let fresh = VocabularyVault(credentials: SavedKeys(), directory: directory.appending(path: "Fresh"))
+            try FileManager.default.createDirectory(at: directory.appending(path: "Fresh"), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: damaged, to: directory.appending(path: "Fresh/" + damaged.lastPathComponent))
+            try fresh.mergeOldLists(of: [Preset.openAI.defaults.identity])
+            try fresh.save(words("New"))
+            #expect(try fresh.load() == words("New"))
+        }
     }
 
     @MainActor @Test func keyFileIsReadAgainAndNeverCopied() throws {
@@ -194,8 +267,16 @@ struct SettingsTests {
 
     private final class SavedKeys: CredentialStore {
         var keys: [String: String] = [:]
-        func read(_ identity: String) throws -> String { keys[identity] ?? "" }
+        var locked = false
+        init(vocabularyKey: Bool = false) {
+            if vocabularyKey { keys["vocabulary-key-v1"] = Data(repeating: 7, count: 32).base64EncodedString() }
+        }
+        func read(_ identity: String) throws -> String {
+            if locked { throw CredentialError.unavailable }
+            return keys[identity] ?? ""
+        }
         func save(_ key: String, for identity: String) throws { keys[identity] = key }
+        func identities() -> [String] { Array(keys.keys) }
     }
 
     private struct TestKey: CredentialStore {

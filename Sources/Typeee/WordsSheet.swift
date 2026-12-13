@@ -6,7 +6,6 @@ struct WordsSheet: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var original: Vocabulary?
-    @State private var identity = ""
     @State private var saved = ""
     @State private var text = ""
     @State private var list = WordList("")
@@ -96,14 +95,14 @@ struct WordsSheet: View {
         }
         .settingsSheet()
         .interactiveDismissDisabled(dirty)
-        .confirmationDialog("Clear all words for this provider?", isPresented: $confirmClear) {
+        .confirmationDialog("Clear all words?", isPresented: $confirmClear) {
             Button("Clear All", role: .destructive) { persist(Vocabulary(), close: false) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes every saved word for \(provider). Other dictionaries stay unchanged.")
+            Text("This removes every saved word. All AI providers share this dictionary.")
         }
         .sheet(item: $paste) { item in
-            PasteWordsSheet(provider: model.preset, existing: Set(list.words), text: item.text) { additions in
+            PasteWordsSheet(existing: Set(list.words), text: item.text) { additions in
                 query = ""
                 expanded = true
                 change((list.words + additions).joined(separator: "\n") + "\n")
@@ -113,8 +112,7 @@ struct WordsSheet: View {
         }
         .onAppear {
             guard original == nil else { return }
-            identity = model.provider.identity
-            do { reset(to: try model.vault.load(identity)) }
+            do { reset(to: try model.dictionary()) }
             catch { self.error = "Couldn’t open your saved words." }
         }
     }
@@ -215,18 +213,17 @@ struct WordsSheet: View {
         guard let original else { return }
         model.onDictionaryChange?()
         do {
-            guard identity == model.provider.identity, try model.vault.load(identity) == original else {
+            guard try model.dictionary() == original else {
                 error = "Dictionary changed. Copy your edits and reopen."
                 return
             }
-            try model.saveDictionary(updated, for: identity)
+            try model.saveDictionary(updated)
             if close { dismiss() } else { reset(to: updated) }
         } catch { self.error = "Couldn’t save your words." }
     }
 }
 
 struct PasteWordsSheet: View {
-    let provider: Preset
     let existing: Set<String>
     @State var text: String
     let add: ([String]) -> Void
@@ -235,10 +232,9 @@ struct PasteWordsSheet: View {
     var body: some View {
         let list = WordList(text, existing: existing)
         let count = list.words.count
-        let dictionary = provider == .custom ? "custom server" : provider.rawValue
         VStack(alignment: .leading, spacing: 0) {
             Text("Paste words").bold()
-            Text("Add to your \(dictionary) dictionary. Existing words stay unchanged.").note().padding(.top, 6)
+            Text("Add to your dictionary. Existing words stay unchanged.").note().padding(.top, 6)
             WordEditor(text: $text, issues: list.issues)
                 .frame(height: 122)
                 .overlay(alignment: .topLeading) {
