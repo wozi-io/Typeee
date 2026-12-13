@@ -34,4 +34,4 @@ open .build/Typeee.app
 
 This builds a separate local copy without the [development log](docs/guide.md#local-activity-log), which otherwise records original and corrected text.
 
-[Setup and troubleshooting](docs/guide.md#set-up-typeee) · [Run tests](docs/guide.md#local-verification) · [Release guide](docs/distribution.md)
+[Design principles](docs/design.md) · [Setup and troubleshooting](docs/guide.md#set-up-typeee) · [Run tests](docs/guide.md#local-verification) · [Release guide](docs/distribution.md)
