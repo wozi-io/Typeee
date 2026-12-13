@@ -15,7 +15,7 @@ The checked-in version in `Resources/Info.plist` sets the minimum marketing vers
 
 ### One-time setup
 
-In [GitHub environment settings](https://github.com/wozi-io/Typeee/settings/environments), open **macos-release**. Allow deployments only from the branches `dev` and `main`. Restrict who can merge trusted release code, especially workflow and signing changes. Add the following **environment secrets**. Signing runs without a 1Password session.
+In [GitHub environment settings](https://github.com/wozi-io/Typeee/settings/environments), open **macos-release**. Allow deployments only from the branches `dev` and `main`. Restrict who can merge trusted release code, especially workflow and signing changes. Add the following **environment secrets**.
 
 | Secret | Value |
 | --- | --- |
@@ -26,11 +26,11 @@ In [GitHub environment settings](https://github.com/wozi-io/Typeee/settings/envi
 | `ASC_ISSUER_ID` | Issuer UUID for a team key. Omit for an individual key. |
 | `SPARKLE_ED_KEY` | The v2 Sparkle private key in Sparkle's exported format. Preserve its existing encoding. |
 
-From the provisioned release Mac, pipe each binary straight into GitHub CLI. Set the other secrets with `rtk gh secret set NAME --env macos-release --repo wozi-io/Typeee` and enter each value in the hidden prompt. Keep credentials out of Git, PRs and shell history.
+From the provisioned release Mac, pipe each binary straight into GitHub CLI. Set the other secrets with `gh secret set NAME --env macos-release --repo wozi-io/Typeee` and enter each value in the hidden prompt. Keep credentials out of Git, PRs and shell history.
 
 ```sh
-rtk run 'base64 -i "$P12_PATH" | gh secret set DEVELOPER_ID_P12_BASE64 --env macos-release --repo wozi-io/Typeee'
-rtk run 'base64 -i "$P8_PATH" | gh secret set ASC_KEY_P8_BASE64 --env macos-release --repo wozi-io/Typeee'
+base64 -i "$P12_PATH" | gh secret set DEVELOPER_ID_P12_BASE64 --env macos-release --repo wozi-io/Typeee
+base64 -i "$P8_PATH" | gh secret set ASC_KEY_P8_BASE64 --env macos-release --repo wozi-io/Typeee
 ```
 
 Publishing defaults to GitHub's short-lived token. GitHub can [restrict release creation](https://docs.github.com/en/rest/releases/releases#create-a-release) for commits whose workflow files differ from the default branch. This includes the initial dev-only workflow. If GitHub rejects the tag with a 403 or 404, either bring the same workflow to main through review or set the optional `RELEASE_TOKEN` environment secret to a token restricted to this repository with Contents and Workflows write access. Only the publish step uses that override. Re-run the failed job.
@@ -39,7 +39,7 @@ Publishing defaults to GitHub's short-lived token. GitHub can [restrict release 
 
 The release job checks the Developer ID team, Hardened Runtime, Apple's accepted notarization log, stapling, Gatekeeper and the v2 Sparkle public key. It publishes the DMG and signed appcast together, compares anonymous downloads with the local image and then advances only the matching feed. The v1 feed stays separate. Raw GitHub content can take several minutes to refresh.
 
-Use **Actions → Typeee macOS → Re-run failed jobs** after fixing credentials or a transient download failure. A completed upload for the same commit resumes from its original bytes. Review a partial draft or mismatched tag manually. Never overwrite a published asset. The existing empty 2.0.0 draft is reserved for the first stable promotion and retains its reviewed release notes.
+Use **Actions → Typeee macOS → Re-run failed jobs** after fixing credentials or a transient download failure. A completed upload for the same commit resumes from its original bytes. Review a partial draft or mismatched tag manually. Never overwrite a published asset.
 
 ## Manual release and local rehearsal
 
@@ -48,12 +48,12 @@ Use the v2 repository on an Apple silicon Mac with Xcode, Python 3 and macOS 26 
 ## Rehearse first
 
 ```sh
-rtk bash scripts/test-notarize.sh
-rtk bash scripts/test-verify-download.sh
-rtk bash scripts/build-distribution.sh rehearse
-rtk proxy /usr/bin/python3 -B scripts/test-appcast.py
+bash scripts/test-notarize.sh
+bash scripts/test-verify-download.sh
+bash scripts/build-distribution.sh rehearse
+/usr/bin/python3 -B scripts/test-appcast.py
 sdk="$PWD/.build/distribution/Sparkle-2.10.1"
-rtk env TYPEEE_RENDER_UI=1 swift test --scratch-path .build/distribution/test-updater \
+TYPEEE_RENDER_UI=1 swift test --scratch-path .build/distribution/test-updater \
   --no-parallel -Xswiftc -warnings-as-errors -Xswiftc -DTYPEEE_DISTRIBUTION \
   -Xswiftc -F -Xswiftc "$sdk" -Xlinker -F -Xlinker "$sdk" -Xlinker -rpath -Xlinker "$sdk"
 ```
@@ -68,7 +68,7 @@ The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Spar
 - Store valid [Apple notarization credentials](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) under the `notarytool` keychain profile `Typeee` or set `TYPEEE_NOTARY_PROFILE` to the profile name.
 - Use the v2 Sparkle EdDSA key from the secret manager. Set `TYPEEE_SPARKLE_KEY_STDIN=1` and pipe the key to the appcast command. Keep shell tracing off. Do not generate a replacement key. The scripts verify the DMG signature using `PUBLIC_KEY` in `scripts/distribution-common.sh`, which every v2 build embeds.
 - In `Resources/Info.plist`, set a numeric three-part public version and an increasing integer build number across both channels. V1 ended at 18. Build 19 is the v2 major-upgrade boundary. A published test consumes its build number. Increase it again before stable. Provide the highest already published build as `TYPEEE_PREVIOUS_BUILD`.
-- Check the [acceptance criteria](mvp-requirements.md), the changelog, the editor and provider matrix, privacy disclosures and license notices. Confirm that a fresh install writes no activity log. In **Settings → Debug Log**, enable logging, try a synthetic fix, verify **Copy Path** and turn logging off. Confirm the file stops growing across a restart and **Delete Log…** removes it. Sparkle records its scheduling state and can write operational messages to the system log.
+- Check the changelog, the editor and provider matrix, privacy disclosures and license notices. Confirm that a fresh install writes no activity log. In **Settings → Debug Log**, enable logging, try a synthetic fix, verify **Copy Path** and turn logging off. Confirm the file stops growing across a restart and **Delete Log…** removes it. Sparkle records its scheduling state and can write operational messages to the system log.
 
 ## Build, notarize and sign the feed
 
@@ -77,17 +77,17 @@ Use a dedicated test Mac or VM for the test channel. Both signed channels use th
 ```sh
 channel=test
 export TYPEEE_PREVIOUS_BUILD=18
-rtk bash scripts/build-distribution.sh "$channel"
+bash scripts/build-distribution.sh "$channel"
 ```
 
 Set `image` to the printed absolute path. The file name carries the release version, such as `Typeee-2.0.0-beta.19.dmg` or `Typeee-2.0.0.dmg`. Keep that name because the later checks require it. Set `notes` to the absolute path of a reviewed, self-contained HTML release note. The next command **uploads the signed image to Apple**. Inspect the submission and log saved next to the DMG. The script checks the job ID, status, hash and issues before stapling. Gatekeeper must accept the stapled disk image and mounted app.
 
 ```sh
-rtk bash scripts/notarize.sh "$channel" "$image"
-rtk bash scripts/verify-distribution.sh "$channel" "$image"
+bash scripts/notarize.sh "$channel" "$image"
+bash scripts/verify-distribution.sh "$channel" "$image"
 out="${image%/*}/feed"
-rtk mkdir "$out"
-rtk bash scripts/make-appcast.sh "$channel" "$image" "$notes" "$out"
+mkdir "$out"
+bash scripts/make-appcast.sh "$channel" "$image" "$notes" "$out"
 ```
 
 Each run uses the final stapled bytes. Keep the signed image, SHA-256, feed, release notes and notary log together. Never modify a DMG after generating the feed. If an artifact has been published, cut a new build and tag instead of replacing it.
@@ -95,9 +95,9 @@ Each run uses the final stapled bytes. Keep the signed image, SHA-256, feed, rel
 ## Verify publication in order
 
 1. Upload the DMG under its versioned name to the `wozi-io/Typeee` GitHub Release. For test use a prerelease tag such as `v2.0.0-beta.19`. For stable use a tag such as `v2.0.0` and mark it Latest. The enclosure uses the immutable tag URL.
-2. Run `rtk bash scripts/verify-download.sh "$channel" "$image"`. This downloads anonymously and compares all bytes. Stable also checks the website's Latest link.
+2. Run `bash scripts/verify-download.sh "$channel" "$image"`. This downloads anonymously and compares all bytes. Stable also checks the website's Latest link.
 3. Only after that succeeds, publish the generated XML to `v2/appcast.xml` for stable or `v2/test/appcast.xml` for test on the latest `gh-pages` branch. Preserve the existing website, CNAME, .nojekyll, other channel and v1 files. Never place the v2 feed at the site root.
-4. Run `rtk bash scripts/verify-download.sh "$channel" "$image" "$out/appcast.xml"` to verify the live XML as well.
+4. Run `bash scripts/verify-download.sh "$channel" "$image" "$out/appcast.xml"` to verify the live XML as well.
 
 ## Test the release
 

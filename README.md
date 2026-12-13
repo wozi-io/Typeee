@@ -4,7 +4,7 @@ Double-tap **Right Shift** to fix spelling and grammar in the app you're writing
 
 [**Download for Mac**](https://github.com/wozi-io/Typeee/releases) · [Try it in your browser](https://typeee.com/#demo) · [Privacy](https://typeee.com/privacy.html) · [Report an issue](https://github.com/wozi-io/Typeee/issues)
 
-[![Typeee corrects a hurried message in place, from left to right. It fixes the spelling and grammar, adds a missing word and keeps “u” and “lol”. A second double-tap restores the original.](docs/demo/fix-and-undo.gif)](https://typeee.com/#demo)
+[![Typeee corrects a hurried message in place, from left to right. It fixes the spelling and grammar, adds a missing word and keeps “u” and “lol”. A second double-tap restores the original.](docs/fix-and-undo.gif)](https://typeee.com/#demo)
 
 ## Get started
 
@@ -34,4 +34,4 @@ open .build/Typeee.app
 
 This builds a separate local copy without the [development log](docs/guide.md#local-activity-log), which otherwise records original and corrected text.
 
-[Setup and troubleshooting](docs/guide.md#set-up-typeee) · [Run tests](docs/guide.md#local-verification) · [Demo source and exports](docs/demo/) · [Release guide](docs/distribution.md)
+[Setup and troubleshooting](docs/guide.md#set-up-typeee) · [Run tests](docs/guide.md#local-verification) · [Release guide](docs/distribution.md)

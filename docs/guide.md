@@ -140,6 +140,6 @@ The optional CLI test sends a synthetic sentence through each signed-in CLI and 
 
 For builds offering Claude Code, review Anthropic's [conditions for running Claude Code in a product](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products). Typeee runs the user's unmodified installation and never handles its login tokens.
 
-See the [release guide](distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify a clean install, review privacy requirements and complete the editor, live provider, quality and latency [acceptance checks](mvp-requirements.md).
+See the [release guide](distribution.md) for the isolated DMG rehearsal, Developer ID signing, Apple notarization and Sparkle updates. Local previews stay separate from the release app. Before public distribution, verify a clean install, review privacy requirements and complete the editor, live provider, quality and latency acceptance checks.
 
 [MIT license](../LICENSE)
