@@ -18,7 +18,7 @@ Typeee lives in the menu bar. Open **Settings** to change the shortcut, add name
 
 ## Where does my text go?
 
-- **On your Mac** · Choose [Apple Foundation Models](docs/apple-foundation-models.md) to proofread offline once the model is ready. You can also connect a local OpenAI-compatible server.
+- **On your Mac** · Choose [Apple Foundation Models](docs/apple-foundation-models.md). The model is built into macOS, so there's nothing extra to install and no API key or account. Once the model is ready, it proofreads offline in [the languages Apple Intelligence supports](https://support.apple.com/121115). You can also connect a local OpenAI-compatible server.
 - **With your own provider** · Connect OpenAI, OpenRouter, Amazon Bedrock or an OpenAI-compatible endpoint, or use your signed-in [Codex CLI or Claude Code](docs/guide.md#codex-cli-and-claude-code). Your provider's fees and data policies apply.
 
 No Typeee server handles your writing. You can check up to 4,000 characters at a time in fields that support macOS Accessibility. Typeee skips recognized terminals and password fields. Replacements use plain text and can remove formatting. [See editing limits and privacy details](docs/guide.md#privacy-and-editing-limits).
