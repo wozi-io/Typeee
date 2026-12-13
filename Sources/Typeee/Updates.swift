@@ -36,11 +36,13 @@ final class Updates: NSObject {
     let channel = UpdateChannel(Bundle.main.object(forInfoDictionaryKey: "TypeeeUpdateChannel") as? String)
     @ObservationIgnored private var updater: (any UpdateService)?
     @ObservationIgnored private var idle: () -> Bool = { false }
+    @ObservationIgnored weak var settingsWindow: NSWindow?
+    @ObservationIgnored private var pendingInstall: (() -> Void)?
 
     private(set) var automatic = false
     private(set) var unavailable = false
     private(set) var reminder = false
-    var canCheck: Bool { updater?.canCheckForUpdates == true && idle() }
+    var canCheck: Bool { pendingInstall == nil && updater?.canCheckForUpdates == true && idle() }
 
     func start(_ updater: any UpdateService, whenIdle: @escaping () -> Bool) {
         guard self.updater == nil, !unavailable else { return }
@@ -74,6 +76,37 @@ final class Updates: NSObject {
 
     func permitCheck() throws {
         guard idle() else { throw CancellationError() }
+    }
+
+    // AppKit can reject Sparkle's quit event while a sheet is open. Wait for
+    // the outer sheet, even when the dictionary has a second sheet on top.
+    func postponeRelaunch(_ install: @escaping () -> Void) -> Bool {
+        guard let window = settingsWindow, var sheet = window.attachedSheet else { return false }
+        pendingInstall = install
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsSheetEnded),
+                                               name: NSWindow.didEndSheetNotification, object: window)
+        while let child = sheet.attachedSheet { sheet = child }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Finish in Settings to update Typeee"
+        alert.informativeText = "Typeee will install the update and relaunch when you close the open sheet."
+        alert.beginSheetModal(for: sheet)
+        return true
+    }
+
+    @objc private func settingsSheetEnded(_ notification: Notification) {
+        // Let AppKit detach the sheet and present any queued successor first.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, settingsWindow?.attachedSheet == nil, let install = pendingInstall else { return }
+            clearPendingInstall()
+            install()
+        }
+    }
+
+    func clearPendingInstall() {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: settingsWindow)
+        pendingInstall = nil
     }
 }
 
@@ -110,6 +143,19 @@ extension Updates: SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDele
         try permitCheck()
     }
 
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+                 untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
+        guard postponeRelaunch(installHandler) else { return false }
+        // Sparkle accepts only one click on Install and Relaunch. Hide its window
+        // while waiting. Sparkle closes it when installation continues.
+        let sparkle = Bundle(for: SPUUpdater.self)
+        for window in NSApp.windows {
+            guard let controller = window.windowController, Bundle(for: type(of: controller)) == sparkle else { continue }
+            window.orderOut(nil)
+        }
+        return true
+    }
+
     // A scheduled check can finish after proofreading starts. In that case,
     // offer Sparkle's standard window from the menu once the user is ready.
     var supportsGentleScheduledUpdateReminders: Bool { true }
@@ -117,7 +163,7 @@ extension Updates: SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDele
     func standardUserDriverShouldHandleShowingScheduledUpdate(
         _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
     ) -> Bool {
-        immediateFocus && idle()
+        immediateFocus && idle() && settingsWindow?.attachedSheet == nil
     }
 
     func standardUserDriverWillHandleShowingUpdate(
@@ -127,6 +173,9 @@ extension Updates: SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDele
     }
 
     func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) { reminder = false }
-    func standardUserDriverWillFinishUpdateSession() { reminder = false }
+    func standardUserDriverWillFinishUpdateSession() {
+        clearPendingInstall()
+        reminder = false
+    }
 }
 #endif

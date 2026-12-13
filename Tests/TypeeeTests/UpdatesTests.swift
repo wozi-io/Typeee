@@ -125,6 +125,86 @@ struct UpdatesTests {
         #expect(!service.automaticallyChecksForUpdates && service.checks == 0)
     }
 
+    @Test func relaunchContinuesAtOnceWithoutAnOpenSheet() {
+        _ = NSApplication.shared
+        let updates = Updates()
+        var installs = 0
+        #expect(!updates.postponeRelaunch { installs += 1 }) // Settings never opened.
+        let window = panel()
+        updates.settingsWindow = window
+        #expect(!updates.postponeRelaunch { installs += 1 })
+        #expect(installs == 0) // Sparkle continues by itself.
+    }
+
+    // macOS refuses to quit an app with an open sheet, so the update waits for it.
+    @Test func relaunchWaitsForTheOutermostSheet() async throws {
+        _ = NSApplication.shared
+        let updates = Updates()
+        let service = FakeUpdates(updates.channel.feed)
+        updates.start(service, whenIdle: { true })
+        let window = panel(), sheet = panel(), nested = panel()
+        updates.settingsWindow = window
+        window.orderFront(nil)
+        defer { window.close() }
+        window.beginSheet(sheet, completionHandler: nil)
+        sheet.beginSheet(nested, completionHandler: nil)
+        try await wait { window.attachedSheet === sheet && sheet.attachedSheet === nested }
+
+        var installs = 0
+        #expect(updates.postponeRelaunch { installs += 1 })
+        #expect(!updates.canCheck)
+        try await wait { nested.attachedSheet != nil }
+        nested.endSheet(try #require(nested.attachedSheet)) // The explanation.
+        try await wait { nested.attachedSheet == nil }
+        sheet.endSheet(nested)
+        try await wait { sheet.attachedSheet == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(installs == 0)
+
+        window.endSheet(sheet)
+        try await wait { installs == 1 }
+        #expect(updates.canCheck)
+        window.beginSheet(sheet, completionHandler: nil)
+        try await wait { window.attachedSheet === sheet }
+        window.endSheet(sheet)
+        try await wait { window.attachedSheet == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(installs == 1)
+    }
+
+    @Test func endedUpdateSessionCancelsTheWaitingRelaunch() async throws {
+        _ = NSApplication.shared
+        let updates = Updates()
+        let window = panel(), sheet = panel()
+        updates.settingsWindow = window
+        window.orderFront(nil)
+        defer { window.close() }
+        window.beginSheet(sheet, completionHandler: nil)
+        try await wait { window.attachedSheet === sheet }
+        var installs = 0
+        #expect(updates.postponeRelaunch { installs += 1 })
+        try await wait { sheet.attachedSheet != nil }
+        updates.clearPendingInstall()
+        sheet.endSheet(try #require(sheet.attachedSheet))
+        try await wait { sheet.attachedSheet == nil }
+        window.endSheet(sheet)
+        try await wait { window.attachedSheet == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(installs == 0)
+    }
+
+    private func panel() -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private func wait(until done: () -> Bool) async throws {
+        for _ in 0..<150 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        try #require(done())
+    }
+
     @Test func v2SetupAndSettingsNeverInheritOrOverwriteV1() throws {
         let id = "TypeeeTests." + UUID().uuidString
         let legacy = try #require(UserDefaults(suiteName: id))

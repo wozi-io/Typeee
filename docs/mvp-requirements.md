@@ -346,7 +346,7 @@ For Bedrock, AWS returns 403 for access problems, 404 for an unknown model, 429 
 |---|---|---|---|
 | F31 | The permission is removed while Typeee runs | Stops listening cleanly. The keyboard keeps working. | Warning icon in the menu bar. |
 | F32 | macOS switches the key listener off | Turns it back on. If that fails, shows "needs attention". | Nothing, or "The trigger isn't working. Relaunch Typeee." in the menu. |
-| F33 | An update is available | Sparkle's standard window. Never interrupts a fix. | The update window. |
+| F33 | An update is available | Sparkle's standard window. Never interrupts a fix. If a Settings sheet is open, the relaunch waits until it closes. | The update window, or a note on the open sheet that the update is waiting. |
 
 ## 6. Scope
 

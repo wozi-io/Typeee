@@ -337,6 +337,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.isRestorable = false
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.delegate = self
+            #if TYPEEE_DISTRIBUTION
+            model.updates.settingsWindow = window
+            #endif
             let host = NSHostingView(rootView: RootView(model: model))
             host.sizingOptions = []
             host.safeAreaRegions = []
