@@ -4,7 +4,6 @@
   font-weight: 200 1000;
 }
 
-/* Everything inside the window is drawn at twice its size on a Mac, so 13 pt labels are 26 px. */
 :root {
   --ink: #101b30;
   --muted: #47576a;
@@ -44,13 +43,13 @@ main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; 
   background: var(--blue);
   border-radius: .07em;
 }
-#scene .brand { position: absolute; top: 40px; left: 40px; }
+/* The headline and the window share a left edge. */
 .headline {
   position: absolute;
-  top: 40px;
-  width: 100%;
-  text-align: center;
+  top: 36px;
+  left: 112px;
   font-size: 64px;
+  line-height: 76px;
   letter-spacing: -.027em;
   font-weight: 860;
 }
@@ -66,69 +65,67 @@ main { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; 
   background: url("assets/mark.svg") center / 100% 100% no-repeat;
 }
 #restore, #outro { opacity: 0; }
-.window {
+/* From here to the key, sizes follow the demo in styles.css on typeee.com, at twice the size.
+   The window buttons line up with the text, and the gaps above and below the window match. */
+#demo {
   position: absolute;
-  top: 152px;
-  left: 272px;
-  width: 736px;
-  height: 368px;
-  border-radius: 32px;
-  background: white;
-  box-shadow: 0 0 0 1px #0002, 0 32px 60px -12px #15335756, 0 6px 18px #0d234717;
+  top: 144px;
+  left: 112px;
+  width: 528px;
+  transform: scale(2);
+  transform-origin: top left;
   font-family: var(--mac);
 }
+#demo .icon { position: absolute; right: 27px; bottom: calc(100% - 4px); }
+.window {
+  position: relative;
+  height: 202px;
+  border-radius: 17px;
+  background: white;
+  color: #121212;
+  box-shadow: 0 0 0 .7px #0003, 0 19px 38px #0005, 0 4px 10px #0001;
+}
 .toolbar {
-  position: relative;
-  text-align: center;
-  font-size: 26px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  height: 32px;
+  padding: 0 16px;
+  font-size: 13px;
+  line-height: 1;
   font-weight: 400;
-  line-height: 64px;
-  color: var(--muted);
-  box-shadow: 0 1px #0002;
+  color: #707071;
+  box-shadow: 0 1px #0000001a;
 }
-.toolbar strong { font-weight: 600; }
-.lights { display: flex; gap: 16px; position: absolute; top: 20px; left: 32px; }
-.lights i { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; background: #ff605a; }
-.lights i:nth-child(2) { background: #ffbd44; }
-.lights i:last-child { background: #29c941; }
+.toolbar strong { font-weight: 700; color: #535355; }
+.lights { display: flex; gap: 9px; }
+.lights i { width: 14px; height: 14px; border-radius: 50%; background: linear-gradient(#ff5e59, #ff7972); box-shadow: inset 0 0 0 .6px #ed302e, inset 0 -1px 2px #fff5; }
+.lights i:nth-child(2) { background: linear-gradient(#ffbe32, #ffd352); box-shadow: inset 0 0 0 .6px #e99c06, inset 0 -1px 2px #fff5; }
+.lights i:last-child { background: linear-gradient(#27c841, #47d85b); box-shadow: inset 0 0 0 .6px #10ad26, inset 0 -1px 2px #fff5; }
 .message {
-  margin: 28px 32px;
-  font-size: 44px;
-  line-height: 64px;
-  font-weight: 500;
-  letter-spacing: -.018em;
-  white-space: nowrap;
+  padding: 8px 16px;
+  font: 600 15px/30px Menlo, ui-monospace, monospace;
+  white-space: pre;
 }
-#ending { font-weight: inherit; }
-.message span {
-  position: relative;
-  background: radial-gradient(circle, #e44949 2.7px, transparent 3.2px) left bottom / 9px 6px repeat-x;
-  padding-bottom: 3px;
+.message .typo {
+  background: radial-gradient(circle, #e44949 1.35px, transparent 1.6px) left bottom / 4px 3px repeat-x;
+  padding-bottom: 1px;
 }
-/* The shadow adds room around the word without moving its neighbors. */
-.message span.corrected { background: #c8f5db; box-shadow: 0 0 0 4px #c8f5db; border-radius: 4px; padding: 0; }
-.message span.corrected::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  background: var(--blue);
-  opacity: var(--flash);
-  border-radius: 8px;
+/* The flash fades from blue to the green that marks a change. */
+.message .fix {
+  --tone: color-mix(in srgb, #bccdff calc(var(--flash) * 100%), #d6f8e6);
+  background: var(--tone);
+  /* Adds room around the word without moving its neighbors. */
+  box-shadow: 0 0 0 1.5px var(--tone);
+  border-radius: 2.5px;
 }
-#caret {
-  display: inline-block;
-  vertical-align: -.18em;
-  height: 1.12em;
-  width: 4px;
-  background: var(--blue);
-  border-radius: 2px;
-}
+#caret { position: relative; }
+#caret::after { content: ""; position: absolute; left: 0; bottom: 0; width: 2px; height: 1.16em; border-radius: 2px; background: #2871ff; }
 #hud {
   position: absolute;
-  top: 400px;
+  bottom: 12px;
   left: 50%;
-  transform: scale(2) translateX(-50%);
-  transform-origin: left top;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -160,33 +157,36 @@ canvas {
   border-radius: 6px;
 }
 .switch {
-  position: absolute;
-  top: 552px;
-  left: 460px;
-  width: 360px;
-  height: 96px;
-  border-radius: 20px;
+  position: relative;
+  width: 192px;
+  height: 52px;
+  margin: 16px auto 0;
+  border-radius: 10px;
   background: #cdd0d6;
-  box-shadow: 0 0 0 2px #858b94, 0 2px 3px 2px #10182729, 0 6px 8px #18213038,
-              0 16px 30px #18213040, inset 0 -2px 2px #0002;
+  box-shadow: 0 0 0 1px #858b94, 0 1px 1px 1px #10182729, 0 3px 4px #18213038, 0 10px 22px #121f3633, inset 0 -1px 1px #0002;
 }
 #key {
   position: absolute;
-  inset: 0 0 8px;
+  inset: 0 0 3px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  background: linear-gradient(white, #f5f6f7);
-  box-shadow: inset 0 2px 2px white, inset 0 -2px 2px #142b5012, 0 2px 2px #0001;
+  gap: 12px;
   border-radius: inherit;
-  font: 600 32px/1 var(--mac);
+  background: linear-gradient(#fff, #f7f8f9);
+  box-shadow: inset 0 1px 1px white, inset 0 -1px 1px #142b5012, 0 1px 1px #0001;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.2;
   letter-spacing: -.015em;
+  color: var(--muted);
 }
+#key svg { color: var(--ink); }
+#key strong { display: block; font-size: 16px; font-weight: 620; color: var(--ink); }
 /* As wide as the arrow, which keeps the label in the middle of the key. */
-.lamps { display: flex; justify-content: flex-end; gap: 8px; width: 40px; }
-.lamps i { width: 12px; height: 12px; border-radius: 50%; background: #c6cbd3; box-shadow: inset 0 2px 3px #0004, 0 1px white; }
-.lamps i.on { background: var(--blue); box-shadow: 0 0 10px #4674ff88, inset 0 2px 2px #2450cf; }
+.lamps { display: flex; justify-content: center; gap: 5px; width: 24px; }
+.lamps i { width: 5px; height: 5px; border-radius: 50%; background: #c6cbd3; box-shadow: inset 0 1px 2px #0004, 0 1px white; }
+.lamps i.on { background: #087aff; box-shadow: 0 0 5px #087aff80, inset 0 1px 1px #0648c9; }
 #outro { display: flex; flex-direction: column; align-items: center; padding-top: 128px; }
 .icon { position: relative; transform: rotate(-7deg); filter: drop-shadow(0 14px 12px #32689e24) drop-shadow(0 3px 3px #2449652e); }
 .icon svg { position: absolute; top: -14%; right: -46%; color: var(--blue); transform: rotate(7deg); }

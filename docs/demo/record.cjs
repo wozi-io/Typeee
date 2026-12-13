@@ -32,7 +32,8 @@ function encode() {
   ], { stdio: "inherit" });
   run("-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p",
       "-movflags", "+faststart", join(output, "fix-and-undo.mp4"));
-  const filter = "fps=20,scale=960:-2:flags=lanczos";
+  // GIF frames last a whole number of hundredths of a second, so 25 fps plays evenly.
+  const filter = "fps=25,scale=1280:-2:flags=lanczos";
   // Quantize from the lossless frames. A fixed palette keeps the meadow still.
   const palette = join(frames, "palette.png");
   run("-vf", filter + ",palettegen", "-frames:v", "1", "-update", "1", palette);
