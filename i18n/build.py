@@ -46,6 +46,7 @@ LINKS = {
     'license': REPO + '/blob/main/LICENSE', 'repo': REPO, 'releases': REPO + '/releases',
     # The DMG as of this build. download.js swaps in a newer one when the feed has it.
     'download': download_link() if FEED else REPO + '/releases',
+    'apple': 'https://support.apple.com/121115',
     'issue': REPO + '/issues', 'security': 'security.html', 'contact': 'mailto:typeee@wozi.io',
     'docs': 'https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection',
 }
