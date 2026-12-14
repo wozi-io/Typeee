@@ -12,6 +12,9 @@ final class PasteboardLease {
     private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
     private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     private static let byteLimit = 50_000_000
+    /// When another app copies rich text and plain text, macOS also lists this encoding of the
+    /// plain text, but it reads as nil. The saved plain text still has it after the restore.
+    private static let derivedText = NSPasteboard.PasteboardType("public.utf16-external-plain-text")
     private final class Reservation { weak var lease: PasteboardLease? }
     private static var outstanding: [NSPasteboard.Name: Reservation] = [:]
 
@@ -126,8 +129,10 @@ final class PasteboardLease {
             let copy = NSPasteboardItem()
             for type in item.types {
                 guard start.duration(to: .now) < .milliseconds(500) else { throw Failure.promised }
-                guard let data = item.data(forType: type) else { throw readFailure(board) }
+                let data = item.data(forType: type)
                 guard start.duration(to: .now) < .milliseconds(500) else { throw Failure.promised }
+                if data == nil, type == derivedText, item.types.contains(.string) { continue }
+                guard let data else { throw readFailure(board) }
                 guard data.count < remaining else { throw Failure.tooLarge }
                 remaining -= data.count
                 guard copy.setData(data, forType: type) else { throw Failure.unreadable }
