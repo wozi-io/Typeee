@@ -28,6 +28,8 @@ enum WriteTrace {
         case invalidValue = "Value unavailable or incompatible with the selected range"
         case invalidBoundary = "Range splits a character"
         case inconsistentSelection = "Selected text disagrees with the value at the selected range"
+        case listMarkers = "Removed list markers the editor adds to its text"
+        case lineByLine = "Writing each changed line on its own"
         case axRead = "AX attribute read"
         case axReadRange = "AXSelectedTextRange read"
         case axReadValue = "AXValue read"

@@ -149,8 +149,10 @@ enum TextMarkerSnapshot {
         case inconsistentSelection
     }
 
+    /// `text` must already be canonical. `leading` is the marker `canonical` removed from its start,
+    /// which newer WebKit also counts in the prefix length.
     static func resolve(text: String, selected: String, startIndex: Int, endIndex: Int,
-                        prefixLength: Int?) throws(ValidationError) -> NSRange {
+                        prefixLength: Int?, leading: Int = 0) throws(ValidationError) -> NSRange {
         guard startIndex >= 0, endIndex >= startIndex else { throw .invalidSelection }
         let length = endIndex - startIndex
         guard startIndex <= text.utf16.count, length <= text.utf16.count - startIndex else {
@@ -160,13 +162,100 @@ enum TextMarkerSnapshot {
         guard let indices = AccessibilityField.exactRange(range, in: text) else {
             throw .invalidBoundary
         }
-        if let prefixLength, prefixLength != startIndex {
+        if let prefixLength, prefixLength != startIndex, prefixLength != startIndex + leading {
             throw .inconsistentSelection
         }
-        guard text[indices].utf8.elementsEqual(selected.utf8) else {
+        guard matches(selected, text[indices]) else {
             throw .inconsistentSelection
         }
         return range
+    }
+
+    // MARK: List markers
+
+    // WebKit reports each list item's marker ("• ", "◦ ", "1. ", "a. " or a CSS string such as "–")
+    // as text, but AXIndexForTextMarker and AXTextMarkerForIndex never count it. Older WebKit adds
+    // it at the start of every list item's first line. Newer WebKit adds it only where the reported
+    // range starts, so a selection that starts a list line reads "◦ Item" while its indices cover
+    // "Item". Typeee works in the index space, which is also the text a paste replaces.
+
+    /// Every marker form WebKit's list styles produce, and a few that typed text shares.
+    private static var marker: Regex<Substring> { /[^\p{L}\p{N}\p{Z}\p{C}]{1,3} ?|(?:\p{Nd}{1,4}|[a-zA-Z]{1,3}|[ivxlcdmIVXLCDM]{1,8}|[α-ω]{1,2})[.)] |[〇一二三四五六七八九十百千]{1,4}、/ }
+
+    /// A marker only ever comes before text on its line.
+    static func listMarker(in line: Substring) -> Substring? {
+        guard let match = line.prefixMatch(of: marker), match.range.upperBound < line.endIndex else { return nil }
+        return line[match.range]
+    }
+
+    static func isListMarker(_ text: Substring) -> Bool { text.wholeMatch(of: marker) != nil }
+
+    /// Removes the markers WebKit added to `reported`, a full read whose index-space length is
+    /// `length`. When the marker-like line starts don't add up to the difference, `hasMarker`
+    /// asks the editor about each one. It receives the line's index-space start, the line and
+    /// the candidate marker. Returns the text and the length of a marker removed from its start.
+    static func canonical(_ reported: String, length: Int,
+                          hasMarker: (Int, Substring, Substring) throws -> Bool) throws -> (text: String, leading: Int) {
+        let extra = reported.utf16.count - length
+        guard extra >= 0 else { throw ValidationError.invalidValue }
+        guard extra > 0 else { return (reported, 0) }
+        let lines = reported.split(separator: "\n", omittingEmptySubsequences: false)
+        let candidates = lines.map(listMarker)
+        // A typed "- " or "1. " line also looks like a marker. Ask the editor only then.
+        let balanced = candidates.reduce(0) { $0 + ($1?.utf16.count ?? 0) } == extra
+        var text = ""
+        var index = 0
+        var leading = 0
+        var checks = 0
+        for (number, line) in lines.enumerated() {
+            if number > 0 {
+                text += "\n"
+                index += 1
+            }
+            var kept = line
+            if let candidate = candidates[number] {
+                checks += balanced ? 0 : 1
+                guard checks <= 64 else { throw ValidationError.invalidValue }
+                if try balanced || hasMarker(index, line, candidate) {
+                    kept = line[candidate.endIndex...]
+                    if number == 0 { leading = candidate.utf16.count }
+                }
+            }
+            text += kept
+            index += kept.utf16.count
+        }
+        guard text.utf16.count == length else { throw ValidationError.invalidValue }
+        return (text, leading)
+    }
+
+    /// Decides a line of a full read from `reported`, WebKit's text for the index range that starts
+    /// the line and is as long as the line without `marker`. That range gets WebKit's marker on
+    /// any version. Nil when the reply fits neither reading.
+    static func lineHasMarker(_ line: Substring, marker: Substring, reported: String) -> Bool? {
+        if reported.utf8.elementsEqual(line.utf8) { return true }
+        // Without a marker, the line is all text and the range covers its first units.
+        let units = line.utf16
+        let rest = units.count - marker.utf16.count
+        guard let cut = String.Index(units.index(units.startIndex, offsetBy: rest), within: line),
+              matches(reported, line[..<cut]) else { return nil }
+        return false
+    }
+
+    /// Whether `reported`, the text WebKit gives for a range, is `canonical` plus the markers it
+    /// adds: at the start of the range, and on older WebKit at each later list line. Everything
+    /// else must match byte for byte.
+    static func matches(_ reported: String, _ canonical: Substring) -> Bool {
+        if reported.utf8.elementsEqual(canonical.utf8) { return true }
+        let left = reported.split(separator: "\n", omittingEmptySubsequences: false)
+        let right = canonical.split(separator: "\n", omittingEmptySubsequences: false)
+        guard left.count == right.count else { return false }
+        return zip(left, right).allSatisfy { line, plain in
+            if line.utf8.elementsEqual(plain.utf8) { return true }
+            guard !plain.isEmpty, line.utf8.count > plain.utf8.count else { return false }
+            let start = line.utf8.index(line.utf8.endIndex, offsetBy: -plain.utf8.count)
+            guard let split = String.Index(start, within: line) else { return false }
+            return line[split...].utf8.elementsEqual(plain.utf8) && isListMarker(line[..<split])
+        }
     }
 }
 
@@ -319,9 +408,9 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             range = selected
             readLimit = text.readLimit
         case .textMarkers:
-            let (text, selected) = try request.markerContents(of: element)
-            value = text
-            range = selected
+            let contents = try request.markerContents(of: element)
+            value = contents.text
+            range = contents.selection
             readLimit = nil
         }
         let frame = try? request.windowFrame(of: element)
@@ -428,15 +517,17 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         guard pid == field.pid, identifier == field.bundleIdentifier, CFEqual(field.element, element) else {
             throw EditorError.cancelled
         }
-        let (text, currentRange) = try request.markerContents(of: element)
-        guard currentRange == field.selection, text.utf8.elementsEqual(field.value.utf8) else {
+        let current = try request.markerContents(of: element)
+        let text = current.text
+        guard current.selection == field.selection, text.utf8.elementsEqual(field.value.utf8) else {
             throw EditorError.changed
         }
+        let startOffset = current.origin + range.location
         guard let expectedIndices = AccessibilityField.exactRange(range, in: text),
-              let startMarker = try request.textMarker(forIndex: range.location, on: element) else {
+              let startMarker = try request.textMarker(forIndex: startOffset, on: element) else {
             throw EditorError.rejected
         }
-        let endOffset = NSMaxRange(range)
+        let endOffset = startOffset + range.length
         let endMarker: AXTextMarker
         if range.length == 0 {
             endMarker = startMarker
@@ -447,10 +538,11 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             endMarker = resolved
         }
         let markerRange = AXTextMarkerRangeCreate(kCFAllocatorDefault, startMarker, endMarker)
-        guard try request.index(for: startMarker, on: element) == range.location,
+        // A range that starts a list line reads with the item's marker, which the selection excludes.
+        guard try request.index(for: startMarker, on: element) == startOffset,
               try (range.length == 0 || request.index(for: endMarker, on: element) == endOffset),
               let preview = try request.string(for: markerRange, on: element),
-              text[expectedIndices].utf8.elementsEqual(preview.utf8) else {
+              TextMarkerSnapshot.matches(preview, text[expectedIndices]) else {
             throw EditorError.rejected
         }
         guard ForegroundApplication.currentPID == pid,
@@ -745,7 +837,15 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             return (text, range)
         }
 
-        func markerContents(of element: AXUIElement) throws -> (String, NSRange) {
+        /// The field's text in WebKit's index space, without the list markers WebKit adds,
+        /// so `selection` and `origin + selection` can be used as text-marker indices.
+        struct MarkerContents {
+            let text: String
+            let selection: NSRange
+            let origin: Int
+        }
+
+        func markerContents(of element: AXUIElement) throws -> MarkerContents {
             guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
             guard let rangeRef = try attribute(TextMarkerAttribute.selectedRange, of: element),
                   CFGetTypeID(rangeRef) == AXTextMarkerRangeGetTypeID() else {
@@ -756,8 +856,15 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             let startMarker = AXTextMarkerRangeCopyStartMarker(selectionRange)
             let endMarker = AXTextMarkerRangeCopyEndMarker(selectionRange)
             guard let fullRange = try fullMarkerRange(of: element),
-                  let text = try string(for: fullRange, on: element),
+                  let reported = try string(for: fullRange, on: element),
                   let selected = try string(for: selectionRange, on: element) else {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            }
+            let fullStart = AXTextMarkerRangeCopyStartMarker(fullRange)
+            let fullEnd = AXTextMarkerRangeCopyEndMarker(fullRange)
+            guard let origin = try index(for: fullStart, on: element),
+                  let end = try index(for: fullEnd, on: element), end >= origin else {
                 WriteTrace.note(.invalidValue)
                 throw EditorError.unreadable
             }
@@ -766,15 +873,26 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 WriteTrace.note(.invalidSelection)
                 throw EditorError.unreadable
             }
-            let fullStart = AXTextMarkerRangeCopyStartMarker(fullRange)
+            let text: String
+            let leading: Int
+            do {
+                (text, leading) = try TextMarkerSnapshot.canonical(reported, length: end - origin) { start, line, marker in
+                    try hasListMarker(marker, at: origin + start, line: line, on: element)
+                }
+            } catch {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            }
+            if text.utf16.count != reported.utf16.count { WriteTrace.note(.listMarkers) }
             let prefixRange = AXTextMarkerRangeCreate(kCFAllocatorDefault, fullStart, startMarker)
             let prefixLength = try length(for: prefixRange, on: element)
             do {
                 let range = try TextMarkerSnapshot.resolve(
                     text: text, selected: selected,
-                    startIndex: startIndex, endIndex: endIndex, prefixLength: prefixLength
+                    startIndex: startIndex - origin, endIndex: endIndex - origin,
+                    prefixLength: prefixLength, leading: leading
                 )
-                return (text, range)
+                return MarkerContents(text: text, selection: range, origin: origin)
             } catch .invalidSelection {
                 WriteTrace.note(.invalidSelection)
                 throw EditorError.unreadable
@@ -804,6 +922,21 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             return AXTextMarkerRangeCreate(kCFAllocatorDefault,
                                            startRef as! AXTextMarker,
                                            endRef as! AXTextMarker)
+        }
+
+        /// Whether a line of a full read starts with a marker WebKit added, rather than typed text
+        /// that looks like one. A range that starts the line gets WebKit's marker on any version.
+        private func hasListMarker(_ marker: Substring, at index: Int, line: Substring,
+                                   on element: AXUIElement) throws -> Bool {
+            let rest = line.utf16.count - marker.utf16.count
+            guard let start = try textMarker(forIndex: index, on: element),
+                  let end = try textMarker(forIndex: index + rest, on: element),
+                  let reported = try string(for: AXTextMarkerRangeCreate(kCFAllocatorDefault, start, end),
+                                            on: element) else { throw EditorError.unreadable }
+            guard let marked = TextMarkerSnapshot.lineHasMarker(line, marker: marker, reported: reported) else {
+                throw EditorError.unreadable
+            }
+            return marked
         }
 
         func uiElement(for marker: AXTextMarker, on element: AXUIElement) throws -> AXUIElement? {
