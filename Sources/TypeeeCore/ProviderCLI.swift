@@ -129,7 +129,7 @@ public enum ProviderCLI: String, Sendable {
 
 struct CLIProofreader: Sendable {
     var paths: [String]?
-    var timeout: Duration = .seconds(15)
+    var timeout = ProviderKind.claudeCode.replyTimeout
 
     func correct(_ input: ProofreadingInput, with cli: ProviderCLI, model: String) async throws -> String {
         let prompt = input.rules + "\n\n" + input.content

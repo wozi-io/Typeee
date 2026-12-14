@@ -183,8 +183,8 @@ final class FixController {
                     if !waited { hud.show(.working, near: frame) }
                     statusChanged?()
                 }
-                let requestDeadline = ContinuousClock.now + .seconds(15)
                 let settings = model.provider
+                let requestDeadline = ContinuousClock.now + settings.kind.replyTimeout
                 let key: String
                 if !settings.kind.usesServerSettings {
                     key = ""
