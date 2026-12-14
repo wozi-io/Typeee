@@ -204,6 +204,7 @@ struct PracticeTests {
             #expect(samples[0].corrected == "the example")
             #expect(samples[0].outcome == .applied)
             #expect(samples[0].provider == Preset.foundationModels.rawValue)
+            #expect(samples[0].steps.contains { $0.contains(WriteTrace.Step.requesting.rawValue + " inputUTF16=11 hints=0") })
         }
         #endif
         switch outcome {
@@ -230,6 +231,63 @@ struct PracticeTests {
             #endif
         }
     }
+
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+    enum RejectedBy: CaseIterable { case provider, stars, readOnlyField }
+
+    /// A run of rejections must point at one check, and a fix that never reached the field
+    /// must not look like one that may have. The log keeps the suggestion either way.
+    @Test(arguments: RejectedBy.allCases)
+    func unappliedFixesLogWhatStoppedThem(_ rejectedBy: RejectedBy) async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.preset = .foundationModels
+        model.provider = Preset.foundationModels.defaults
+        model.stage = .practice
+        model.access = .working
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh 2* deal"
+        field.isEditable = rejectedBy != .readOnlyField
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+        let suggestion = switch rejectedBy {
+        case .provider: "The 3* deal"
+        case .stars: "The 2 deal"
+        case .readOnlyField: "The 2* deal"
+        }
+        let flow = FixController(model: model, hud: TestHUD()) { text, _, _, _, _, _ in
+            #expect(text == "teh 2* deal")
+            if rejectedBy == .provider { throw ProviderError.unsafeReply(suggestion, .tokens) }
+            return (suggestion, [])
+        }
+        defer { flow.interrupt(silent: true) }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        flow.activityLog = ReplacementLog(directory: directory)
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(3)
+        while model.working && .now < until { await Task.yield() }
+        try #require(!model.working)
+        #expect(field.string == "teh 2* deal")
+        let row = try #require(try flow.activityLog.entries().first)
+        #expect(row.original == "teh 2* deal" && row.corrected == suggestion)
+        switch rejectedBy {
+        case .provider, .stars:
+            #expect(row.outcome == .rejected)
+            let check = rejectedBy == .provider ? "tokens" : "stars"
+            #expect(row.steps.contains { $0.contains("reason=unsafe guard=\(check)") })
+        case .readOnlyField:
+            #expect(row.outcome == .failed)
+            #expect(row.steps.contains { $0.contains(WriteTrace.Step.rejected.rawValue) })
+        }
+    }
+    #endif
 
     @Test func firstTapPreparesOnlyWhenASecondWouldStartAFix() async throws {
         _ = NSApplication.shared

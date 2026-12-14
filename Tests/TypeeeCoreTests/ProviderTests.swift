@@ -208,7 +208,7 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
     let original = "This is already correct."
     #expect(try reply(original, original: original, kind: kind).text == original)
     for bad in ["Hi", String(repeating: original, count: 3)] {
-        #expect(throws: ProviderError.unsafeReply(bad)) { _ = try reply(bad, original: original, kind: kind) }
+        #expect(throws: ProviderError.unsafeReply(bad, .length)) { _ = try reply(bad, original: original, kind: kind) }
     }
 }
 
@@ -217,7 +217,7 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
         ("https://abc.io", "https://example.org"), ("Hi @Sam", "Hi @Sarah"),
         ("a@example.org", "b@example.org"), ("5.25", "525"), ("12", "13"),
     ] {
-        #expect(throws: ProviderError.unsafeReply(output)) { _ = try reply(output, original: input) }
+        #expect(throws: ProviderError.unsafeReply(output, .tokens)) { _ = try reply(output, original: input) }
     }
     #expect(try reply("See https://abc.io.", original: "see https://abc.io").text == "See https://abc.io.")
 }
@@ -242,7 +242,7 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
         ("room 02", "Room two."), ("+2 points", "Plus two points."), ("2.5 days", "Two and a half days."),
         ("21 days", "Twenty-one days."), ("1 note for @one", "A note for @one."), ("1 2", "One."),
     ] {
-        #expect(throws: ProviderError.unsafeReply(output)) { _ = try reply(output, original: input) }
+        #expect(throws: ProviderError.unsafeReply(output, .tokens)) { _ = try reply(output, original: input) }
     }
 }
 
@@ -319,7 +319,7 @@ func namesAreParsedBeforeCleanupAndNeverCopied(_ kind: ProviderKind) async throw
     ] {
         #expect(throws: ProviderError.unusableReply) { _ = try reply(bad, kind: kind, learning: true) }
     }
-    #expect(throws: ProviderError.unsafeReply("Ask Sam at 3")) {
+    #expect(throws: ProviderError.unsafeReply("Ask Sam at 3", .tokens)) {
         _ = try reply("Ask Sam at 3\n<names>Sam</names>", original: "Ask Sam at 2", kind: kind, learning: true)
     }
 }

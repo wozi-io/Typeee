@@ -94,31 +94,52 @@ final class PasteboardLease {
 
     private static func snapshot(_ board: NSPasteboard) throws -> [NSPasteboardItem] {
         let start = ContinuousClock.now
-        guard let items = board.pasteboardItems else { throw readFailure(board) }
-        if items.isEmpty, board.name == .general, board.accessBehavior == .ask { throw Failure.denied }
+        var listed = 0
+        // Name the check that stopped and the type involved, so the debug log can tell
+        // one odd format apart from a pasteboard Typeee can't read at all.
+        func stop(_ failure: Failure, at stage: WriteTrace.ClipboardStage,
+                  type: NSPasteboard.PasteboardType? = nil) -> Failure {
+            let access: WriteTrace.ClipboardAccess = switch board.accessBehavior {
+            case .ask: .ask
+            case .alwaysAllow: .allow
+            case .alwaysDeny: .deny
+            default: .standard
+            }
+            var metrics: [WriteTrace.Metric] = [.clipboardStage(stage), .clipboardItems(listed), .clipboardAccess(access)]
+            if let type { metrics.append(.pasteboardType(type.rawValue)) }
+            WriteTrace.detail(.clipboardStopped, metrics: metrics)
+            return failure
+        }
+        guard let items = board.pasteboardItems else { throw stop(readFailure(board), at: .items) }
+        listed = items.count
+        if items.isEmpty, board.name == .general, board.accessBehavior == .ask { throw stop(.denied, at: .permission) }
         // Check the public Pasteboard Manager metadata before requesting bytes.
         // NSPasteboardItem alone does not expose all promised flavors.
         let name = board.name == .general ? kPasteboardClipboard : board.name.rawValue
         var reference: Pasteboard?
-        guard PasteboardCreate(name as CFString, &reference) == noErr, let reference else { throw readFailure(board) }
+        guard PasteboardCreate(name as CFString, &reference) == noErr, let reference else {
+            throw stop(readFailure(board), at: .manager)
+        }
         var count = 0
         guard PasteboardGetItemCount(reference, &count) == noErr, count == items.count else {
-            throw readFailure(board)
+            throw stop(readFailure(board), at: .count)
         }
         for (index, item) in items.enumerated() {
             var identifier: PasteboardItemID?
             guard !item.types.isEmpty,
                   PasteboardGetItemIdentifier(reference, index + 1, &identifier) == noErr,
-                  let identifier else { throw Failure.unreadable }
+                  let identifier else { throw stop(.unreadable, at: .identifier) }
             for type in item.types {
                 guard !type.rawValue.localizedCaseInsensitiveContains("promise"),
                       !item.writingOptions(forType: type, pasteboard: board).contains(.promised) else {
-                    throw Failure.promised
+                    throw stop(.promised, at: .promise, type: type)
                 }
                 var flags = PasteboardFlavorFlags()
                 guard PasteboardGetItemFlavorFlags(reference, identifier, type.rawValue as CFString, &flags) == noErr
-                else { throw Failure.unreadable }
-                guard !flags.contains(.promised), !flags.contains(.notSaved) else { throw Failure.promised }
+                else { throw stop(.unreadable, at: .flavor, type: type) }
+                guard !flags.contains(.promised), !flags.contains(.notSaved) else {
+                    throw stop(.promised, at: .promise, type: type)
+                }
             }
         }
 
@@ -128,14 +149,14 @@ final class PasteboardLease {
         return try items.map { item in
             let copy = NSPasteboardItem()
             for type in item.types {
-                guard start.duration(to: .now) < .milliseconds(500) else { throw Failure.promised }
+                guard start.duration(to: .now) < .milliseconds(500) else { throw stop(.promised, at: .timeout, type: type) }
                 let data = item.data(forType: type)
-                guard start.duration(to: .now) < .milliseconds(500) else { throw Failure.promised }
+                guard start.duration(to: .now) < .milliseconds(500) else { throw stop(.promised, at: .timeout, type: type) }
                 if data == nil, type == derivedText, item.types.contains(.string) { continue }
-                guard let data else { throw readFailure(board) }
-                guard data.count < remaining else { throw Failure.tooLarge }
+                guard let data else { throw stop(readFailure(board), at: .data, type: type) }
+                guard data.count < remaining else { throw stop(.tooLarge, at: .size, type: type) }
                 remaining -= data.count
-                guard copy.setData(data, forType: type) else { throw Failure.unreadable }
+                guard copy.setData(data, forType: type) else { throw stop(.unreadable, at: .copy, type: type) }
             }
             return copy
         }

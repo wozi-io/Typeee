@@ -87,13 +87,13 @@ enum ProviderReply {
         let fixed = preserveLayout ? restoringCollapsedBreaks(in: suggestion, from: original) : suggestion
         let count = original.count
         if count >= 20 && (fixed.count * 2 < count || fixed.count > count * 2) {
-            throw ProviderError.unsafeReply(suggestion)
+            throw ProviderError.unsafeReply(suggestion, .length)
         }
         if preserveLayout && !preservesEmojiAndBreaks(fixed, original: original) {
-            throw ProviderError.unsafeReply(suggestion)
+            throw ProviderError.unsafeReply(suggestion, .layout)
         }
         if !keepsProtectedTokens(fixed, original: original) {
-            throw ProviderError.unsafeReply(suggestion)
+            throw ProviderError.unsafeReply(suggestion, .tokens)
         }
         return fixed
     }

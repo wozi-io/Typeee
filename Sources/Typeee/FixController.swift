@@ -136,6 +136,9 @@ final class FixController {
         task = Task { [self] in
             await track(.fix) { [self] in
                 WriteTrace.detail(.focusHost, .host(host))
+                #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+                WriteTrace.current?.entry.app = front?.bundleIdentifier
+                #endif
                 await performFix(front: front, readDeadline: readDeadline)
             }
         }
@@ -276,6 +279,10 @@ final class FixController {
                     || issue == .unchangedAfterWrite || issue == .pasteAccessDenied {
                     WriteTrace.failure(issue)
                     if stream.needsRecovery || Task.isCancelled { throw issue }
+                    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+                    // Nothing was written, unlike an unconfirmed edit that may have landed.
+                    outcome = .failed
+                    #endif
                     offerCopy(issue.localizedDescription, text: proof.text, original: false)
                     return
                 } catch EditorError.unexpectedResult {
@@ -321,10 +328,12 @@ final class FixController {
                 guard !Task.isCancelled else { return }
                 if let provider = error as? ProviderError {
                     #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
-                    if case .unsafeReply(let text) = provider { record?(text, .rejected) }
+                    if case .unsafeReply(let text, _) = provider { record?(text, .rejected) }
                     #endif
                     if case .server(let code) = provider {
                         WriteTrace.detail(.providerFailed, .cause(.server), .http(code))
+                    } else if case .unsafeReply(_, let check) = provider {
+                        WriteTrace.detail(.providerFailed, .cause(.unsafe), .check(check))
                     } else {
                         WriteTrace.detail(.providerFailed, .cause(provider.diagnosticCause))
                     }
@@ -349,7 +358,7 @@ final class FixController {
             } else {
                 show(.notApplied(issue.hudTitle, detail: issue.localizedDescription), for: .seconds(8))
             }
-        } else if case let ProviderError.unsafeReply(text) = error {
+        } else if case let ProviderError.unsafeReply(text, _) = error {
             offerCopy(error.localizedDescription, text: text, original: false)
         } else {
             let detail = error is ProviderError || error is CredentialError ? error.localizedDescription : "Couldn’t open your saved words."

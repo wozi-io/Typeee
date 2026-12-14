@@ -120,7 +120,9 @@ Use **Copy Path** to give a local tool the file location, or **Show in Finder** 
 | Stable and beta | `~/Library/Logs/Typeee/activity.private.jsonl` |
 | Local development with diagnostics | `~/Library/Logs/Typeee-Local/activity.private.jsonl` |
 
-Each line is one JSON object. For evaluation, filter for `event == "fix"` with both `original` and `corrected`. The row includes the selected passage or full field you triggered, the suggestion, provider, model ID when applicable, outcome, duration in milliseconds and diagnostic steps. Review the suggestion before treating it as a reference answer.
+Each line is one JSON object. For evaluation, filter for `event == "fix"` with both `original` and `corrected`. The row includes the selected passage or full field you triggered, the suggestion, the bundle ID of the app you fixed in (`app`), provider, model ID when applicable, outcome, duration in milliseconds and diagnostic steps. Review the suggestion before treating it as a reference answer.
+
+The outcome is `applied`, `unchanged`, `rejected` when a response check turned the suggestion away, `failed` when nothing reached the field, `unconfirmed` when Typeee couldn't tell whether the edit landed, `cancelled` or `restored`. The steps name the check behind a rejection, such as `guard=tokens` for a changed link, @mention or number. They also show how many dictionary hints were sent (`hints=`), and where saving the clipboard stopped before a paste (`stage=`), with the pasteboard type involved but never its contents. Each startup line records the macOS and Typeee versions.
 
 Usage events such as startup, access checks, failed requests and cancellations carry no text pair. An Undo row links back to the correction through `fixID` without saving the text again. Ordinary typing, partial results and setup tests are excluded.
 

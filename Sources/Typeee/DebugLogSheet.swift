@@ -13,7 +13,7 @@ struct DebugLogSheet: View {
             SettingsSwitch(title: "Save a debug log on this Mac", isOn: Binding(
                 get: { log.isEnabled }, set: log.setEnabled
             )).bold()
-            Text("The log saves original and corrected text, timings and errors in plain text. Typeee never uploads it. Turning off logging stops new entries and keeps the existing file.")
+            Text("The log saves original and corrected text, the app you fixed in, timings and errors in plain text. Typeee never uploads it. Turning off logging stops new entries and keeps the existing file.")
                 .foregroundStyle(.settingsSecondary)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             HStack(spacing: 8) {

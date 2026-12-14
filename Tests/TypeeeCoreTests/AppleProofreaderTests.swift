@@ -65,7 +65,7 @@ private func localClient(
         }
     }
     let unsafe = localClient { _ in ("Ask at 6.", []) }
-    await #expect(throws: ProviderError.unsafeReply("Ask at 6.")) {
+    await #expect(throws: ProviderError.unsafeReply("Ask at 6.", .tokens)) {
         try await unsafe.correct("Ask at 5.", settings: settings, key: "")
     }
 }
@@ -138,14 +138,22 @@ private func localClient(
         ("First\n\nSecond line", "First Second\nline"),
         ("First line", "First\nline"),
         ("First\r\nNext", "First\nNext"),
-        ("Meet at 5.\n\nBring tea.", "Meet at 6. Bring tea."),
-        ("Meet at 5 today.\n\nBring tea.", "Meet at 6 today. Bring tea."),
         ("Hi 👋 everyone.\n\nPlease come", "Hi everyone. Please come"),
         ("Hi 👋\n\nPlease come", "Hi Please come"),
         ("Done 1️⃣", "Done 1"),
     ] {
         let altered = localClient { _ in (after, []) }
-        await #expect(throws: ProviderError.unsafeReply(after)) {
+        await #expect(throws: ProviderError.unsafeReply(after, .layout)) {
+            try await altered.correct(before, settings: appleSettings(), key: "")
+        }
+    }
+    // The break comes back, then the changed number is caught.
+    for (before, after) in [
+        ("Meet at 5.\n\nBring tea.", "Meet at 6. Bring tea."),
+        ("Meet at 5 today.\n\nBring tea.", "Meet at 6 today. Bring tea."),
+    ] {
+        let altered = localClient { _ in (after, []) }
+        await #expect(throws: ProviderError.unsafeReply(after, .tokens)) {
             try await altered.correct(before, settings: appleSettings(), key: "")
         }
     }
@@ -299,7 +307,7 @@ private final class FakeSession: Sendable {
     }
     let output = try await apple.correct(input) { _ in Issue.record("No partials were sent") }
     #expect(output.text == "See you at 5.")
-    await #expect(throws: ProviderError.unsafeReply("See you at 6.")) {
+    await #expect(throws: ProviderError.unsafeReply("See you at 6.", .tokens)) {
         try await apple.correct(input) { _ in }
     }
     #expect(requests.withLock { $0 } == 2)

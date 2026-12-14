@@ -143,14 +143,14 @@ enum Correction {
             try await verifyBeforeSend(target)
             try Task.checkCancellation()
             WriteTrace.note(.verifiedBeforeSend)
-            WriteTrace.detail(.requesting, .input(plan.text.utf16.count))
+            WriteTrace.detail(.requesting, .input(plan.text.utf16.count), .hints(plan.hints.count))
             stream?.allowPartial = { plan.accepts($0) }
             reply = try await send(plan.text, plan.hints)
             WriteTrace.detail(.received, .output(reply.text.utf16.count))
         }
         try Task.checkCancellation()
         var updated = vocabulary
-        guard plan.accepts(reply.text) else { throw ProviderError.unsafeReply(reply.text) }
+        if let check = plan.rejection(of: reply.text) { throw ProviderError.unsafeReply(reply.text, check) }
         let learned = updated?.learn(
             plan, terms: reply.terms, result: reply.text, isEnglish: isEnglish, automaticLearning: automaticLearning
         ) ?? []
