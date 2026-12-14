@@ -466,6 +466,162 @@ struct AccessibilityEditorTests {
         await expectFailure(.cancelled, editor, beforeSwitch, with: fixed)
     }
 
+    // An older WebKit's report of a Mail draft with a nested list, captured from a contenteditable
+    // web view. Its indices, lengths and AXValue all skip the markers.
+    private static let listReport = "Hello there,\n• First item has a tpyo\n• Second item\n◦ Nested item with a tpyo\n◦ Another nested\nThanks"
+    private static let listText = "Hello there,\nFirst item has a tpyo\nSecond item\nNested item with a tpyo\nAnother nested\nThanks"
+
+    @Test func listMarkersWebKitAddsNeverReachTheFieldText() throws {
+        let text = Self.listText
+        let canonical = try TextMarkerSnapshot.canonical(Self.listReport, length: text.utf16.count) { _, _, _ in
+            Issue.record("Markers that add up need no further reads")
+            return true
+        }
+        #expect(canonical.text == text && canonical.leading == 0)
+
+        // Both WebKit versions put the marker on a selection that starts the nested line.
+        let nested = (text as NSString).range(of: "Nested item with a tpyo")
+        #expect(try TextMarkerSnapshot.resolve(
+            text: text, selected: "◦ Nested item with a tpyo",
+            startIndex: nested.location, endIndex: NSMaxRange(nested), prefixLength: nested.location
+        ) == nested)
+        let word = (text as NSString).range(of: "tpyo", options: .backwards)
+        #expect(try TextMarkerSnapshot.resolve(
+            text: text, selected: "tpyo", startIndex: word.location, endIndex: NSMaxRange(word), prefixLength: word.location
+        ) == word)
+        // Older WebKit also marks each later list line of a longer selection.
+        let lines = (text as NSString).range(of: "Second item\nNested item")
+        #expect(try TextMarkerSnapshot.resolve(
+            text: text, selected: "• Second item\n◦ Nested item",
+            startIndex: lines.location, endIndex: NSMaxRange(lines), prefixLength: lines.location
+        ) == lines)
+        #expect(throws: TextMarkerSnapshot.ValidationError.inconsistentSelection) {
+            try TextMarkerSnapshot.resolve(text: text, selected: "◦ Nested item with a typo",
+                                           startIndex: nested.location, endIndex: NSMaxRange(nested), prefixLength: nil)
+        }
+
+        // Newer WebKit adds no marker after the start of the range.
+        #expect(try TextMarkerSnapshot.canonical(text, length: text.utf16.count) { _, _, _ in true } == (text, 0))
+        // When the draft opens with a list, newer WebKit counts that marker in the prefix length.
+        let opening = try TextMarkerSnapshot.canonical("• First\nSecond", length: 12) { _, _, _ in false }
+        #expect(opening == ("First\nSecond", 2))
+        for prefix in [6, 8] {
+            #expect(try TextMarkerSnapshot.resolve(text: opening.text, selected: "Second", startIndex: 6, endIndex: 12,
+                                                   prefixLength: prefix, leading: opening.leading) == NSRange(location: 6, length: 6))
+        }
+        #expect(throws: TextMarkerSnapshot.ValidationError.inconsistentSelection) {
+            try TextMarkerSnapshot.resolve(text: opening.text, selected: "Second", startIndex: 6, endIndex: 12,
+                                           prefixLength: 7, leading: opening.leading)
+        }
+    }
+
+    @Test func typedBulletsAreToldApartFromListMarkers() throws {
+        // Captured from WebKit: numbered, lettered, roman, square and CSS string markers, a typed
+        // dash inside a list item, and a typed dash on a plain line, which has no marker.
+        let report = "Intro line\n1. One\n2. Two\na. Alpha\nb. Beta\ni. Roman one\n■ Square\n- Dash string\n–En dash no space\n• - typed dash in item\n- typed dash line\nDone bold end"
+        let text = "Intro line\nOne\nTwo\nAlpha\nBeta\nRoman one\nSquare\nDash string\nEn dash no space\n- typed dash in item\n- typed dash line\nDone bold end"
+        let markers = [nil, "1. ", "2. ", "a. ", "b. ", "i. ", "■ ", "- ", "–", "• ", nil, nil]
+        var starts: [Int: String] = [:]
+        var offset = 0
+        for (line, marker) in zip(text.split(separator: "\n", omittingEmptySubsequences: false), markers) {
+            starts[offset] = marker
+            offset += line.utf16.count + 1
+        }
+        // Like WebKit, an index range that starts a list line reads with that line's marker.
+        func reading(_ start: Int, _ line: Substring, _ marker: Substring) throws -> Bool {
+            let range = NSRange(location: start, length: line.utf16.count - marker.utf16.count)
+            let reported = (starts[start] ?? "") + (text as NSString).substring(with: range)
+            guard let marked = TextMarkerSnapshot.lineHasMarker(line, marker: marker, reported: reported) else {
+                throw EditorError.unreadable
+            }
+            return marked
+        }
+        var checked = 0
+        let canonical = try TextMarkerSnapshot.canonical(report, length: text.utf16.count) { start, line, marker in
+            checked += 1
+            return try reading(start, line, marker)
+        }
+        #expect(canonical == (text, 0))
+        #expect(checked == 10)
+
+        // Newer WebKit marks only the start of the range, so a later typed dash stands out.
+        let opening = try TextMarkerSnapshot.canonical("1. One\nTwo\n- typed", length: 15) { start, line, marker in
+            let reported = (start == 0 ? "1. " : "") + ("One\nTwo\n- typed" as NSString)
+                .substring(with: NSRange(location: start, length: line.utf16.count - marker.utf16.count))
+            guard let marked = TextMarkerSnapshot.lineHasMarker(line, marker: marker, reported: reported) else {
+                throw EditorError.unreadable
+            }
+            return marked
+        }
+        #expect(opening == ("One\nTwo\n- typed", 3))
+
+        // Without an answer from the editor, an unbalanced read fails instead of guessing.
+        #expect(throws: EditorError.unreadable) {
+            try TextMarkerSnapshot.canonical(report, length: text.utf16.count) { _, _, _ in throw EditorError.unreadable }
+        }
+        // Nothing explains an extra image placeholder, so the read fails.
+        #expect(throws: TextMarkerSnapshot.ValidationError.invalidValue) {
+            try TextMarkerSnapshot.canonical("Logo \u{FFFC}\nHi", length: 8) { _, _, _ in true }
+        }
+        #expect(TextMarkerSnapshot.lineHasMarker("- typed", marker: "- ", reported: "x typ") == nil)
+    }
+
+    @Test func rangeTextMayCarryOnlyListMarkersBeyondTheField() {
+        #expect(TextMarkerSnapshot.matches("◦ Nested", "Nested"))
+        #expect(TextMarkerSnapshot.matches("12. Nested\n• Next", "Nested\nNext"))
+        #expect(!TextMarkerSnapshot.matches("xyz Nested", "Nested"))
+        #expect(!TextMarkerSnapshot.matches("◦ Nested", "Nestee"))
+        #expect(!TextMarkerSnapshot.matches("• \nNext", "\nNext"))
+        #expect(!TextMarkerSnapshot.matches("• Nested", "Nested\nNext"))
+        #expect(!TextMarkerSnapshot.matches("• cafe\u{301}", "café"))
+    }
+
+    @Test func textMarkerFixesWriteEachChangedLineOnItsOwn() async throws {
+        let draft = "Hi Kevin,\nFirst item has a tpyo\nNested item with a tpyo\nThanks"
+        let fixed = "Hi Kevin,\nFirst item has a typo\nNested item with a typo\nThanks"
+        let host = FakeField(draft)
+        host.identifier = "com.apple.mail"
+        host.selectionMode = .textMarkers
+        let editor = host.makeEditor()
+        let after = try await editor.replace(try editor.capture(), with: fixed)
+        #expect(host.text == fixed)
+        #expect(host.payloads == ["yp", "yp"])
+        #expect(host.selection == NSRange(location: fixed.utf16.count, length: 0))
+        #expect(after.text == fixed)
+
+        // Undo restores the same lines, again one at a time.
+        let restored = try await editor.replace(after, with: draft)
+        #expect(host.text == draft && host.payloads == ["yp", "yp", "py", "py"])
+
+        // A stream update spanning both lines also writes them separately.
+        let streamed = try await editor.replaceIncrement(restored, with: fixed)
+        #expect(host.text == fixed && host.payloads.suffix(2) == ["yp", "yp"])
+        #expect(streamed.text == fixed)
+
+        // A reply that joins two lines would merge list items, so nothing is written.
+        let joined = "Hi Kevin, First item has a typo\nNested item with a typo\nThanks"
+        await expectFailure(.rejected, editor, try editor.capture(), with: joined)
+        #expect(host.writes == 6)
+
+        // Plain fields keep a single paste.
+        host.selectionMode = .range
+        _ = try await editor.replace(try editor.capture(), with: draft)
+        #expect(host.text == draft && host.payloads.last == draft)
+    }
+
+    @Test(arguments: [1, 2])
+    func aLineThatFailsAfterAnotherIsReportedAsUncertain(failing write: Int) async throws {
+        let draft = "Frist line\nSecnod line"
+        let host = FakeField(draft)
+        host.selectionMode = .textMarkers
+        host.rejectedWrite = write
+        let editor = host.makeEditor()
+        // The first failure leaves the field untouched. A later one leaves the earlier line fixed.
+        await expectFailure(write == 1 ? .rejected : .unexpectedResult, editor, try editor.capture(),
+                            with: "First line\nSecond line")
+        #expect(host.text == (write == 1 ? draft : "First line\nSecnod line"))
+    }
+
     private func expectFailure(_ expected: EditorError, _ editor: AccessibilityEditor,
                                _ target: EditorSnapshot, with text: String) async {
         do {
@@ -553,6 +709,8 @@ private final class FakeField: AccessibilityAccess {
     var ignoreSelection = false
     var ignoreWrite = false
     var writes = 0
+    var payloads: [String] = []
+    var rejectedWrite: Int?
     var selectionWrites = 0
     var readBacks = 0
     var afterSelectionRead: ((FakeField) -> Void)?
@@ -605,7 +763,9 @@ private final class FakeField: AccessibilityAccess {
 
     func replaceSelection(with replacement: String, in field: AccessibilityField) throws -> PasteboardLease? {
         writes += 1
+        if writes == rejectedWrite { throw EditorError.rejected }
         guard !ignoreWrite else { return nil }
+        payloads.append(replacement)
         let range = try #require(Range(selection, in: text))
         text.replaceSubrange(range, with: replacement)
         selection = NSRange(location: selection.location + replacement.utf16.count, length: 0)
