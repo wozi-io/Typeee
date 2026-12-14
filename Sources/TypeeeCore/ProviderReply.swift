@@ -87,15 +87,65 @@ enum ProviderReply {
         let fixed = preserveLayout ? restoringCollapsedBreaks(in: suggestion, from: original) : suggestion
         let count = original.count
         if count >= 20 && (fixed.count * 2 < count || fixed.count > count * 2) {
-            throw ProviderError.unsafeReply(suggestion)
+            throw ProviderError.unsafeReply(suggestion, .length)
         }
         if preserveLayout && !preservesEmojiAndBreaks(fixed, original: original) {
-            throw ProviderError.unsafeReply(suggestion)
+            throw ProviderError.unsafeReply(suggestion, .layout)
         }
-        if protectedTokens(in: fixed) != protectedTokens(in: original) {
-            throw ProviderError.unsafeReply(suggestion)
+        if !keepsProtectedTokens(fixed, original: original) {
+            throw ProviderError.unsafeReply(suggestion, .tokens)
         }
         return fixed
+    }
+
+    private static let numberWords = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+        "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    ]
+
+    /// Links, addresses, @mentions and numbers must come back unchanged and in the same order.
+    /// The prompt keeps a number's value, not its form, so a digit from 0 to 20 may come back
+    /// spelled out, as in "created 2 ticket" → "Created two tickets."
+    private static func keepsProtectedTokens(_ fixed: String, original: String) -> Bool {
+        enum Mark { case exact(String), word(Int) }
+        let expected = protectedTokens(in: original).map(\.value)
+        let tokens = protectedTokens(in: fixed)
+        let pattern = /(?i)\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/
+        // A word inside a link or address is part of that token, never a spelled-out number.
+        let words = fixed.matches(of: pattern).compactMap { match -> (Range<String.Index>, Mark)? in
+            guard !tokens.contains(where: { $0.range.overlaps(match.range) }),
+                  let value = numberWords.firstIndex(of: match.output.lowercased()) else { return nil }
+            return (match.range, .word(value))
+        }
+        let marks = (tokens.map { ($0.range, Mark.exact($0.value)) } + words)
+            .sorted { $0.0.lowerBound < $1.0.lowerBound }.map(\.1)
+
+        // Each state counts the original tokens matched so far. A number word can also be an
+        // ordinary word, like "oen" fixed to "one", so it may match nothing.
+        var states: Set<Int> = [0]
+        for mark in marks {
+            var next = Set<Int>()
+            for count in states {
+                let wanted = count < expected.count ? expected[count] : nil
+                switch mark {
+                case .exact(let value):
+                    if wanted == value { next.insert(count + 1) }
+                case .word(let value):
+                    next.insert(count)
+                    if let wanted, spelledValue(wanted) == value { next.insert(count + 1) }
+                }
+            }
+            guard !next.isEmpty else { return false }
+            states = next
+        }
+        return states.contains(expected.count)
+    }
+
+    /// The value of a plain digit token that has a number word. "02", "+2" and "2.5" have none.
+    private static func spelledValue(_ token: String) -> Int? {
+        guard token.allSatisfy({ $0.isASCII && $0.isNumber }), token == "0" || !token.hasPrefix("0"),
+              let value = Int(token), value < numberWords.count else { return nil }
+        return value
     }
 
     static func preservesEmojiAndBreaks(_ text: String, original: String) -> Bool {
@@ -214,7 +264,7 @@ enum ProviderReply {
         return String(leading) + result + String(trailing)
     }
 
-    private static func protectedTokens(in text: String) -> [String] {
+    private static func protectedTokens(in text: String) -> [(range: Range<String.Index>, value: String)] {
         let pattern = /(?i)(?:https?:\/\/|www\.)[^\s<>"']+|[\w.+%-]+@[\w.-]+\.\w+|@[\w-]+|[+-]?\d+(?:[.,:\/-]\d+)*/
         return text.matches(of: pattern).map { match in
             var value = String(match.output)
@@ -222,7 +272,7 @@ enum ProviderReply {
             if value.contains("://") || value.lowercased().hasPrefix("www.") {
                 while let last = value.last, ".,;:!?".contains(last) { value.removeLast() }
             }
-            return value
+            return (match.range, value)
         }
     }
 }

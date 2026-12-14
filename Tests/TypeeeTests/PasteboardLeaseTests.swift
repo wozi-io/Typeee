@@ -146,6 +146,39 @@ struct PasteboardLeaseTests {
         }
     }
 
+    /// Rich text copied in another app lists a plain-text encoding that reads as nil here.
+    /// Every fix failed with pasteboard=unreadable while such a copy was on the clipboard.
+    @Test func savesRichTextCopiedInAnotherApp() throws {
+        try withBoard { board in
+            let rtf = Data(#"{\rtf1\ansi Sample}"#.utf8)
+            let script = Process()
+            script.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            script.arguments = ["-l", "JavaScript", "-e", #"""
+                ObjC.import('AppKit');
+                var board = $.NSPasteboard.pasteboardWithName('\#(board.name.rawValue)');
+                board.clearContents;
+                var item = $.NSPasteboardItem.alloc.init;
+                item.setDataForType($('{\\rtf1\\ansi Sample}').dataUsingEncoding($.NSUTF8StringEncoding), 'public.rtf');
+                item.setStringForType('Sample', 'public.utf8-plain-text');
+                board.writeObjects($([item]));
+                """#]
+            script.standardOutput = FileHandle.nullDevice
+            try script.run()
+            script.waitUntilExit()
+            try #require(script.terminationStatus == 0)
+            try #require(board.pasteboardItems?.first?.data(forType: .rtf) == rtf)
+
+            for fix in ["first fix", "second fix"] {
+                let lease = try PasteboardLease.prepare(fix, board: board)
+                #expect(board.string(forType: .string) == fix)
+                #expect(lease.restore())
+                let restored = try #require(board.pasteboardItems?.first)
+                #expect(restored.data(forType: .rtf) == rtf)
+                #expect(restored.string(forType: .string) == "Sample")
+            }
+        }
+    }
+
     @Test func rejectsFiftyMegabytesAcrossItemsWithoutClearing() throws {
         try withBoard { board in
             let payload = Data(repeating: 0x41, count: 25_000_000)

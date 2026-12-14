@@ -13,15 +13,19 @@ public struct Vocabulary: Sendable, Codable, Equatable {
         fileprivate let typed: [Token]
         fileprivate let dictionaryEnabled: Bool
 
-        public func accepts(_ result: String) -> Bool {
-            if isCorrectionOnly { return result.utf8.elementsEqual(text.utf8) }
+        public func accepts(_ result: String) -> Bool { rejection(of: result) == nil }
+
+        /// The check a result fails, or nil if it can replace the text.
+        public func rejection(of result: String) -> UnsafeCheck? {
+            if isCorrectionOnly { return result.utf8.elementsEqual(text.utf8) ? nil : .dictionary }
             // Footnotes and literal stars must survive, but a teaching marker must not reappear.
-            guard Vocabulary.starFragments(in: result) == Vocabulary.starFragments(in: text) else { return false }
-            if marked.isEmpty { return true }
+            guard Vocabulary.starFragments(in: result) == Vocabulary.starFragments(in: text) else { return .stars }
+            if marked.isEmpty { return nil }
             let words = Vocabulary.tokens(result).map(\.spelling)
-            return Set(marked).allSatisfy { word in
+            let kept = Set(marked).allSatisfy { word in
                 words.filter { $0 == word }.count >= typed.filter { $0.spelling == word }.count
             }
+            return kept ? nil : .dictionary
         }
     }
 

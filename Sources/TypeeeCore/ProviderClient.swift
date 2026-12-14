@@ -1,11 +1,26 @@
 import Foundation
 
+/// The response guard that turned a reply away. The debug log names it so a run of
+/// rejections can be traced to one check.
+public enum UnsafeCheck: String, Sendable {
+    /// The reply is less than half or more than twice the original's length.
+    case length
+    /// On-device replies must keep the original's emoji and line breaks.
+    case layout
+    /// Links, addresses, @mentions and number values must survive in order.
+    case tokens
+    /// A literal star or footnote marker changed, or a teaching marker came back.
+    case stars
+    /// A word marked for the dictionary didn't survive.
+    case dictionary
+}
+
 public enum ProviderError: LocalizedError, Equatable, Sendable {
     case invalidURL, invalidRegion, invalidModel, missingKey, invalidKey, invalidExtraJSON, instructionsTooLong
     case keyExpired, keyFileUnreadable, keyNotInFile(String)
     case emptyText, tooLong(Int)
     case offline, timeout, unauthorized, noCredit, rateLimited, unknownModel, badRequest, server(Int)
-    case unusableReply, unsafeReply(String), redirect, network
+    case unusableReply, unsafeReply(String, UnsafeCheck), redirect, network
     case onDevice(AppleModelIssue)
     case cliMissing(ProviderCLI), cliFailed(ProviderCLI), cliSignIn(ProviderCLI)
 

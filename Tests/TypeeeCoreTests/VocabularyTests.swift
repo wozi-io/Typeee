@@ -22,11 +22,12 @@ private func learn(
     #expect(plan.hints == ["typeee"])
     #expect(!plan.isCorrectionOnly)
     #expect(plan.accepts("Try typeee today. 2* shipping"))
-    for bad in [
-        "Try Typeee today. 2* shipping", "Try typeee* today. 2* shipping",
-        "Try typeee today. 2 shipping", "Try typeee today. 2 shipping*",
+    for (bad, check) in [
+        ("Try Typeee today. 2* shipping", UnsafeCheck.dictionary), ("Try typeee* today. 2* shipping", .stars),
+        ("Try typeee today. 2 shipping", .stars), ("Try typeee today. 2 shipping*", .stars),
     ] {
         #expect(!plan.accepts(bad))
+        #expect(plan.rejection(of: bad) == check)
         #expect(words.learn(plan, terms: ["typeee"], result: bad, isEnglish: english).isEmpty)
         #expect(words.words.isEmpty)
     }

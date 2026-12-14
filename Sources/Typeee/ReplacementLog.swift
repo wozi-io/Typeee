@@ -1,6 +1,7 @@
 import ApplicationServices
 import Foundation
 import Observation
+import TypeeeCore
 
 /// Trace steps use typed stages and measurements, never arbitrary errors or editor contents.
 @MainActor
@@ -66,6 +67,7 @@ enum WriteTrace {
         case pendingSelection = "Waiting for the host selection"
         case pasteLookup = "Looking up native Paste command"
         case pasteFailed = "No safe pasteboard snapshot or command"
+        case clipboardStopped = "Pasteboard snapshot stopped"
         case paste = "Invoking Paste"
         case clipboardRestored = "Restored the pasteboard"
         case clipboardChanged = "New clipboard contents won, skipped restoration"
@@ -147,6 +149,13 @@ enum WriteTrace {
         case access(trusted: Bool, readable: Bool, listening: Bool, paused: Bool)
         case http(Int)
         case clipboard(ClipboardFailure)
+        case clipboardStage(ClipboardStage)
+        case clipboardAccess(ClipboardAccess)
+        case clipboardItems(Int)
+        /// A pasteboard type identifier, never its contents.
+        case pasteboardType(String)
+        case hints(Int)
+        case check(UnsafeCheck)
 
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         var value: String {
@@ -173,6 +182,15 @@ enum WriteTrace {
                 "trusted=\(trusted) readable=\(readable) listening=\(listening) paused=\(paused)"
             case .http(let status): "httpStatus=\(status)"
             case .clipboard(let failure): "pasteboard=\(failure.rawValue)"
+            case .clipboardStage(let stage): "stage=\(stage.rawValue)"
+            case .clipboardAccess(let access): "access=\(access.rawValue)"
+            case .clipboardItems(let count): "items=\(count)"
+            case .pasteboardType(let type):
+                // Type identifiers come from other apps. Keep only identifier characters.
+                "type=" + (type.count <= 100 && type.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }
+                    ? type : "other")
+            case .hints(let count): "hints=\(count)"
+            case .check(let check): "guard=\(check.rawValue)"
             }
         }
         #endif
@@ -180,6 +198,16 @@ enum WriteTrace {
 
     enum ClipboardFailure: String {
         case busy, denied, unreadable, promised, tooLarge, changed, writeFailed, restoreFailed, other
+    }
+
+    /// Where a pasteboard snapshot stopped: listing items, matching them with the Pasteboard
+    /// Manager, checking each type for promises, or copying each type's data.
+    enum ClipboardStage: String {
+        case items, permission, manager, count, identifier, promise, flavor, timeout, data, size, copy
+    }
+
+    enum ClipboardAccess: String {
+        case standard, ask, allow, deny
     }
 
     enum Failure: String {
@@ -206,6 +234,10 @@ enum WriteTrace {
     }
 
     static func detail(_ step: Step, _ metrics: Metric...) {
+        detail(step, metrics: metrics)
+    }
+
+    static func detail(_ step: Step, metrics: [Metric]) {
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         current?.append(step, metrics: metrics)
         #endif
@@ -268,7 +300,11 @@ enum WriteTrace {
             var line = "+\(ms)ms | " + step.rawValue
             if step == .launched || step == .loggingEnabled {
                 let os = ProcessInfo.processInfo.operatingSystemVersion
-                line += " macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion) logFormat=3"
+                let info = Bundle.main.infoDictionary
+                let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
+                let build = info?["CFBundleVersion"] as? String ?? "unknown"
+                line += " macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+                    + " typeee=\(version) build=\(build) logFormat=4"
             }
             if let status {
                 let label: String = switch status {
@@ -350,6 +386,8 @@ final class ReplacementLog {
         var durationMs: Int64 = 0
         var firstPreviewMs: Int64?
         var adapter: String?
+        /// The bundle identifier of the app the fix was triggered in.
+        var app: String?
         var provider: String?
         var model: String?
         var original: String?

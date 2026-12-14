@@ -160,7 +160,7 @@ func setupTestAndLiveFixAgreeOnAJSONReply(_ choice: String, usable: Bool) async 
 
 @Test func streamHandlesMultilineEventsAndValidatesTheCompleteOutput() async throws {
     let body = "data: {\"choices\":\ndata: [{\"delta\":{\"content\":\"At 6.\"}}]}\n\n" + stop + done
-    await #expect(throws: ProviderError.unsafeReply("At 6.")) {
+    await #expect(throws: ProviderError.unsafeReply("At 6.", .tokens)) {
         try await fixture(body).correct("at 5", settings: remote(), key: "test") { _ in }
     }
     await #expect(throws: ProviderError.unusableReply) {

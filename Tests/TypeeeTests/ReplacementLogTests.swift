@@ -163,6 +163,47 @@ struct ReplacementLogTests {
         #expect(result)
         #expect(log.fileError)
     }
+
+    /// "pasteboard=unreadable" alone hid that a single empty type stopped every paste.
+    @Test func pasteboardStopsNameTheStageAndTypeButNoContents() async throws {
+        let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let log = ReplacementLog(directory: scratch)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        let item = NSPasteboardItem()
+        let provider = NoData()
+        try #require(item.setString("PRIVATE-CLIPBOARD", forType: .string))
+        try #require(item.setDataProvider(provider, forTypes: [.init("dev.typeee.log-fixture")]))
+        try #require(board.writeObjects([item]))
+        _ = await log.capture(.fix) {
+            #expect(throws: PasteboardLease.Failure.self) { try PasteboardLease.prepare("temporary", board: board) }
+        }
+        let report = try String(contentsOf: log.file, encoding: .utf8)
+        #expect(!report.contains("PRIVATE-CLIPBOARD"))
+        let steps = try #require(try log.entries().first).steps
+        let stop = try #require(steps.first { $0.contains(WriteTrace.Step.clipboardStopped.rawValue) })
+        #expect(stop.contains(" stage=data items=1 access="))
+        #expect(stop.hasSuffix(" type=dev.typeee.log-fixture"))
+        #expect(WriteTrace.Metric.pasteboardType("odd type\nname").value == "type=other")
+        #expect(WriteTrace.Metric.pasteboardType("public.utf16-external-plain-text").value
+            == "type=public.utf16-external-plain-text")
+    }
+
+    @Test func launchesRecordTheAppVersion() throws {
+        let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let log = ReplacementLog(directory: scratch)
+        log.event(.launched)
+        let line = try #require(try log.entries().first?.steps.first)
+        #expect(line.contains(" typeee=") && line.contains(" build=") && line.hasSuffix(" logFormat=4"))
+    }
+}
+
+private final class NoData: NSObject, NSPasteboardItemDataProvider {
+    func pasteboard(_ sender: NSPasteboard?, item: NSPasteboardItem,
+                    provideDataForType type: NSPasteboard.PasteboardType) {}
 }
 #endif
 

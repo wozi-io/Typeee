@@ -129,7 +129,7 @@ func bedrockStreamRequiresNormalStop(_ reason: String) async {
         Issue.record("Buffered response invented a draft")
     }
     #expect(result == "At 5.")
-    await #expect(throws: ProviderError.unsafeReply("At 5.")) {
+    await #expect(throws: ProviderError.unsafeReply("At 5.", .tokens)) {
         try await client.correct("at 6", settings: bedrock(), key: "fixture") { _ in }
     }
 }
