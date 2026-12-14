@@ -12,6 +12,11 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
         default: nil
         }
     }
+
+    /// How long a fix waits for the reply. A CLI starts a new process for each fix, then signs
+    /// in and runs whichever model the user picked, so a long passage on a slow model can take
+    /// well past 15 seconds. The user can still cancel at any point by typing or clicking.
+    public var replyTimeout: Duration { cli == nil ? .seconds(15) : .seconds(60) }
 }
 
 struct ProofreadingInput: Sendable {

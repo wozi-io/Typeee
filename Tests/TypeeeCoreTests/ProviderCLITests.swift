@@ -191,6 +191,14 @@ struct ProviderCLITests {
         #expect(!ProviderError.cliSignIn(.claude).localizedDescription.contains("private"))
     }
 
+    @Test func cliFixesWaitLongerThanServerFixes() {
+        // A cold CLI run on a long passage and a slow model routinely passes 15 seconds.
+        for kind in ProviderKind.allCases {
+            #expect(kind.replyTimeout == (kind.cli == nil ? .seconds(15) : .seconds(60)))
+        }
+        #expect(CLIProofreader().timeout == .seconds(60))
+    }
+
     @Test func childStopsOnTimeoutAndCancellation() async throws {
         let directory = try fixture(.codex, "exec /bin/sleep 10")
         defer { try? FileManager.default.removeItem(at: directory) }
