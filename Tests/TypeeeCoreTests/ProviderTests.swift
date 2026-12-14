@@ -231,6 +231,7 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
         ("oen of the 2 files", "One of the 2 files."),
         ("0 errors, 12 warnings", "Zero errors, 12 warnings."),
         ("see https://one.io for 1 tip", "See https://one.io for one tip."),
+        ("2 and 3 points", "Two and three points."),
     ] {
         #expect(try reply(output, original: input).text == output)
     }
@@ -241,6 +242,10 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
         ("at 5", "At six."), ("2 apples and 3 pears", "Three apples and two pears."),
         ("room 02", "Room two."), ("+2 points", "Plus two points."), ("2.5 days", "Two and a half days."),
         ("21 days", "Twenty-one days."), ("1 note for @one", "A note for @one."), ("1 2", "One."),
+        ("wait 2 days", "Wait twenty-two days."), ("wait 2 days", "Wait twenty two days."),
+        ("wait 20 days", "Wait twenty-one days."), ("wait 2 days", "Wait two hundred days."),
+        ("wait 2 days", "Wait one hundred and two days."), ("wait 2 days", "Wait two and a half days."),
+        ("wait 2 days", "Wait two point five days."), ("add 2 cups", "Add two-thirds of a cup."),
     ] {
         #expect(throws: ProviderError.unsafeReply(output, .tokens)) { _ = try reply(output, original: input) }
     }
