@@ -222,6 +222,30 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
     #expect(try reply("See https://abc.io.", original: "see https://abc.io").text == "See https://abc.io.")
 }
 
+/// The prompt keeps number values, not their form. These are fixes the guard used to reject.
+@Test func guardsAcceptSmallNumbersSpelledOut() throws {
+    for (input, output) in [
+        ("created 2 ticket", "Created two tickets."),
+        ("te2 tstyoe", "The two styles"),
+        ("2 of the 3 files", "Two of the three files"),
+        ("oen of the 2 files", "One of the 2 files."),
+        ("0 errors, 12 warnings", "Zero errors, 12 warnings."),
+        ("see https://one.io for 1 tip", "See https://one.io for one tip."),
+    ] {
+        #expect(try reply(output, original: input).text == output)
+    }
+}
+
+@Test func guardsStillRejectChangedNumberValues() throws {
+    for (input, output) in [
+        ("at 5", "At six."), ("2 apples and 3 pears", "Three apples and two pears."),
+        ("room 02", "Room two."), ("+2 points", "Plus two points."), ("2.5 days", "Two and a half days."),
+        ("21 days", "Twenty-one days."), ("1 note for @one", "A note for @one."), ("1 2", "One."),
+    ] {
+        #expect(throws: ProviderError.unsafeReply(output)) { _ = try reply(output, original: input) }
+    }
+}
+
 @Test(arguments: httpProviders)
 func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
     let client = ProviderClient { request in
