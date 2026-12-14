@@ -103,6 +103,18 @@ enum ProviderReply {
         "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
     ]
 
+    /// A number word joined to another number part, as in "twenty-two", "two hundred", "two-thirds"
+    /// or "two point five", belongs to a larger number and never stands for a digit on its own.
+    private static let largerNumber: String = {
+        let scale = "(?:hundred|thousand|million|billion|trillion|dozen)s?"
+        let part = "(?:" + (numberWords + [
+            "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "point", scale, "half", "halves",
+            "quarters?", "thirds", "fourths", "fifths", "sixths", "sevenths", "eighths", "ninths", "tenths",
+        ]).joined(separator: "|") + #")\b"#
+        // "Two hundred and two" and "two and a half" join through "and". "Two and three" doesn't.
+        return #"(?i)\b(?:"# + scale + #"\s+and\s+|"# + part + #"[\s-]+(?:and\s+an?\s+)?)+"# + part
+    }()
+
     /// Links, addresses, @mentions and numbers must come back unchanged and in the same order.
     /// The prompt keeps a number's value, not its form, so a digit from 0 to 20 may come back
     /// spelled out, as in "created 2 ticket" → "Created two tickets."
@@ -111,9 +123,11 @@ enum ProviderReply {
         let expected = protectedTokens(in: original).map(\.value)
         let tokens = protectedTokens(in: fixed)
         let pattern = /(?i)\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/
-        // A word inside a link or address is part of that token, never a spelled-out number.
+        // A word inside a link, an address or a larger number is part of it, never a spelled-out digit.
+        let larger = try! Regex(largerNumber)
+        let taken = tokens.map(\.range) + fixed.matches(of: larger).map(\.range)
         let words = fixed.matches(of: pattern).compactMap { match -> (Range<String.Index>, Mark)? in
-            guard !tokens.contains(where: { $0.range.overlaps(match.range) }),
+            guard !taken.contains(where: { $0.overlaps(match.range) }),
                   let value = numberWords.firstIndex(of: match.output.lowercased()) else { return nil }
             return (match.range, .word(value))
         }
