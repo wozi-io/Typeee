@@ -41,6 +41,9 @@ enum WriteTrace {
         case keptChanged = "The reply adds or removes a line break or an attachment"
         case noNeighbor = "A changed piece has no unchanged text beside it to paste over"
         case axParameterized = "AX parameterized read"
+        case roleUnsupported = "The focused element isn't an editable text field"
+        case multipleSelections = "The field reports more than one selection"
+        case focusWindow = "Checking whether the app has a focused window"
         case axRead = "AX attribute read"
         case axReadRange = "AXSelectedTextRange read"
         case axReadValue = "AXValue read"
@@ -172,6 +175,12 @@ enum WriteTrace {
         case allowed(Bool)
         /// AXValue's length, never its text.
         case reported(Int)
+        /// An Accessibility role or subrole constant, never a label or value.
+        case role(String)
+        case editable(Bool?)
+        /// Items the Pasteboard Manager counted, beside NSPasteboard's `items=`.
+        case managerItems(Int)
+        case osStatus(Int32)
         /// AXNumberOfCharacters.
         case count(Int)
         case why(RangeReason)
@@ -214,6 +223,12 @@ enum WriteTrace {
             case .windows(let count): "windows=\(count)"
             case .allowed(let allowed): "allowed=\(allowed)"
             case .reported(let count): "valueUTF16=\(count)"
+            case .role(let role):
+                // Roles come from other apps. Keep only identifier characters.
+                "role=" + (role.count <= 60 && role.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } ? role : "other")
+            case .editable(let editable): "editable=" + (editable.map { "\($0)" } ?? "unknown")
+            case .managerItems(let count): "managerItems=\(count)"
+            case .osStatus(let status): "osStatus=\(status)"
             case .count(let count): "countUTF16=\(count)"
             case .why(let reason): "why=\(reason.rawValue)"
             case .shown(let check): "shownRange=\(check.rawValue)"

@@ -98,7 +98,7 @@ final class PasteboardLease {
         // Name the check that stopped and the type involved, so the debug log can tell
         // one odd format apart from a pasteboard Typeee can't read at all.
         func stop(_ failure: Failure, at stage: WriteTrace.ClipboardStage,
-                  type: NSPasteboard.PasteboardType? = nil) -> Failure {
+                  type: NSPasteboard.PasteboardType? = nil, extra: [WriteTrace.Metric] = []) -> Failure {
             let access: WriteTrace.ClipboardAccess = switch board.accessBehavior {
             case .ask: .ask
             case .alwaysAllow: .allow
@@ -107,7 +107,7 @@ final class PasteboardLease {
             }
             var metrics: [WriteTrace.Metric] = [.clipboardStage(stage), .clipboardItems(listed), .clipboardAccess(access)]
             if let type { metrics.append(.pasteboardType(type.rawValue)) }
-            WriteTrace.detail(.clipboardStopped, metrics: metrics)
+            WriteTrace.detail(.clipboardStopped, metrics: metrics + extra)
             return failure
         }
         guard let items = board.pasteboardItems else { throw stop(readFailure(board), at: .items) }
@@ -121,8 +121,10 @@ final class PasteboardLease {
             throw stop(readFailure(board), at: .manager)
         }
         var count = 0
-        guard PasteboardGetItemCount(reference, &count) == noErr, count == items.count else {
-            throw stop(readFailure(board), at: .count)
+        let counted = PasteboardGetItemCount(reference, &count)
+        guard counted == noErr, count == items.count else {
+            // Tell an error apart from a clipboard that changed between the two reads.
+            throw stop(readFailure(board), at: .count, extra: [.managerItems(count), .osStatus(counted)])
         }
         for (index, item) in items.enumerated() {
             var identifier: PasteboardItemID?

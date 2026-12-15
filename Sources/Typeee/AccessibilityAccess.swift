@@ -568,7 +568,10 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         }
         if selectionMode == .range,
            let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
-           ranges.count > 1 { throw EditorError.unsupported }
+           ranges.count > 1 {
+            WriteTrace.detail(.multipleSelections, .attempt(ranges.count))
+            throw EditorError.unsupported
+        }
         let value: String
         let range: NSRange
         let readLimit: Int?
@@ -760,6 +763,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 return (pid, identifier, try focusedElement(on: AXUIElementCreateApplication(pid), owner: pid,
                                                             host: EditorHost(identifier)))
             } catch let failure as EditorError where failure == .unfocused || failure == .unreadable {
+                noteFocusedWindow(pid)
                 guard remaining > 0 else { throw failure }
                 guard ForegroundApplication.currentPID == pid,
                       !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
@@ -779,6 +783,23 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                     throw failure
                 }
             }
+        }
+
+        /// Whether the app has a focused window at all, so the log can tell an app that reports
+        /// nothing apart from a click outside any text. Reads no titles or text.
+        private func noteFocusedWindow(_ pid: pid_t) {
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+            let app = AXUIElementCreateApplication(pid)
+            guard remaining > 0, AXUIElementSetMessagingTimeout(app, Float(min(0.05, remaining))) == .success else { return }
+            var window: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window)
+            var role: CFTypeRef?
+            if status == .success, let window, CFGetTypeID(window) == AXUIElementGetTypeID() {
+                AXUIElementSetMessagingTimeout(window as! AXUIElement, Float(min(0.05, max(0.01, remaining))))
+                AXUIElementCopyAttributeValue(window as! AXUIElement, kAXSubroleAttribute as CFString, &role)
+            }
+            WriteTrace.detail(.focusWindow, metrics: [.status(status)] + ((role as? String).map { [.role($0)] } ?? []))
+            #endif
         }
 
         /// Whether the app keeps its windows from Typeee, unless macOS's per-app answer allows it.
@@ -849,6 +870,8 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                                                           editable: editable, enabled: enabled)
                     } catch EditorError.unsupported where editable != false && enabled != false {
                         guard let resolved = try editableTextMarkerTarget(for: node, owner: pid) else {
+                            WriteTrace.detail(.roleUnsupported, metrics: [.role(role ?? "none"), .editable(editable)]
+                                              + (subrole.map { [.role($0)] } ?? []))
                             throw EditorError.unsupported
                         }
                         if !CFEqual(resolved, node) {
