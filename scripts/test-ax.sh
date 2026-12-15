@@ -15,8 +15,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
+# The app's diagnostics import TypeeeCore, so build it as a module first.
+xcrun swiftc -swift-version 6 -target arm64-apple-macosx26.0 -parse-as-library \
+    -module-cache-path "$work/modules" -emit-library -static -emit-module -module-name TypeeeCore \
+    -emit-module-path "$work/TypeeeCore.swiftmodule" Sources/TypeeeCore/*.swift -o "$work/libTypeeeCore.a"
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx26.0 -strict-concurrency=complete -DTYPEEE_LOCAL_DIAGNOSTICS \
-    -module-cache-path "$work/modules" -parse-as-library \
+    -module-cache-path "$work/modules" -parse-as-library -I "$work" -L "$work" -lTypeeeCore \
     Sources/Typeee/AccessibilityAccess.swift Sources/Typeee/AccessibilityEditor.swift \
     Sources/Typeee/PasteboardLease.swift Sources/Typeee/PasteAction.swift Sources/Typeee/PasteShortcut.swift \
     Sources/Typeee/ReplacementLog.swift scripts/test-ax.swift -o "$work/runner"
