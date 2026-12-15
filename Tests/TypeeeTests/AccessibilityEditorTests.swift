@@ -622,6 +622,143 @@ struct AccessibilityEditorTests {
         #expect(host.text == (write == 1 ? draft : "First line\nSecnod line"))
     }
 
+    @Test func attachmentsAreNeverPastedOver() async throws {
+        let image = "\u{FFFC}"
+        let draft = "Look at teh photo\(image) and teh chart\(image) below"
+        let fixed = "Look at the photo\(image) and the chart\(image) below"
+        let host = FakeField(draft)
+        let editor = host.makeEditor()
+        // A fix with changes on both sides of an attachment pastes each side on its own.
+        let after = try await editor.replace(try editor.capture(), with: fixed)
+        #expect(host.text == fixed && after.text == fixed)
+        #expect(host.payloads == ["he", "he"])
+        #expect(host.selection == NSRange(location: fixed.utf16.count, length: 0))
+
+        // Undo restores the same parts, never the whole passage.
+        let restored = try await editor.replace(after, with: draft)
+        #expect(host.text == draft && host.payloads.suffix(2) == ["eh", "eh"])
+
+        // A stream update that spans the attachment is split too.
+        let streamed = try await editor.replaceIncrement(restored, with: fixed)
+        _ = try await editor.finishIncrement(streamed)
+        #expect(host.text == fixed)
+        #expect(!host.replaced.contains { $0.contains(image) })
+    }
+
+    @Test func aReplyThatDropsOrAddsAnAttachmentIsNotWritten() async throws {
+        let image = "\u{FFFC}"
+        let draft = "teh photo\(image) is here"
+        let host = FakeField(draft)
+        let editor = host.makeEditor()
+        for reply in ["The photo is here", "The \(image)photo\(image) is here"] {
+            await expectFailure(.rejected, editor, try editor.capture(), with: reply)
+        }
+        #expect(host.writes == 0 && host.text == draft)
+        // Text typed right after an attachment borrows the next neighbor, not the attachment.
+        _ = try await editor.replace(try editor.capture(), with: "teh photo\(image)! is here")
+        #expect(host.text == "teh photo\(image)! is here" && host.payloads == ["! "])
+        // Words moved across an attachment are written around it, which stays where it was.
+        _ = try await editor.replace(try editor.capture(), with: "The \(image)photo! is here")
+        #expect(host.text == "The \(image)photo! is here")
+        #expect(!host.replaced.contains { $0.contains(image) })
+    }
+
+    @Test func aStreamedFixSplitsTheWholeTargetAroundAttachments() async throws {
+        // The changed span alone starts at the space before the image, so it has no neighbor of
+        // its own to borrow. The whole target does.
+        let image = "\u{FFFC}"
+        let draft = "photo \(image) and teh chart"
+        let fixed = "photo\(image) and the chart"
+        let host = FakeField(draft)
+        let editor = host.makeEditor()
+        let streamed = try await editor.replaceIncrement(try editor.capture(), with: fixed)
+        #expect(host.text == fixed && streamed.text == fixed)
+        #expect(host.payloads == ["o", "he"])
+        let done = try await editor.finishIncrement(streamed)
+        #expect(host.selection == NSRange(location: fixed.utf16.count, length: 0))
+        _ = try await editor.replace(done, with: draft)
+        #expect(host.text == draft)
+        #expect(!host.replaced.contains { $0.contains(image) })
+    }
+
+    @Test(arguments: [false, true])
+    func aLineByLineFixIsTurnedAwayBeforeItsFirstPaste(streaming: Bool) async throws {
+        // An attachment dropped on the second line must stop the fix before the first line changes.
+        let image = "\u{FFFC}"
+        let draft = "Hi teh\nphoto \(image) and teh"
+        let host = FakeField(draft)
+        host.selectionMode = .textMarkers
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        do {
+            _ = streaming ? try await editor.replaceIncrement(target, with: "Hi the\nphoto and the")
+                : try await editor.replace(target, with: "Hi the\nphoto and the")
+            Issue.record("Wrote a reply that drops an attachment")
+        } catch { #expect((error as? EditorError) == .rejected) }
+        #expect(host.writes == 0 && host.text == draft)
+        let fixed = "Hi the\nphoto\(image) and the"
+        _ = streaming ? try await editor.replaceIncrement(target, with: fixed) : try await editor.replace(target, with: fixed)
+        #expect(host.text == fixed && host.payloads == ["he", "o", "he"])
+    }
+
+    @Test func attachmentsInsideChangedLinesAreSkippedLineByLine() async throws {
+        let image = "\u{FFFC}"
+        let draft = "Hi,\nteh \(image) teh\nBye"
+        let fixed = "Hi,\nthe \(image) the\nBye"
+        let host = FakeField(draft)
+        host.selectionMode = .textMarkers
+        let editor = host.makeEditor()
+        _ = try await editor.replace(try editor.capture(), with: fixed)
+        #expect(host.text == fixed && host.payloads == ["he", "he"])
+        #expect(!host.replaced.contains { $0.contains(image) })
+    }
+
+    @Test func attachmentEditsKeepEveryAttachmentInPlace() throws {
+        let image: Character = "\u{FFFC}"
+        #expect(AccessibilityEditor.isAttachment(image))
+        #expect(AccessibilityEditor.isAttachment("\u{FFFC}\u{301}"))
+        #expect(!AccessibilityEditor.isAttachment("a"))
+        let edits = try AccessibilityEditor.edits(from: "ab\(image)cd\(image)", to: "aB\(image)cd\(image)",
+                                                  keeping: AccessibilityEditor.isAttachment)
+        #expect(edits.map { "\($0.offset):\($0.old)>\($0.new)" } == ["1:b>B"])
+        #expect(throws: EditorError.rejected) {
+            try AccessibilityEditor.edits(from: "a\(image)b", to: "ab", keeping: AccessibilityEditor.isAttachment)
+        }
+        // Text between two attachments that is all new has nothing to paste over.
+        #expect(throws: EditorError.rejected) {
+            try AccessibilityEditor.edits(from: "\(image)\(image)", to: "\(image)x\(image)",
+                                          keeping: AccessibilityEditor.isAttachment)
+        }
+        let span = try #require(AccessibilityEditor.changedSpan("a\(image)b"[...], "a\(image)xb"[...]))
+        #expect(span.old == "b" && span.new == "xb")
+        #expect(AccessibilityEditor.changedSpan("\(image)"[...], "\(image)x"[...]) == nil)
+    }
+
+    @Test func textTheAppHidesIsNeverOverwritten() async throws {
+        // Notes counts a collapsed section in its ranges but leaves it out of what it shows.
+        let note = "Title\nTeh hidden line\nTeh visible line."
+        let hiddenLine = NSRange(location: 6, length: 16)
+        let host = FakeField(note)
+        host.hidden = HiddenText(span: hiddenLine, inSelection: false)
+        let editor = host.makeEditor()
+        // A fix of the whole field would paste over the collapsed section.
+        #expect(throws: EditorError.partlyHidden) { try editor.capture() }
+
+        // A selection outside it works as usual.
+        host.selection = NSRange(location: 22, length: 3)
+        let target = try editor.capture()
+        #expect(target.text == "Teh")
+        _ = try await editor.replace(target, with: "The")
+        #expect(host.text == "Title\nTeh hidden line\nThe visible line.")
+
+        // A selection that includes it is refused.
+        host.selection = NSRange(location: 0, length: 26)
+        host.hidden = HiddenText(span: hiddenLine, inSelection: true)
+        #expect(throws: EditorError.partlyHidden) { try editor.capture() }
+        #expect(host.writes == 1)
+        #expect(!EditorError.partlyHidden.mayBeHiddenText)
+    }
+
     private func expectFailure(_ expected: EditorError, _ editor: AccessibilityEditor,
                                _ target: EditorSnapshot, with text: String) async {
         do {
@@ -710,6 +847,9 @@ private final class FakeField: AccessibilityAccess {
     var ignoreWrite = false
     var writes = 0
     var payloads: [String] = []
+    /// The text each paste replaced.
+    var replaced: [String] = []
+    var hidden: HiddenText?
     var rejectedWrite: Int?
     var selectionWrites = 0
     var readBacks = 0
@@ -753,7 +893,7 @@ private final class FakeField: AccessibilityAccess {
         }
         return AccessibilityField(pid: 1, bundleIdentifier: identifier, element: element,
                                   frame: nil, value: resolved.value, selection: selection,
-                                  readLimit: resolved.readLimit, selectionMode: selectionMode)
+                                  readLimit: resolved.readLimit, selectionMode: selectionMode, hidden: hidden)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) {
@@ -767,6 +907,7 @@ private final class FakeField: AccessibilityAccess {
         guard !ignoreWrite else { return nil }
         payloads.append(replacement)
         let range = try #require(Range(selection, in: text))
+        replaced.append(String(text[range]))
         text.replaceSubrange(range, with: replacement)
         selection = NSRange(location: selection.location + replacement.utf16.count, length: 0)
         return nil

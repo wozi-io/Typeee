@@ -222,6 +222,16 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
     #expect(try reply("See https://abc.io.", original: "see https://abc.io").text == "See https://abc.io.")
 }
 
+@Test func guardsRejectDroppedOrMovedAttachments() throws {
+    let image = "\u{FFFC}"
+    let input = "see teh photo\(image) at https://abc.io\(image)"
+    for output in ["See the photo at https://abc.io\(image)", "See the photo at https://abc.io\(image)\(image)"] {
+        #expect(throws: ProviderError.unsafeReply(output, .tokens)) { _ = try reply(output, original: input) }
+    }
+    let kept = "See the photo\(image) at https://abc.io\(image)"
+    #expect(try reply(kept, original: input).text == kept)
+}
+
 /// The prompt keeps number values, not their form. These are fixes the guard used to reject.
 @Test func guardsAcceptSmallNumbersSpelledOut() throws {
     for (input, output) in [

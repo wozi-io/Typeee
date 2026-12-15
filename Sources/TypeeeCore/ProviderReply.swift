@@ -115,7 +115,7 @@ enum ProviderReply {
         return #"(?i)\b(?:"# + scale + #"\s+and\s+|"# + part + #"[\s-]+(?:and\s+an?\s+)?)+"# + part
     }()
 
-    /// Links, addresses, @mentions and numbers must come back unchanged and in the same order.
+    /// Links, addresses, @mentions, numbers and attachments must come back unchanged and in the same order.
     /// The prompt keeps a number's value, not its form, so a digit from 0 to 20 may come back
     /// spelled out, as in "created 2 ticket" → "Created two tickets."
     private static func keepsProtectedTokens(_ fixed: String, original: String) -> Bool {
@@ -279,7 +279,8 @@ enum ProviderReply {
     }
 
     private static func protectedTokens(in text: String) -> [(range: Range<String.Index>, value: String)] {
-        let pattern = /(?i)(?:https?:\/\/|www\.)[^\s<>"']+|[\w.+%-]+@[\w.-]+\.\w+|@[\w-]+|[+-]?\d+(?:[.,:\/-]\d+)*/
+        // U+FFFC stands for an attachment, such as an image or a tag, which a paste can't restore.
+        let pattern = /(?i)(?:https?:\/\/|www\.)[^\s<>"'\u{FFFC}]+|[\w.+%-]+@[\w.-]+\.\w+|@[\w-]+|[+-]?\d+(?:[.,:\/-]\d+)*|\u{FFFC}/
         return text.matches(of: pattern).map { match in
             var value = String(match.output)
             // Sentence punctuation after a link is independent of the address.

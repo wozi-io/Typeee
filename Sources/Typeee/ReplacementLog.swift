@@ -31,6 +31,12 @@ enum WriteTrace {
         case inconsistentSelection = "Selected text disagrees with the value at the selected range"
         case listMarkers = "Removed list markers the editor adds to its text"
         case lineByLine = "Writing each changed line on its own"
+        case aroundAttachments = "Writing around attachments"
+        case rangeText = "AXValue disagrees with the selected range, reading the field by range"
+        case countIgnored = "AXNumberOfCharacters disagrees with AXValue, but reading by range didn't confirm it"
+        case hiddenText = "The app shows part of the field differently from its text"
+        case partlyHidden = "The target includes text the app hides or shows differently"
+        case appAccess = "Asking macOS whether Typeee may control this app"
         case axRead = "AX attribute read"
         case axReadRange = "AXSelectedTextRange read"
         case axReadValue = "AXValue read"
@@ -107,7 +113,7 @@ enum WriteTrace {
         case focusSystem = "Checking system-wide focus for the same app"
         case focusRetry = "Rechecking focus in the same app"
         case appWindows = "Checking whether the app lists its windows for Typeee"
-        case appNotAllowed = "The app keeps its windows from Typeee"
+        case appNotAllowed = "The app refuses Typeee"
         case credentials = "Looking up provider key"
         case credentialsReady = "Key lookup finished"
         case shortcutPaste = "Dispatching a single Paste shortcut to the target process"
@@ -159,6 +165,7 @@ enum WriteTrace {
         case hints(Int)
         case check(UnsafeCheck)
         case windows(Int)
+        case allowed(Bool)
 
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         var value: String {
@@ -195,6 +202,7 @@ enum WriteTrace {
             case .hints(let count): "hints=\(count)"
             case .check(let check): "guard=\(check.rawValue)"
             case .windows(let count): "windows=\(count)"
+            case .allowed(let allowed): "allowed=\(allowed)"
             }
         }
         #endif
@@ -263,6 +271,7 @@ enum WriteTrace {
         case .empty: note(.empty)
         case .unfocused: note(.unfocused)
         case .appNotAllowed: note(.appNotAllowed)
+        case .partlyHidden: note(.partlyHidden)
         case .tooLong: note(.tooLong)
         case .unsupported: note(.unsupported)
         case .none: note(.blocked)

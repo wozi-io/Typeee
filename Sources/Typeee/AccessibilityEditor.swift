@@ -7,6 +7,9 @@ enum EditorError: LocalizedError, Equatable {
     case secure, terminal, unfocused, unsupported, empty, tooLong(Int), unreadable
     /// macOS 27.3 lets the user limit Typeee to chosen apps. This app refuses every request.
     case appNotAllowed
+    /// The app hides or rewrites part of the target in what it shows, such as a collapsed
+    /// section in Notes. A paste there would overwrite text the user can't see.
+    case partlyHidden
 
     var errorDescription: String? {
         switch self {
@@ -24,6 +27,7 @@ enum EditorError: LocalizedError, Equatable {
         case .tooLong(let count): "Too long (\(count.formatted()) characters, limit 4,000). Select a smaller part."
         case .unreadable: "Typeee couldn’t read this text field."
         case .appNotAllowed: "Typeee isn’t allowed to control this app. Allow it under System & App Protection Override."
+        case .partlyHidden: "Part of this text is collapsed or shown differently. Select only text you can see, then double-tap again."
         }
     }
 
@@ -51,6 +55,16 @@ enum AccessibilitySelectionMode: Equatable {
     case textMarkers
 }
 
+/// Text an app leaves out of, or rewrites in, what it shows assistive apps, while its ranges
+/// still count it. Notes does this for collapsed sections and Math Notes results.
+struct HiddenText: Equatable {
+    /// The changed part of the field's text, from the first difference to the last. Nil when
+    /// the app's stored text couldn't be read.
+    let span: NSRange?
+    /// Whether the selection includes any of it.
+    let inSelection: Bool
+}
+
 struct AccessibilityField {
     let pid: pid_t
     let bundleIdentifier: String
@@ -60,10 +74,12 @@ struct AccessibilityField {
     var selection: NSRange
     var readLimit: Int? = nil
     let selectionMode: AccessibilitySelectionMode
+    /// Nil when the app shows `value` as it is.
+    let hidden: HiddenText?
 
     init(pid: pid_t, bundleIdentifier: String, element: AXUIElement, frame: NSRect?,
          value: String, selection: NSRange, readLimit: Int? = nil,
-         selectionMode: AccessibilitySelectionMode = .range) {
+         selectionMode: AccessibilitySelectionMode = .range, hidden: HiddenText? = nil) {
         self.pid = pid
         self.bundleIdentifier = bundleIdentifier
         self.element = element
@@ -72,6 +88,7 @@ struct AccessibilityField {
         self.selection = selection
         self.readLimit = readLimit
         self.selectionMode = selectionMode
+        self.hidden = hidden
     }
 
     /// AX offsets count UTF-16 units. A host may report a range that splits
@@ -173,6 +190,8 @@ final class AccessibilityEditor {
                           .host(EditorHost(field.bundleIdentifier)))
         let hasSelection = field.selection.length > 0
         guard let range = AccessibilityField.exactRange(field.selection, in: field.value) else { throw EditorError.unreadable }
+        // A fix of the whole field would paste over the hidden part too.
+        if let hidden = field.hidden, !hasSelection || hidden.inSelection { throw EditorError.partlyHidden }
         let text = hasSelection ? String(field.value[range]) : field.value
         guard text.contains(where: { !$0.isWhitespace }) else { throw EditorError.empty }
         let count = text.count
@@ -192,33 +211,62 @@ final class AccessibilityEditor {
 
     func replace(_ snapshot: EditorSnapshot, with text: String,
                  allowWrite: @escaping @MainActor () -> Bool = { true }) async throws -> EditorSnapshot {
+        try await logged { try await self.replacePieces(snapshot, with: text, allowWrite: allowWrite) }
+    }
+
+    private func logged(_ operation: @MainActor () async throws -> EditorSnapshot) async throws -> EditorSnapshot {
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
-        return try await debugLog.capture { try await self.replaceLines(snapshot, with: text, allowWrite: allowWrite) }
+        return try await debugLog.capture { try await operation() }
         #else
-        return try await replaceLines(snapshot, with: text, allowWrite: allowWrite)
+        return try await operation()
         #endif
     }
 
+    /// Some characters must never be under a paste, so a write that changes text around them
+    /// becomes one paste per piece between them.
+    ///
     /// Each line of a WebKit document keeps its own paragraph style and list level. A paste that
     /// spans a line break can merge two list items or move an item to another level, and the
-    /// text WebKit reports shows neither, so read-back couldn't catch it. Paste each changed line
-    /// on its own instead. A reply that adds or removes a line can't be written this way.
-    private func replaceLines(_ snapshot: EditorSnapshot, with text: String,
-                              allowWrite: @escaping @MainActor () -> Bool) async throws -> EditorSnapshot {
-        guard snapshot.field.selectionMode == .textMarkers, !text.utf8.elementsEqual(snapshot.text.utf8),
-              snapshot.text.contains("\n") || text.contains("\n") else {
-            return try await replaceOnce(snapshot, with: text, allowWrite: allowWrite)
-        }
-        guard let bounds = AccessibilityField.exactRange(snapshot.target, in: snapshot.field.value) else {
-            throw EditorError.rejected
-        }
-        let edits: [(offset: Int, old: Substring, new: Substring)]
-        do { edits = try Self.lineEdits(from: snapshot.text, to: text) } catch {
+    /// text WebKit reports shows neither, so read-back couldn't catch it.
+    ///
+    /// An image, table, tag or link in rich text is one placeholder character, U+FFFC, in the
+    /// text any app reports. A plain-text paste over it replaces the attachment with that bare
+    /// character, and read-back can't tell.
+    ///
+    /// The whole target is split before the first paste, so a reply that adds or removes a line
+    /// break or an attachment is turned away with the field untouched. Nil when one paste will do.
+    static func pieces(of snapshot: EditorSnapshot, to text: String) throws -> [(offset: Int, old: Substring, new: Substring)]? {
+        guard !text.utf8.elementsEqual(snapshot.text.utf8) else { return nil }
+        let lines = snapshot.field.selectionMode == .textMarkers
+            && (snapshot.text.contains("\n") || text.contains("\n"))
+        guard lines || snapshot.text.contains(where: isAttachment) || text.contains(where: isAttachment) else { return nil }
+        return try edits(from: snapshot.text, to: text) { (lines && $0 == "\n") || isAttachment($0) }
+    }
+
+    /// With `settle`, the caret ends after the target, as after a single paste.
+    private func replacePieces(_ snapshot: EditorSnapshot, with text: String,
+                               allowWrite: @escaping @MainActor () -> Bool,
+                               settle: Bool = true) async throws -> EditorSnapshot {
+        let edits: [(offset: Int, old: Substring, new: Substring)]?
+        do { edits = try Self.pieces(of: snapshot, to: text) } catch {
             // Report a changed field or lost focus first, like any other write.
             try verify(snapshot)
             throw error
         }
-        WriteTrace.detail(.lineByLine, .attempt(edits.count))
+        guard let edits else { return try await replaceOnce(snapshot, with: text, allowWrite: allowWrite) }
+        let lines = snapshot.field.selectionMode == .textMarkers && (snapshot.text + text).contains("\n")
+        WriteTrace.detail(lines ? .lineByLine : .aroundAttachments, .attempt(edits.count))
+        return try await replaceEach(edits, in: snapshot, with: text, allowWrite: allowWrite, settle: settle)
+    }
+
+    /// Pastes each edit on its own, in order, then checks the whole target. With `settle`, the
+    /// caret ends after the target, as after a single paste.
+    private func replaceEach(_ edits: [(offset: Int, old: Substring, new: Substring)], in snapshot: EditorSnapshot,
+                             with text: String, allowWrite: @escaping @MainActor () -> Bool,
+                             settle: Bool) async throws -> EditorSnapshot {
+        guard let bounds = AccessibilityField.exactRange(snapshot.target, in: snapshot.field.value) else {
+            throw EditorError.rejected
+        }
         let expected = snapshot.field.value.replacingCharacters(in: bounds, with: text)
         var field = snapshot.field
         var shift = 0
@@ -226,12 +274,12 @@ final class AccessibilityEditor {
             let span = NSRange(location: snapshot.target.location + edit.offset + shift, length: edit.old.utf16.count)
             let fragment = EditorSnapshot(text: String(edit.old), isSelection: snapshot.isSelection,
                                           field: field, target: span)
+            // Like a single paste, a started batch finishes even if the stream is interrupted.
             do {
-                // Like a single paste, a started batch finishes even if the stream is interrupted.
                 field = try await replaceOnce(fragment, with: String(edit.new),
                                               allowWrite: number == 0 ? allowWrite : { true }).field
             } catch {
-                // Earlier lines already changed, so the caller must not treat the field as untouched.
+                // Earlier parts already changed, so the caller must not treat the field as untouched.
                 if number > 0, !(error is CancellationError) { throw EditorError.unexpectedResult }
                 throw error
             }
@@ -241,7 +289,7 @@ final class AccessibilityEditor {
         let target = NSRange(location: snapshot.target.location, length: text.utf16.count)
         // A single paste leaves the caret after the whole target.
         let caret = NSRange(location: NSMaxRange(target), length: 0)
-        if field.selection != caret {
+        if settle, field.selection != caret {
             do {
                 field.selection = try await placeCaret(caret, in: field)
             } catch is CancellationError {
@@ -254,25 +302,31 @@ final class AccessibilityEditor {
         return EditorSnapshot(text: text, isSelection: snapshot.isSelection, field: field, target: target)
     }
 
-    /// The changed part of each line, in order. `offset` counts UTF-16 units into `original`.
-    static func lineEdits(from original: String, to text: String) throws -> [(offset: Int, old: Substring, new: Substring)] {
-        let before = original.split(separator: "\n", omittingEmptySubsequences: false)
-        let after = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard before.count == after.count else { throw EditorError.rejected }
+    /// U+FFFC stands for an attachment. A combining mark can join it into one character.
+    static func isAttachment(_ character: Character) -> Bool {
+        character.unicodeScalars.contains("\u{FFFC}")
+    }
+
+    /// The changed part of each piece between `kept` characters, in order. Each kept character
+    /// must stay as it was, since no paste covers it. `offset` counts UTF-16 units into `original`.
+    static func edits(from original: String, to text: String,
+                      keeping kept: (Character) -> Bool) throws -> [(offset: Int, old: Substring, new: Substring)] {
+        guard original.filter(kept).utf8.elementsEqual(text.filter(kept).utf8) else { throw EditorError.rejected }
+        let before = original.split(omittingEmptySubsequences: false, whereSeparator: kept)
+        let after = text.split(omittingEmptySubsequences: false, whereSeparator: kept)
         var edits: [(offset: Int, old: Substring, new: Substring)] = []
-        var offset = 0
-        for (old, new) in zip(before, after) {
-            defer { offset += old.utf16.count + 1 }
-            guard !old.utf8.elementsEqual(new.utf8) else { continue }
-            // A line that is all new or all gone has no neighbor on its line to paste over.
+        for (old, new) in zip(before, after) where !old.utf8.elementsEqual(new.utf8) {
+            // A piece that is all new or all gone has no neighbor in it to paste over.
             guard let span = changedSpan(old, new) else { throw EditorError.rejected }
-            edits.append((offset + old[..<span.old.startIndex].utf16.count, span.old, span.new))
+            // A piece shares its indices with `original`.
+            edits.append((original[..<span.old.startIndex].utf16.count, span.old, span.new))
         }
         return edits
     }
 
     /// The smallest differing span. A paste requires a nonempty selection and replace never
     /// sends an empty payload, so an empty side borrows one unchanged neighbor inside the text.
+    /// The neighbor is never an attachment, which no paste may cover.
     static func changedSpan(_ original: Substring, _ text: Substring) -> (old: Substring, new: Substring)? {
         var old = original
         var new = text
@@ -285,12 +339,12 @@ final class AccessibilityEditor {
             new = new.dropLast()
         }
         if new.isEmpty || old.isEmpty {
-            if old.startIndex > original.startIndex {
+            if old.startIndex > original.startIndex, !isAttachment(original[original.index(before: old.startIndex)]) {
                 old = original[original.index(before: old.startIndex)..<old.endIndex]
                 new = text[text.index(before: new.startIndex)..<new.endIndex]
-            } else if old.endIndex < original.endIndex {
-                old = original[..<original.index(after: old.endIndex)]
-                new = text[..<text.index(after: new.endIndex)]
+            } else if old.endIndex < original.endIndex, !isAttachment(original[old.endIndex]) {
+                old = original[old.startIndex..<original.index(after: old.endIndex)]
+                new = text[new.startIndex..<text.index(after: new.endIndex)]
             } else {
                 return nil
             }
@@ -318,12 +372,26 @@ final class AccessibilityEditor {
         // text. Reject that before dispatch if the full span could no longer be undone.
         guard AccessibilityField.exactRange(expanded, in: expected) != nil else { throw EditorError.rejected }
 
-        guard let (old, new) = Self.changedSpan(original[...], text[...]) else { throw EditorError.rejected }
-        let offset = original[..<old.startIndex].utf16.count
-        let span = NSRange(location: snapshot.target.location + offset, length: old.utf16.count)
-        let fragment = EditorSnapshot(text: String(old), isSelection: snapshot.isSelection,
-                                      field: snapshot.field, target: span)
-        let result = try await replace(fragment, with: String(new), allowWrite: allowWrite)
+        let result: EditorSnapshot
+        let pieces: [(offset: Int, old: Substring, new: Substring)]?
+        do { pieces = try Self.pieces(of: snapshot, to: text) } catch {
+            try verify(snapshot)
+            throw error
+        }
+        if pieces != nil {
+            // Split the whole target, not just the changed span, so each piece keeps the neighbors
+            // a paste can borrow. The caret moves only when the stream finishes.
+            result = try await logged {
+                try await self.replacePieces(snapshot, with: text, allowWrite: allowWrite, settle: false)
+            }
+        } else {
+            guard let (old, new) = Self.changedSpan(original[...], text[...]) else { throw EditorError.rejected }
+            let offset = original[..<old.startIndex].utf16.count
+            let span = NSRange(location: snapshot.target.location + offset, length: old.utf16.count)
+            let fragment = EditorSnapshot(text: String(old), isSelection: snapshot.isSelection,
+                                          field: snapshot.field, target: span)
+            result = try await replace(fragment, with: String(new), allowWrite: allowWrite)
+        }
         guard result.field.value.utf8.elementsEqual(expected.utf8) else { throw EditorError.unexpectedResult }
         return EditorSnapshot(text: text, isSelection: snapshot.isSelection, field: result.field, target: expanded)
     }
