@@ -9,6 +9,8 @@ public enum UnsafeCheck: String, Sendable {
     case layout
     /// Links, addresses, @mentions, number values and attachments must survive in order.
     case tokens
+    /// The reply drops or adds an attachment, such as an image or a tag.
+    case attachments
     /// A literal star or footnote marker changed, or a teaching marker came back.
     case stars
     /// A word marked for the dictionary didn't survive.

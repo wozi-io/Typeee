@@ -92,6 +92,10 @@ enum ProviderReply {
         if preserveLayout && !preservesEmojiAndBreaks(fixed, original: original) {
             throw ProviderError.unsafeReply(suggestion, .layout)
         }
+        if fixed.unicodeScalars.filter({ $0 == "\u{FFFC}" }).count
+            != original.unicodeScalars.filter({ $0 == "\u{FFFC}" }).count {
+            throw ProviderError.unsafeReply(suggestion, .attachments)
+        }
         if !keepsProtectedTokens(fixed, original: original) {
             throw ProviderError.unsafeReply(suggestion, .tokens)
         }

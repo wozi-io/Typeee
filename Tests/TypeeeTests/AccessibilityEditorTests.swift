@@ -768,6 +768,15 @@ struct AccessibilityEditorTests {
     }
 
     #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+    @Test func theLogNamesWhyAWriteAroundAttachmentsWasTurnedAway() async throws {
+        let host = FakeField("teh photo\u{FFFC} is here")
+        let editor = host.makeEditor()
+        await expectFailure(.rejected, editor, try editor.capture(), with: "The photo is here")
+        let report = try String(contentsOf: editor.debugLog.file, encoding: .utf8)
+        #expect(report.contains(WriteTrace.Step.keptChanged.rawValue))
+        #expect(!report.contains("photo"))
+    }
+
     @Test func verifiedReplacementLogsOnlyStructuralDetails() async throws {
         try await checkDiagnostic([.matched, .verified], error: nil)
     }

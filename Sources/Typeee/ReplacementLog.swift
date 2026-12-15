@@ -37,6 +37,10 @@ enum WriteTrace {
         case hiddenText = "The app shows part of the field differently from its text"
         case partlyHidden = "The target includes text the app hides or shows differently"
         case appAccess = "Asking macOS whether Typeee may control this app"
+        case apiRefused = "The app answered -25211, so it's outside Typeee's per-app access"
+        case keptChanged = "The reply adds or removes a line break or an attachment"
+        case noNeighbor = "A changed piece has no unchanged text beside it to paste over"
+        case axParameterized = "AX parameterized read"
         case axRead = "AX attribute read"
         case axReadRange = "AXSelectedTextRange read"
         case axReadValue = "AXValue read"
@@ -166,6 +170,12 @@ enum WriteTrace {
         case check(UnsafeCheck)
         case windows(Int)
         case allowed(Bool)
+        /// AXValue's length, never its text.
+        case reported(Int)
+        /// AXNumberOfCharacters.
+        case count(Int)
+        case why(RangeReason)
+        case shown(ShownCheck)
 
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         var value: String {
@@ -203,6 +213,10 @@ enum WriteTrace {
             case .check(let check): "guard=\(check.rawValue)"
             case .windows(let count): "windows=\(count)"
             case .allowed(let allowed): "allowed=\(allowed)"
+            case .reported(let count): "valueUTF16=\(count)"
+            case .count(let count): "countUTF16=\(count)"
+            case .why(let reason): "why=\(reason.rawValue)"
+            case .shown(let check): "shownRange=\(check.rawValue)"
             }
         }
         #endif
@@ -220,6 +234,24 @@ enum WriteTrace {
 
     enum ClipboardAccess: String {
         case standard, ask, allow, deny
+    }
+
+    /// Why Typeee read a field by range, or kept its value.
+    enum RangeReason: String {
+        case countDisagrees, selectionDisagrees
+        /// The count disagreed, but reading by range failed or gave the wrong length.
+        case rangeUnreadable
+        /// The count disagreed, but reading by range gave only the start of the value.
+        case countShort
+    }
+
+    /// Whether the app's shown text for the selection could clear it of hidden text.
+    enum ShownCheck: String {
+        case notAsked
+        /// The app showed the hidden span differently, so its answer for the selection counts.
+        case proven
+        /// The app showed the hidden span as stored, or didn't answer, so the selection stays refused.
+        case unproven
     }
 
     enum Failure: String {
@@ -318,7 +350,7 @@ enum WriteTrace {
                 let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
                 let build = info?["CFBundleVersion"] as? String ?? "unknown"
                 line += " macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
-                    + " typeee=\(version) build=\(build) logFormat=4"
+                    + " typeee=\(version) build=\(build) perAppCheck=\(AppAccess.isAvailable) logFormat=4"
             }
             if let status {
                 let label: String = switch status {

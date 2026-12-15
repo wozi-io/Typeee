@@ -241,4 +241,35 @@ struct AccessibilityTextTests {
         }
         #expect(reads == 0)
     }
+
+    #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+    @MainActor
+    @Test func theLogRecordsWhyAFieldWasReadByRangeWithoutItsText() async throws {
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "Typeee-Range-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let log = ReplacementLog(directory: scratch)
+        let stored = "A\nsecret one\nteh middle\nsecret two\nZ"
+        let shown = "A\nteh middle\nZ"
+        let selection = NSRange(location: 13, length: 10)
+        let middle = (stored as NSString).substring(with: selection)
+        _ = try await log.capture(.fix) {
+            try RangeText.resolve(
+                value: shown, count: stored.utf16.count, range: selection, selected: middle,
+                complete: { try AccessibilityText($0) { _ in nil } }, stored: { _ in stored },
+                shown: { $0 == selection ? middle : "A\nteh middle\nZ" })
+        }
+        // An app that counts more but can't be read by range.
+        _ = try await log.capture(.fix) {
+            try RangeText.resolve(
+                value: shown, count: 40, range: NSRange(location: 2, length: 3), selected: "teh",
+                complete: { try AccessibilityText($0) { _ in nil } }, stored: { _ in nil }, shown: { _ in nil })
+        }
+        let report = try String(contentsOf: log.file, encoding: .utf8)
+        for detail in ["why=countDisagrees", "valueUTF16=14", "countUTF16=36", "shownRange=proven",
+                       "selected=false", "why=rangeUnreadable", "countUTF16=40"] {
+            #expect(report.contains(detail), "missing \(detail)")
+        }
+        #expect(!report.contains("secret") && !report.contains("middle"))
+    }
+    #endif
 }

@@ -225,9 +225,13 @@ func whitespaceWrappersAndLengthGuards(_ kind: ProviderKind) throws {
 @Test func guardsRejectDroppedOrMovedAttachments() throws {
     let image = "\u{FFFC}"
     let input = "see teh photo\(image) at https://abc.io\(image)"
-    for output in ["See the photo at https://abc.io\(image)", "See the photo at https://abc.io\(image)\(image)"] {
-        #expect(throws: ProviderError.unsafeReply(output, .tokens)) { _ = try reply(output, original: input) }
+    // The log names the attachment check when one goes missing or appears.
+    for output in ["See the photo at https://abc.io\(image)", "See the photo\(image)\(image) at https://abc.io\(image)"] {
+        #expect(throws: ProviderError.unsafeReply(output, .attachments)) { _ = try reply(output, original: input) }
     }
+    // One moved across a link fails the token order.
+    let moved = "See the photo at https://abc.io\(image)\(image)"
+    #expect(throws: ProviderError.unsafeReply(moved, .tokens)) { _ = try reply(moved, original: input) }
     let kept = "See the photo\(image) at https://abc.io\(image)"
     #expect(try reply(kept, original: input).text == kept)
 }

@@ -311,13 +311,19 @@ final class AccessibilityEditor {
     /// must stay as it was, since no paste covers it. `offset` counts UTF-16 units into `original`.
     static func edits(from original: String, to text: String,
                       keeping kept: (Character) -> Bool) throws -> [(offset: Int, old: Substring, new: Substring)] {
-        guard original.filter(kept).utf8.elementsEqual(text.filter(kept).utf8) else { throw EditorError.rejected }
+        guard original.filter(kept).utf8.elementsEqual(text.filter(kept).utf8) else {
+            WriteTrace.note(.keptChanged)
+            throw EditorError.rejected
+        }
         let before = original.split(omittingEmptySubsequences: false, whereSeparator: kept)
         let after = text.split(omittingEmptySubsequences: false, whereSeparator: kept)
         var edits: [(offset: Int, old: Substring, new: Substring)] = []
         for (old, new) in zip(before, after) where !old.utf8.elementsEqual(new.utf8) {
             // A piece that is all new or all gone has no neighbor in it to paste over.
-            guard let span = changedSpan(old, new) else { throw EditorError.rejected }
+            guard let span = changedSpan(old, new) else {
+                WriteTrace.note(.noNeighbor)
+                throw EditorError.rejected
+            }
             // A piece shares its indices with `original`.
             edits.append((original[..<span.old.startIndex].utf16.count, span.old, span.new))
         }

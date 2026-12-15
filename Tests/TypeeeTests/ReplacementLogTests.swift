@@ -197,7 +197,8 @@ struct ReplacementLogTests {
         let log = ReplacementLog(directory: scratch)
         log.event(.launched)
         let line = try #require(try log.entries().first?.steps.first)
-        #expect(line.contains(" typeee=") && line.contains(" build=") && line.hasSuffix(" logFormat=4"))
+        #expect(line.contains(" typeee=") && line.contains(" build=") && line.contains(" perAppCheck=")
+                && line.hasSuffix(" logFormat=4"))
     }
 }
 

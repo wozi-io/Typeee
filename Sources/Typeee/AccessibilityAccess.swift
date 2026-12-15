@@ -353,27 +353,31 @@ enum RangeText {
     /// value disagrees with the range or with AXNumberOfCharacters (`count`). `complete` finishes
     /// a clipped value. `stored` reads the whole field by range, or nil if it can't give exactly
     /// that many units. `shown` is how the app shows a range, from AXAttributedStringForRange.
+    /// With `trace`, the log records the decision and its lengths. Failures are always logged.
     @MainActor
-    static func resolve(value: String, count: Int?, range: NSRange, selected: String?,
+    static func resolve(value: String, count: Int?, range: NSRange, selected: String?, trace: Bool = true,
                         complete: (String) throws -> AccessibilityText,
                         stored: (Int) throws -> String?,
                         shown: (NSRange) -> String?) throws -> Contents {
         var readable = count
         var unread: HiddenText?
+        let lengths: [WriteTrace.Metric] = [.reported(value.utf16.count)] + (count.map { [.count($0)] } ?? [])
         if let count, count != value.utf16.count {
             // Trust the count over the value only if reading by range bears it out. A count that
             // stops short of the value only proves that this app counts differently.
-            if let text = try stored(count), !value.utf16.starts(with: text.utf16) {
-                return try storedContents(text, shown: value, range: range, selected: selected, showing: shown)
+            let text = try stored(count)
+            if let text, !value.utf16.starts(with: text.utf16) {
+                if trace { WriteTrace.detail(.rangeText, metrics: [.why(.countDisagrees)] + lengths) }
+                return try storedContents(text, shown: value, range: range, selected: selected, trace: trace, showing: shown)
             }
-            WriteTrace.note(.countIgnored)
+            if trace { WriteTrace.detail(.countIgnored, metrics: [.why(text == nil ? .rangeUnreadable : .countShort)] + lengths) }
             readable = nil
             // An app that counts more than it reports may hide the rest, as Notes does with a
             // collapsed section. A fix of the whole value could paste over it. A selection still
             // has to match its selected text below.
             if count > value.utf16.count {
                 unread = HiddenText(span: nil, inSelection: false)
-                WriteTrace.note(.hiddenText)
+                if trace { WriteTrace.detail(.hiddenText, metrics: lengths) }
             }
         }
         let text = try complete(value)
@@ -382,27 +386,35 @@ enum RangeText {
         }
         // A clipped value was already completed by range, and without a count there's nothing to read.
         guard let readable, text.readLimit == nil, let full = try stored(readable) else { throw error(for: problem) }
-        return try storedContents(full, shown: value, range: range, selected: selected, showing: shown)
+        if trace { WriteTrace.detail(.rangeText, metrics: [.why(.selectionDisagrees)] + lengths) }
+        return try storedContents(full, shown: value, range: range, selected: selected, trace: trace, showing: shown)
     }
 
     @MainActor
     private static func storedContents(_ stored: String, shown: String, range: NSRange, selected: String?,
-                                       showing: (NSRange) -> String?) throws -> Contents {
-        WriteTrace.note(.rangeText)
+                                       trace: Bool, showing: (NSRange) -> String?) throws -> Contents {
         if let problem = disagreement(stored, range: range, selected: selected) { throw error(for: problem) }
         var hidden: HiddenText?
         if let span = changedSpan(stored: stored, shown: shown) {
             var inSelection = includes(range, span)
+            var check = WriteTrace.ShownCheck.notAsked
             // The span runs from the first difference to the last. Ask how the app shows the
             // selection alone, but only once its answer for the span proves it leaves text out.
-            if inSelection, let spanIndices = AccessibilityField.exactRange(span, in: stored),
-               let shownSpan = showing(span), !shownSpan.utf8.elementsEqual(stored[spanIndices].utf8),
-               let indices = AccessibilityField.exactRange(range, in: stored),
-               let visible = showing(range), visible.utf8.elementsEqual(stored[indices].utf8) {
-                inSelection = false
+            if inSelection {
+                check = .unproven
+                if let spanIndices = AccessibilityField.exactRange(span, in: stored),
+                   let shownSpan = showing(span), !shownSpan.utf8.elementsEqual(stored[spanIndices].utf8) {
+                    check = .proven
+                    if let indices = AccessibilityField.exactRange(range, in: stored),
+                       let visible = showing(range), visible.utf8.elementsEqual(stored[indices].utf8) {
+                        inSelection = false
+                    }
+                }
             }
             hidden = HiddenText(span: span, inSelection: inSelection)
-            WriteTrace.detail(.hiddenText, .range(span), .selection(inSelection))
+            if trace {
+                WriteTrace.detail(.hiddenText, .field(stored.utf16.count), .range(span), .selection(inSelection), .shown(check))
+            }
         }
         return Contents(value: stored, readLimit: AccessibilityText.rangeLimit, selection: range, hidden: hidden)
     }
@@ -432,6 +444,9 @@ enum AppAccess {
               let value = symbol.load(as: UnsafeRawPointer?.self) else { return nil }
         return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
     }()
+
+    /// Whether this macOS can answer for a single app.
+    static var isAvailable: Bool { targetOption != nil }
 
     /// Whether Typeee may control the app, or nil where macOS has no per-app answer. Never prompts.
     static func allows(_ bundleIdentifier: String) -> Bool? {
@@ -560,7 +575,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         var hidden: HiddenText?
         switch selectionMode {
         case .range:
-            let contents = try request.contents(of: element, only: allowedApplication)
+            let contents = try request.contents(of: element, only: allowedApplication, trace: capturing)
             value = contents.value
             range = contents.selection
             readLimit = contents.readLimit
@@ -1006,7 +1021,8 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             return string
         }
 
-        func contents(of element: AXUIElement, only allowed: NSRunningApplication?) throws -> RangeText.Contents {
+        func contents(of element: AXUIElement, only allowed: NSRunningApplication?,
+                      trace: Bool = false) throws -> RangeText.Contents {
             guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
             let range = try selection(of: element)
             let selected = try attribute(kAXSelectedTextAttribute, of: element) as? String
@@ -1017,7 +1033,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             // Optional. Without it, the value has to speak for itself, as it always did.
             let count = (try? attribute(kAXNumberOfCharactersAttribute, of: element)) as? Int
             return try RangeText.resolve(
-                value: value, count: count, range: range, selected: selected,
+                value: value, count: count, range: range, selected: selected, trace: trace,
                 complete: { value in
                     let text = try AccessibilityText(value) { try string(for: $0, of: element) }
                     if text.readLimit != nil {
@@ -1181,7 +1197,9 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         private func failure(_ status: AXError) -> EditorError {
             var perApp = false
             if #available(macOS 27.3, *) { perApp = true }
-            return AccessibilityPolicy.failure(status, perAppGrants: perApp, trusted: AXIsProcessTrusted)
+            let failure = AccessibilityPolicy.failure(status, perAppGrants: perApp, trusted: AXIsProcessTrusted)
+            if failure == .appNotAllowed { WriteTrace.note(.apiRefused, status: status) }
+            return failure
         }
 
         func parameterizedAttribute(_ key: String, of element: AXUIElement,
@@ -1192,7 +1210,9 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             switch status {
             case .success: return result
             case .attributeUnsupported, .noValue, .parameterizedAttributeUnsupported, .notImplemented: return nil
-            default: throw failure(status)
+            default:
+                WriteTrace.note(.axParameterized, status: status)
+                throw failure(status)
             }
         }
 
