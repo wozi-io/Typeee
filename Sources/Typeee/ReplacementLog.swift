@@ -106,6 +106,8 @@ enum WriteTrace {
         case focusContainer = "Focus points at the app or window"
         case focusSystem = "Checking system-wide focus for the same app"
         case focusRetry = "Rechecking focus in the same app"
+        case appWindows = "Checking whether the app lists its windows for Typeee"
+        case appNotAllowed = "The app keeps its windows from Typeee"
         case credentials = "Looking up provider key"
         case credentialsReady = "Key lookup finished"
         case shortcutPaste = "Dispatching a single Paste shortcut to the target process"
@@ -156,6 +158,7 @@ enum WriteTrace {
         case pasteboardType(String)
         case hints(Int)
         case check(UnsafeCheck)
+        case windows(Int)
 
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         var value: String {
@@ -191,6 +194,7 @@ enum WriteTrace {
                     ? type : "other")
             case .hints(let count): "hints=\(count)"
             case .check(let check): "guard=\(check.rawValue)"
+            case .windows(let count): "windows=\(count)"
             }
         }
         #endif
@@ -258,6 +262,7 @@ enum WriteTrace {
         case .terminal: note(.terminal)
         case .empty: note(.empty)
         case .unfocused: note(.unfocused)
+        case .appNotAllowed: note(.appNotAllowed)
         case .tooLong: note(.tooLong)
         case .unsupported: note(.unsupported)
         case .none: note(.blocked)

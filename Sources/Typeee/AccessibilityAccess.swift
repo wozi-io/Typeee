@@ -322,6 +322,18 @@ enum AccessibilityPolicy {
         try checkMetadata([bundleIdentifier, name])
     }
 
+    /// Whether an app with a window on screen kept its windows from Typeee, the way an app
+    /// outside a macOS 27.3 per-app grant does. A busy app times out instead, and an app
+    /// without Accessibility support says so.
+    static func hidesWindows(status: AXError, count: Int?, timedOut: Bool) -> Bool {
+        switch status {
+        case .success: count == 0
+        case .notImplemented, .invalidUIElement: false
+        case .cannotComplete: !timedOut
+        default: true
+        }
+    }
+
     // A terminal pane can be exposed as an ordinary editable AXTextArea.
     // Use accessibility labels and identifiers only, never window titles or field values.
     static func checkMetadata(_ labels: [String?]) throws {
@@ -590,10 +602,34 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                       !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
                 WriteTrace.note(.focusSystem)
                 let root = AXUIElementCreateSystemWide()
-                // Setting the timeout on this particular element is process-wide.
-                defer { AXUIElementSetMessagingTimeout(root, 0) }
-                return (pid, identifier, try focusedElement(on: root, owner: pid, host: EditorHost(identifier)))
+                do {
+                    // Setting the timeout on this particular element is process-wide.
+                    defer { AXUIElementSetMessagingTimeout(root, 0) }
+                    return (pid, identifier, try focusedElement(on: root, owner: pid, host: EditorHost(identifier)))
+                } catch let failure as EditorError where failure == .unfocused || failure == .unreadable {
+                    if #available(macOS 27.3, *), hidesWindows(pid) { throw EditorError.appNotAllowed }
+                    throw failure
+                }
             }
+        }
+
+        /// An app outside a macOS 27.3 per-app grant looks as if nothing in it has focus.
+        /// Tell that apart from a click outside any text by its windows: the window server
+        /// shows them on screen, but the app doesn't list them for Typeee.
+        private func hidesWindows(_ pid: pid_t) -> Bool {
+            guard ForegroundApplication.windowFrame(of: pid) != nil else { return false }
+            let seconds = min(0.1, remaining)
+            guard seconds > 0 else { return false }
+            let app = AXUIElementCreateApplication(pid)
+            guard AXUIElementSetMessagingTimeout(app, Float(seconds)) == .success else { return false }
+            let start = ProcessInfo.processInfo.systemUptime
+            var windows: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            let count = (windows as? [AnyObject])?.count
+            WriteTrace.detail(.appWindows, metrics: [.status(status), .duration(Int(elapsed * 1000))]
+                              + (count.map { [.windows($0)] } ?? []))
+            return AccessibilityPolicy.hidesWindows(status: status, count: count, timedOut: elapsed >= seconds * 0.9)
         }
 
         private func focusedElement(on root: AXUIElement, owner pid: pid_t, host: EditorHost) throws -> AXUIElement {
