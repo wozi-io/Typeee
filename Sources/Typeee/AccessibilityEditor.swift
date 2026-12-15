@@ -5,6 +5,8 @@ import Foundation
 enum EditorError: LocalizedError, Equatable {
     case cancelled, changed, rejected, unexpectedResult, unchangedAfterWrite, pasteAccessDenied
     case secure, terminal, unfocused, unsupported, empty, tooLong(Int), unreadable
+    /// macOS 27.3 lets the user limit Typeee to chosen apps. This app refuses every request.
+    case appNotAllowed
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +23,7 @@ enum EditorError: LocalizedError, Equatable {
         case .empty: "Nothing to fix."
         case .tooLong(let count): "Too long (\(count.formatted()) characters, limit 4,000). Select a smaller part."
         case .unreadable: "Typeee couldn’t read this text field."
+        case .appNotAllowed: "Typeee isn’t allowed to control this app. Allow it under System & App Protection Override."
         }
     }
 

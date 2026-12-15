@@ -172,7 +172,7 @@ struct FocusRecoveryTests {
     }
 
     @Test func neverAsksForProtectedTextOrAfterAnAppSwitch() async {
-        for blocked in [EditorError.secure, .terminal, .cancelled, .empty, .tooLong(5_000)] {
+        for blocked in [EditorError.secure, .terminal, .cancelled, .empty, .tooLong(5_000), .appNotAllowed] {
             let access = FocusFixture()
             access.error = blocked
             await #expect(throws: blocked) {
@@ -195,6 +195,31 @@ struct FocusRecoveryTests {
                 })
         }
         #expect(access.calls == 1)
+    }
+
+    @Test func anAppThatHidesItsWindowsHasNotAllowedTypeee() {
+        // The window server shows a window on screen, so an app that lists none is refusing Typeee.
+        #expect(AccessibilityPolicy.hidesWindows(status: .success, count: 0, timedOut: false))
+        #expect(AccessibilityPolicy.hidesWindows(status: .noValue, count: nil, timedOut: false))
+        #expect(AccessibilityPolicy.hidesWindows(status: .attributeUnsupported, count: nil, timedOut: false))
+        #expect(AccessibilityPolicy.hidesWindows(status: .apiDisabled, count: nil, timedOut: false))
+        #expect(AccessibilityPolicy.hidesWindows(status: .failure, count: nil, timedOut: false))
+        #expect(AccessibilityPolicy.hidesWindows(status: .cannotComplete, count: nil, timedOut: false))
+        // An app that lists its windows answered, so the click missed the text.
+        #expect(!AccessibilityPolicy.hidesWindows(status: .success, count: 1, timedOut: false))
+        // A busy app runs out the clock, and an app without Accessibility support says so.
+        #expect(!AccessibilityPolicy.hidesWindows(status: .cannotComplete, count: nil, timedOut: true))
+        #expect(!AccessibilityPolicy.hidesWindows(status: .notImplemented, count: nil, timedOut: false))
+        #expect(!AccessibilityPolicy.hidesWindows(status: .invalidUIElement, count: nil, timedOut: false))
+    }
+
+    @Test func appAccessHelpNamesTheAppFirst() {
+        let help = FixController.appAccessHelp("Mail")
+        #expect(help.hasPrefix("Typeee isn’t allowed to control Mail."))
+        #expect(help.contains("System & App Protection Override"))
+        #expect(FixController.appAccessHelp(nil) == EditorError.appNotAllowed.localizedDescription)
+        #expect(FixController.appAccessHelp("") == EditorError.appNotAllowed.localizedDescription)
+        #expect(!EditorError.appNotAllowed.mayBeHiddenText)
     }
 
     @Test func cancellingStopsTheWait() async {

@@ -194,6 +194,11 @@ enum Access {
         // kAXTrustedCheckOptionPrompt is imported as a mutable C global in Swift 6.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
+        openSettings()
+    }
+
+    /// Opens the list of apps Typeee may control, without asking macOS for trust again.
+    static func openSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }

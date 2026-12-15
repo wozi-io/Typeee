@@ -345,15 +345,20 @@ final class FixController {
                     #endif
                     WriteTrace.note(.changed)
                 } else { WriteTrace.failure(error) }
-                handle(error)
+                handle(error, app: front?.localizedName)
             }
     }
 
-    private func handle(_ error: Error) {
+    private func handle(_ error: Error, app: String?) {
         if case let ChangedTarget.fixed(text) = error {
             offerCopy(EditorError.changed.localizedDescription, text: text, original: false)
         } else if let issue = error as? EditorError {
-            if issue == .cancelled || issue == .empty {
+            if issue == .appNotAllowed {
+                show(.notApplied(Self.appAccessHelp(app), "Allow in Settings"), for: .seconds(8)) { [weak self] in
+                    self?.clear()
+                    Access.openSettings()
+                }
+            } else if issue == .cancelled || issue == .empty {
                 show(.notice(issue.hudTitle), for: .milliseconds(1500))
             } else {
                 show(.notApplied(issue.hudTitle, detail: issue.localizedDescription), for: .seconds(8))
@@ -381,6 +386,13 @@ final class FixController {
                 self?.showSettings?()
             }
         }
+    }
+
+    /// Leads with the cause, since the menu bar shows only the start.
+    static func appAccessHelp(_ app: String?) -> String {
+        guard let app, !app.isEmpty else { return EditorError.appNotAllowed.localizedDescription }
+        return "Typeee isn’t allowed to control \(app). Under System & App Protection Override, "
+            + "allow \(app) for Typeee at any time."
     }
 
     private func restore(_ offer: Undo) {
@@ -533,6 +545,7 @@ private extension EditorError {
         case .empty: "Nothing to fix"
         case .tooLong: "Select less text"
         case .unreadable: "Can’t read text"
+        case .appNotAllowed: "Allow this app"
         }
     }
 }
