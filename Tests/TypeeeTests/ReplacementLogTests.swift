@@ -191,13 +191,24 @@ struct ReplacementLogTests {
             == "type=public.utf16-external-plain-text")
     }
 
+    @Test func diagnosticMetricsKeepOnlyIdentifiersAndNumbers() {
+        #expect(WriteTrace.Metric.role("AXTextArea").value == "role=AXTextArea")
+        // A role comes from another app, so anything but an identifier is dropped.
+        #expect(WriteTrace.Metric.role("My note: hello world").value == "role=other")
+        #expect(WriteTrace.Metric.editable(nil).value == "editable=unknown")
+        #expect(WriteTrace.Metric.editable(false).value == "editable=false")
+        #expect(WriteTrace.Metric.managerItems(0).value == "managerItems=0")
+        #expect(WriteTrace.Metric.osStatus(-25130).value == "osStatus=-25130")
+    }
+
     @Test func launchesRecordTheAppVersion() throws {
         let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let log = ReplacementLog(directory: scratch)
         log.event(.launched)
         let line = try #require(try log.entries().first?.steps.first)
-        #expect(line.contains(" typeee=") && line.contains(" build=") && line.hasSuffix(" logFormat=4"))
+        #expect(line.contains(" typeee=") && line.contains(" build=") && line.contains(" perAppCheck=")
+                && line.hasSuffix(" logFormat=4"))
     }
 }
 

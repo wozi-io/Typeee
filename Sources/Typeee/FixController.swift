@@ -546,6 +546,7 @@ private extension EditorError {
         case .tooLong: "Select less text"
         case .unreadable: "Can’t read text"
         case .appNotAllowed: "Allow this app"
+        case .partlyHidden: "Select visible text"
         }
     }
 }

@@ -31,6 +31,19 @@ enum WriteTrace {
         case inconsistentSelection = "Selected text disagrees with the value at the selected range"
         case listMarkers = "Removed list markers the editor adds to its text"
         case lineByLine = "Writing each changed line on its own"
+        case aroundAttachments = "Writing around attachments"
+        case rangeText = "AXValue disagrees with the selected range, reading the field by range"
+        case countIgnored = "AXNumberOfCharacters disagrees with AXValue, but reading by range didn't confirm it"
+        case hiddenText = "The app shows part of the field differently from its text"
+        case partlyHidden = "The target includes text the app hides or shows differently"
+        case appAccess = "Asking macOS whether Typeee may control this app"
+        case apiRefused = "The app answered -25211, so it's outside Typeee's per-app access"
+        case keptChanged = "The reply adds or removes a line break or an attachment"
+        case noNeighbor = "A changed piece has no unchanged text beside it to paste over"
+        case axParameterized = "AX parameterized read"
+        case roleUnsupported = "The focused element isn't an editable text field"
+        case multipleSelections = "The field reports more than one selection"
+        case focusWindow = "Checking whether the app has a focused window"
         case axRead = "AX attribute read"
         case axReadRange = "AXSelectedTextRange read"
         case axReadValue = "AXValue read"
@@ -107,7 +120,7 @@ enum WriteTrace {
         case focusSystem = "Checking system-wide focus for the same app"
         case focusRetry = "Rechecking focus in the same app"
         case appWindows = "Checking whether the app lists its windows for Typeee"
-        case appNotAllowed = "The app keeps its windows from Typeee"
+        case appNotAllowed = "The app refuses Typeee"
         case credentials = "Looking up provider key"
         case credentialsReady = "Key lookup finished"
         case shortcutPaste = "Dispatching a single Paste shortcut to the target process"
@@ -159,6 +172,19 @@ enum WriteTrace {
         case hints(Int)
         case check(UnsafeCheck)
         case windows(Int)
+        case allowed(Bool)
+        /// AXValue's length, never its text.
+        case reported(Int)
+        /// An Accessibility role or subrole constant, never a label or value.
+        case role(String)
+        case editable(Bool?)
+        /// Items the Pasteboard Manager counted, beside NSPasteboard's `items=`.
+        case managerItems(Int)
+        case osStatus(Int32)
+        /// AXNumberOfCharacters.
+        case count(Int)
+        case why(RangeReason)
+        case shown(ShownCheck)
 
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
         var value: String {
@@ -195,6 +221,17 @@ enum WriteTrace {
             case .hints(let count): "hints=\(count)"
             case .check(let check): "guard=\(check.rawValue)"
             case .windows(let count): "windows=\(count)"
+            case .allowed(let allowed): "allowed=\(allowed)"
+            case .reported(let count): "valueUTF16=\(count)"
+            case .role(let role):
+                // Roles come from other apps. Keep only identifier characters.
+                "role=" + (role.count <= 60 && role.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } ? role : "other")
+            case .editable(let editable): "editable=" + (editable.map { "\($0)" } ?? "unknown")
+            case .managerItems(let count): "managerItems=\(count)"
+            case .osStatus(let status): "osStatus=\(status)"
+            case .count(let count): "countUTF16=\(count)"
+            case .why(let reason): "why=\(reason.rawValue)"
+            case .shown(let check): "shownRange=\(check.rawValue)"
             }
         }
         #endif
@@ -212,6 +249,24 @@ enum WriteTrace {
 
     enum ClipboardAccess: String {
         case standard, ask, allow, deny
+    }
+
+    /// Why Typeee read a field by range, or kept its value.
+    enum RangeReason: String {
+        case countDisagrees, selectionDisagrees
+        /// The count disagreed, but reading by range failed or gave the wrong length.
+        case rangeUnreadable
+        /// The count disagreed, but reading by range gave only the start of the value.
+        case countShort
+    }
+
+    /// Whether the app's shown text for the selection could clear it of hidden text.
+    enum ShownCheck: String {
+        case notAsked
+        /// The app showed the hidden span differently, so its answer for the selection counts.
+        case proven
+        /// The app showed the hidden span as stored, or didn't answer, so the selection stays refused.
+        case unproven
     }
 
     enum Failure: String {
@@ -263,6 +318,7 @@ enum WriteTrace {
         case .empty: note(.empty)
         case .unfocused: note(.unfocused)
         case .appNotAllowed: note(.appNotAllowed)
+        case .partlyHidden: note(.partlyHidden)
         case .tooLong: note(.tooLong)
         case .unsupported: note(.unsupported)
         case .none: note(.blocked)
@@ -309,7 +365,7 @@ enum WriteTrace {
                 let version = info?["CFBundleShortVersionString"] as? String ?? "unknown"
                 let build = info?["CFBundleVersion"] as? String ?? "unknown"
                 line += " macOS=\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
-                    + " typeee=\(version) build=\(build) logFormat=4"
+                    + " typeee=\(version) build=\(build) perAppCheck=\(AppAccess.isAvailable) logFormat=4"
             }
             if let status {
                 let label: String = switch status {

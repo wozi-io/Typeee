@@ -304,6 +304,158 @@ struct AccessibilityText {
     }
 }
 
+/// AXValue is usually the text AXSelectedTextRange counts in. Notes builds its value from what it
+/// shows instead, leaving out collapsed sections and rewriting Math Notes results, while its
+/// ranges, AXSelectedText, AXStringForRange and AXNumberOfCharacters keep counting the stored
+/// text. Slicing that value at the range reads the wrong text.
+enum RangeText {
+    enum Disagreement: Equatable { case outOfBounds, boundary, selectedText }
+
+    /// Why `text` can't be the text `range` counts in, or nil if it can.
+    static func disagreement(_ text: String, range: NSRange, selected: String?) -> Disagreement? {
+        guard range.location >= 0, range.length >= 0, range.location <= text.utf16.count,
+              range.length <= text.utf16.count - range.location else { return .outOfBounds }
+        guard let indices = AccessibilityField.exactRange(range, in: text) else { return .boundary }
+        if let selected, !text[indices].utf8.elementsEqual(selected.utf8) { return .selectedText }
+        return nil
+    }
+
+    /// The part of `stored` that `shown` leaves out or rewrites, from the first difference to the
+    /// last, in UTF-16 units of `stored`. Nil when the two match.
+    static func changedSpan(stored: String, shown: String) -> NSRange? {
+        guard !stored.utf8.elementsEqual(shown.utf8) else { return nil }
+        let old = Array(stored.utf16), new = Array(shown.utf16)
+        var prefix = 0
+        while prefix < old.count, prefix < new.count, old[prefix] == new[prefix] { prefix += 1 }
+        var suffix = 0
+        while suffix < old.count - prefix, suffix < new.count - prefix,
+              old[old.count - 1 - suffix] == new[new.count - 1 - suffix] { suffix += 1 }
+        return NSRange(location: prefix, length: old.count - prefix - suffix)
+    }
+
+    /// Whether `selection` includes any of `span`. An empty span marks text the app only adds,
+    /// which a selection includes when the span lies strictly inside it.
+    static func includes(_ selection: NSRange, _ span: NSRange) -> Bool {
+        guard selection.length > 0 else { return false }
+        guard span.length > 0 else { return span.location > selection.location && span.location < NSMaxRange(selection) }
+        return NSIntersectionRange(selection, span).length > 0
+    }
+
+    /// A range-based field's text in the units AXSelectedTextRange counts.
+    struct Contents: Equatable {
+        let value: String
+        let readLimit: Int?
+        let selection: NSRange
+        let hidden: HiddenText?
+    }
+
+    /// Picks the text `range` counts in: AXValue as always, or the field read by range when the
+    /// value disagrees with the range or with AXNumberOfCharacters (`count`). `complete` finishes
+    /// a clipped value. `stored` reads the whole field by range, or nil if it can't give exactly
+    /// that many units. `shown` is how the app shows a range, from AXAttributedStringForRange.
+    /// With `trace`, the log records the decision and its lengths. Failures are always logged.
+    @MainActor
+    static func resolve(value: String, count: Int?, range: NSRange, selected: String?, trace: Bool = true,
+                        complete: (String) throws -> AccessibilityText,
+                        stored: (Int) throws -> String?,
+                        shown: (NSRange) -> String?) throws -> Contents {
+        var readable = count
+        var unread: HiddenText?
+        let lengths: [WriteTrace.Metric] = [.reported(value.utf16.count)] + (count.map { [.count($0)] } ?? [])
+        if let count, count != value.utf16.count {
+            // Trust the count over the value only if reading by range bears it out. A count that
+            // stops short of the value only proves that this app counts differently.
+            let text = try stored(count)
+            if let text, !value.utf16.starts(with: text.utf16) {
+                if trace { WriteTrace.detail(.rangeText, metrics: [.why(.countDisagrees)] + lengths) }
+                return try storedContents(text, shown: value, range: range, selected: selected, trace: trace, showing: shown)
+            }
+            if trace { WriteTrace.detail(.countIgnored, metrics: [.why(text == nil ? .rangeUnreadable : .countShort)] + lengths) }
+            readable = nil
+            // An app that counts more than it reports may hide the rest, as Notes does with a
+            // collapsed section. A fix of the whole value could paste over it. A selection still
+            // has to match its selected text below.
+            if count > value.utf16.count {
+                unread = HiddenText(span: nil, inSelection: false)
+                if trace { WriteTrace.detail(.hiddenText, metrics: lengths) }
+            }
+        }
+        let text = try complete(value)
+        guard let problem = disagreement(text.value, range: range, selected: selected) else {
+            return Contents(value: text.value, readLimit: text.readLimit, selection: range, hidden: unread)
+        }
+        // A clipped value was already completed by range, and without a count there's nothing to read.
+        guard let readable, text.readLimit == nil, let full = try stored(readable) else { throw error(for: problem) }
+        if trace { WriteTrace.detail(.rangeText, metrics: [.why(.selectionDisagrees)] + lengths) }
+        return try storedContents(full, shown: value, range: range, selected: selected, trace: trace, showing: shown)
+    }
+
+    @MainActor
+    private static func storedContents(_ stored: String, shown: String, range: NSRange, selected: String?,
+                                       trace: Bool, showing: (NSRange) -> String?) throws -> Contents {
+        if let problem = disagreement(stored, range: range, selected: selected) { throw error(for: problem) }
+        var hidden: HiddenText?
+        if let span = changedSpan(stored: stored, shown: shown) {
+            var inSelection = includes(range, span)
+            var check = WriteTrace.ShownCheck.notAsked
+            // The span runs from the first difference to the last. Ask how the app shows the
+            // selection alone, but only once its answer for the span proves it leaves text out.
+            if inSelection {
+                check = .unproven
+                if let spanIndices = AccessibilityField.exactRange(span, in: stored),
+                   let shownSpan = showing(span), !shownSpan.utf8.elementsEqual(stored[spanIndices].utf8) {
+                    check = .proven
+                    if let indices = AccessibilityField.exactRange(range, in: stored),
+                       let visible = showing(range), visible.utf8.elementsEqual(stored[indices].utf8) {
+                        inSelection = false
+                    }
+                }
+            }
+            hidden = HiddenText(span: span, inSelection: inSelection)
+            if trace {
+                WriteTrace.detail(.hiddenText, .field(stored.utf16.count), .range(span), .selection(inSelection), .shown(check))
+            }
+        }
+        return Contents(value: stored, readLimit: AccessibilityText.rangeLimit, selection: range, hidden: hidden)
+    }
+
+    @MainActor
+    private static func error(for problem: Disagreement) -> EditorError {
+        switch problem {
+        case .outOfBounds:
+            WriteTrace.note(.invalidValue)
+            return .unreadable
+        case .boundary:
+            WriteTrace.note(.invalidBoundary)
+            return .unreadable
+        case .selectedText:
+            WriteTrace.note(.inconsistentSelection)
+            return .changed
+        }
+    }
+}
+
+/// macOS 27.3 can answer for a single app. AXIsProcessTrusted turns true once any app is allowed,
+/// so it can't. Older SDKs lack the option, so look it up at run time.
+@MainActor
+enum AppAccess {
+    private static let targetOption: String? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier"),
+              let value = symbol.load(as: UnsafeRawPointer?.self) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
+    }()
+
+    /// Whether this macOS can answer for a single app.
+    static var isAvailable: Bool { targetOption != nil }
+
+    /// Whether Typeee may control the app, or nil where macOS has no per-app answer. Never prompts.
+    static func allows(_ bundleIdentifier: String) -> Bool? {
+        guard let targetOption else { return nil }
+        let options = ["AXTrustedCheckOptionPrompt": false, targetOption: bundleIdentifier] as CFDictionary
+        return AXIsProcessTrustedWithOptions(options)
+    }
+}
+
 /// Standalone terminals are rejected before requesting even the focused element (G7).
 enum AccessibilityPolicy {
     private static let terminals: Set<String> = [
@@ -332,6 +484,13 @@ enum AccessibilityPolicy {
         case .cannotComplete: !timedOut
         default: true
         }
+    }
+
+    /// macOS 27.3 answers -25211 for an app outside a per-app grant, while AXIsProcessTrusted
+    /// stays true because another app is allowed. Before 27.3, -25211 meant no access at all,
+    /// which the access check handles.
+    static func failure(_ status: AXError, perAppGrants: Bool, trusted: () -> Bool) -> EditorError {
+        perAppGrants && status == .apiDisabled && trusted() ? .appNotAllowed : .unreadable
     }
 
     // A terminal pane can be exposed as an ordinary editable AXTextArea.
@@ -409,16 +568,21 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         }
         if selectionMode == .range,
            let ranges = try request.attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any],
-           ranges.count > 1 { throw EditorError.unsupported }
+           ranges.count > 1 {
+            WriteTrace.detail(.multipleSelections, .attempt(ranges.count))
+            throw EditorError.unsupported
+        }
         let value: String
         let range: NSRange
         let readLimit: Int?
+        var hidden: HiddenText?
         switch selectionMode {
         case .range:
-            let (text, selected) = try request.contents(of: element, only: allowedApplication)
-            value = text.value
-            range = selected
-            readLimit = text.readLimit
+            let contents = try request.contents(of: element, only: allowedApplication, trace: capturing)
+            value = contents.value
+            range = contents.selection
+            readLimit = contents.readLimit
+            hidden = contents.hidden
         case .textMarkers:
             let contents = try request.markerContents(of: element)
             value = contents.text
@@ -431,7 +595,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         return AccessibilityField(pid: pid, bundleIdentifier: identifier, element: element,
                                   frame: frame, value: value, selection: range,
-                                  readLimit: readLimit, selectionMode: selectionMode)
+                                  readLimit: readLimit, selectionMode: selectionMode, hidden: hidden)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
@@ -509,8 +673,10 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         guard pid == field.pid, identifier == field.bundleIdentifier, CFEqual(field.element, element) else {
             throw EditorError.cancelled
         }
-        let (text, range) = try request.contents(of: element, only: allowedApplication)
-        guard range == field.selection, text.value.utf8.elementsEqual(field.value.utf8) else { throw EditorError.changed }
+        let current = try request.contents(of: element, only: allowedApplication)
+        guard current.selection == field.selection, current.value.utf8.elementsEqual(field.value.utf8) else {
+            throw EditorError.changed
+        }
         guard ForegroundApplication.currentPID == pid,
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         try request.limitTimeout(on: element)
@@ -597,20 +763,54 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 return (pid, identifier, try focusedElement(on: AXUIElementCreateApplication(pid), owner: pid,
                                                             host: EditorHost(identifier)))
             } catch let failure as EditorError where failure == .unfocused || failure == .unreadable {
+                noteFocusedWindow(pid)
                 guard remaining > 0 else { throw failure }
                 guard ForegroundApplication.currentPID == pid,
                       !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
                 WriteTrace.note(.focusSystem)
                 let root = AXUIElementCreateSystemWide()
+                // macOS 27.3 reportedly answers the system-wide element with -25204 even for an
+                // allowed app. Cap the wait there, so the checks below keep their time.
+                var lookup = self
+                if #available(macOS 27.3, *) { lookup = Request(budget: max(0, min(0.1, remaining))) }
                 do {
                     // Setting the timeout on this particular element is process-wide.
                     defer { AXUIElementSetMessagingTimeout(root, 0) }
-                    return (pid, identifier, try focusedElement(on: root, owner: pid, host: EditorHost(identifier)))
+                    return (pid, identifier, try focusedElement(on: root, owner: pid, host: EditorHost(identifier),
+                                                                lookup: lookup))
                 } catch let failure as EditorError where failure == .unfocused || failure == .unreadable {
-                    if #available(macOS 27.3, *), hidesWindows(pid) { throw EditorError.appNotAllowed }
+                    if #available(macOS 27.3, *), refusesTypeee(identifier, pid: pid) { throw EditorError.appNotAllowed }
                     throw failure
                 }
             }
+        }
+
+        /// Whether the app has a focused window at all, so the log can tell an app that reports
+        /// nothing apart from a click outside any text. Reads no titles or text.
+        private func noteFocusedWindow(_ pid: pid_t) {
+            #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+            let app = AXUIElementCreateApplication(pid)
+            guard remaining > 0, AXUIElementSetMessagingTimeout(app, Float(min(0.05, remaining))) == .success else { return }
+            var window: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window)
+            var role: CFTypeRef?
+            if status == .success, let window, CFGetTypeID(window) == AXUIElementGetTypeID() {
+                AXUIElementSetMessagingTimeout(window as! AXUIElement, Float(min(0.05, max(0.01, remaining))))
+                AXUIElementCopyAttributeValue(window as! AXUIElement, kAXSubroleAttribute as CFString, &role)
+            }
+            WriteTrace.detail(.focusWindow, metrics: [.status(status)] + ((role as? String).map { [.role($0)] } ?? []))
+            #endif
+        }
+
+        /// Whether the app keeps its windows from Typeee, unless macOS's per-app answer allows it.
+        @available(macOS 27.3, *)
+        private func refusesTypeee(_ identifier: String, pid: pid_t) -> Bool {
+            // The option is undocumented, so it may only overrule the window check, never replace it.
+            if let allowed = AppAccess.allows(identifier) {
+                WriteTrace.detail(.appAccess, .allowed(allowed))
+                if allowed { return false }
+            }
+            return hidesWindows(pid)
         }
 
         /// An app outside a macOS 27.3 per-app grant looks as if nothing in it has focus.
@@ -632,8 +832,9 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             return AccessibilityPolicy.hidesWindows(status: status, count: count, timedOut: elapsed >= seconds * 0.9)
         }
 
-        private func focusedElement(on root: AXUIElement, owner pid: pid_t, host: EditorHost) throws -> AXUIElement {
-            guard let ref = try attribute(kAXFocusedUIElementAttribute, of: root),
+        private func focusedElement(on root: AXUIElement, owner pid: pid_t, host: EditorHost,
+                                    lookup: Request? = nil) throws -> AXUIElement {
+            guard let ref = try (lookup ?? self).attribute(kAXFocusedUIElementAttribute, of: root),
                   CFGetTypeID(ref) == AXUIElementGetTypeID() else {
                 WriteTrace.note(.focusMissing)
                 throw EditorError.unfocused
@@ -669,6 +870,8 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                                                           editable: editable, enabled: enabled)
                     } catch EditorError.unsupported where editable != false && enabled != false {
                         guard let resolved = try editableTextMarkerTarget(for: node, owner: pid) else {
+                            WriteTrace.detail(.roleUnsupported, metrics: [.role(role ?? "none"), .editable(editable)]
+                                              + (subrole.map { [.role($0)] } ?? []))
                             throw EditorError.unsupported
                         }
                         if !CFEqual(resolved, node) {
@@ -836,12 +1039,13 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             if range.length == 0 && (status == .noValue || status == .illegalArgument) { return nil }
             guard status == .success, let string = result as? String else {
                 WriteTrace.note(.axStringForRange, status: status)
-                throw EditorError.unreadable
+                throw status == .success ? EditorError.unreadable : failure(status)
             }
             return string
         }
 
-        func contents(of element: AXUIElement, only allowed: NSRunningApplication?) throws -> (AccessibilityText, NSRange) {
+        func contents(of element: AXUIElement, only allowed: NSRunningApplication?,
+                      trace: Bool = false) throws -> RangeText.Contents {
             guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
             let range = try selection(of: element)
             let selected = try attribute(kAXSelectedTextAttribute, of: element) as? String
@@ -849,28 +1053,40 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                 WriteTrace.note(.invalidValue)
                 throw EditorError.unreadable
             }
-            let text = try AccessibilityText(value) { try string(for: $0, of: element) }
-            if text.readLimit != nil {
-                // The extra round trips can outlast a focus or selection change.
-                let (_, _, focused) = try focusedField(only: allowed)
-                guard CFEqual(focused, element) else { throw EditorError.cancelled }
-                guard try selection(of: element) == range else { throw EditorError.changed }
-                WriteTrace.detail(.axStringForRange, .field(text.value.utf16.count))
-            }
-            guard range.location <= text.value.utf16.count,
-                  range.length <= text.value.utf16.count - range.location else {
-                WriteTrace.note(.invalidValue)
-                throw EditorError.unreadable
-            }
-            guard let indices = AccessibilityField.exactRange(range, in: text.value) else {
-                WriteTrace.note(.invalidBoundary)
-                throw EditorError.unreadable
-            }
-            if let selected, !text.value[indices].utf8.elementsEqual(selected.utf8) {
-                WriteTrace.note(.inconsistentSelection)
-                throw EditorError.changed
-            }
-            return (text, range)
+            // Optional. Without it, the value has to speak for itself, as it always did.
+            let count = (try? attribute(kAXNumberOfCharactersAttribute, of: element)) as? Int
+            return try RangeText.resolve(
+                value: value, count: count, range: range, selected: selected, trace: trace,
+                complete: { value in
+                    let text = try AccessibilityText(value) { try string(for: $0, of: element) }
+                    if text.readLimit != nil {
+                        // The extra round trips can outlast a focus or selection change.
+                        let (_, _, focused) = try focusedField(only: allowed)
+                        guard CFEqual(focused, element) else { throw EditorError.cancelled }
+                        guard try selection(of: element) == range else { throw EditorError.changed }
+                        WriteTrace.detail(.axStringForRange, .field(text.value.utf16.count))
+                    }
+                    return text
+                },
+                stored: { count in
+                    guard count > 0, count <= AccessibilityText.rangeLimit else { return nil }
+                    do {
+                        guard let stored = try string(for: NSRange(location: 0, length: count), of: element),
+                              stored.utf16.count == count else { return nil }
+                        return stored
+                    } catch EditorError.unreadable {
+                        return nil
+                    }
+                },
+                shown: { try? attributedString(for: $0, of: element) })
+        }
+
+        private func attributedString(for range: NSRange, of element: AXUIElement) throws -> String? {
+            var span = CFRange(location: range.location, length: range.length)
+            guard let parameter = AXValueCreate(.cfRange, &span) else { return nil }
+            let shown = try parameterizedAttribute(kAXAttributedStringForRangeParameterizedAttribute,
+                                                   of: element, parameter: parameter)
+            return (shown as? NSAttributedString)?.string
         }
 
         /// The field's text in WebKit's index space, without the list markers WebKit adds,
@@ -1001,6 +1217,14 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             return (ref as! AXTextMarker)
         }
 
+        private func failure(_ status: AXError) -> EditorError {
+            var perApp = false
+            if #available(macOS 27.3, *) { perApp = true }
+            let failure = AccessibilityPolicy.failure(status, perAppGrants: perApp, trusted: AXIsProcessTrusted)
+            if failure == .appNotAllowed { WriteTrace.note(.apiRefused, status: status) }
+            return failure
+        }
+
         func parameterizedAttribute(_ key: String, of element: AXUIElement,
                                     parameter: CFTypeRef) throws -> CFTypeRef? {
             try limitTimeout(on: element)
@@ -1009,7 +1233,9 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             switch status {
             case .success: return result
             case .attributeUnsupported, .noValue, .parameterizedAttributeUnsupported, .notImplemented: return nil
-            default: throw EditorError.unreadable
+            default:
+                WriteTrace.note(.axParameterized, status: status)
+                throw failure(status)
             }
         }
 
@@ -1064,7 +1290,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             switch status {
             case .success: return result
             case .attributeUnsupported, .noValue: return nil
-            default: throw EditorError.unreadable
+            default: throw failure(status)
             }
         }
 
@@ -1076,7 +1302,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             switch status {
             case .success: return settable.boolValue
             case .attributeUnsupported, .noValue: return false
-            default: throw EditorError.unreadable
+            default: throw failure(status)
             }
         }
 
@@ -1087,7 +1313,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             switch status {
             case .success: return settable.boolValue
             case .attributeUnsupported, .noValue, .notImplemented: return false
-            default: throw EditorError.unreadable
+            default: throw failure(status)
             }
         }
 

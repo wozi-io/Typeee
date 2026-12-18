@@ -197,6 +197,17 @@ struct FocusRecoveryTests {
         #expect(access.calls == 1)
     }
 
+    @Test func apiDisabledFromATrustedTypeeeMeansThisAppIsNotAllowed() {
+        // macOS 27.3 refuses one app with -25211 while Typeee stays trusted for others.
+        #expect(AccessibilityPolicy.failure(.apiDisabled, perAppGrants: true, trusted: { true }) == .appNotAllowed)
+        // Before 27.3, or without trust at all, it means no access, which setup handles.
+        #expect(AccessibilityPolicy.failure(.apiDisabled, perAppGrants: false, trusted: { true }) == .unreadable)
+        #expect(AccessibilityPolicy.failure(.apiDisabled, perAppGrants: true, trusted: { false }) == .unreadable)
+        #expect(AccessibilityPolicy.failure(.cannotComplete, perAppGrants: true, trusted: { true }) == .unreadable)
+        // Without the per-app option, macOS has no answer for a single app.
+        if #unavailable(macOS 27.3) { #expect(AppAccess.allows("com.apple.Notes") == nil) }
+    }
+
     @Test func anAppThatHidesItsWindowsHasNotAllowedTypeee() {
         // The window server shows a window on screen, so an app that lists none is refusing Typeee.
         #expect(AccessibilityPolicy.hidesWindows(status: .success, count: 0, timedOut: false))

@@ -7,8 +7,10 @@ public enum UnsafeCheck: String, Sendable {
     case length
     /// On-device replies must keep the original's emoji and line breaks.
     case layout
-    /// Links, addresses, @mentions and number values must survive in order.
+    /// Links, addresses, @mentions, number values and attachments must survive in order.
     case tokens
+    /// The reply drops or adds an attachment, such as an image or a tag.
+    case attachments
     /// A literal star or footnote marker changed, or a teaching marker came back.
     case stars
     /// A word marked for the dictionary didn't survive.
