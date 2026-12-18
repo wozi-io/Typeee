@@ -120,7 +120,9 @@ struct IncrementalEditorTests {
         _ = try await editor.finishIncrement(done)
         #expect(host.moves == moves)
         _ = try await editor.replace(done, with: before.text)
-        #expect(host.ranges.last == selected)
+        // The selection holds a line break, so Undo pastes only the changed part of its line.
+        #expect(host.ranges.last == NSRange(location: start + 1, length: 5))
+        #expect(host.selection == NSRange(location: NSMaxRange(selected), length: 0))
         #expect(host.text.utf8.elementsEqual(full.utf8))
     }
 

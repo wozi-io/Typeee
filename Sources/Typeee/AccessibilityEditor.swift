@@ -225,38 +225,52 @@ final class AccessibilityEditor {
     /// Some characters must never be under a paste, so a write that changes text around them
     /// becomes one paste per piece between them.
     ///
-    /// Each line of a WebKit document keeps its own paragraph style and list level. A paste that
-    /// spans a line break can merge two list items or move an item to another level, and the
-    /// text WebKit reports shows neither, so read-back couldn't catch it.
+    /// Each line of a rich text document keeps its own paragraph style and list level, in WebKit
+    /// and in AppKit apps like TextEdit. A plain-text paste takes the style where it starts, so
+    /// one that spans a line break merges two list items or moves an item to another level. The
+    /// text an app reports shows neither, so read-back can't catch it. Any line break counts,
+    /// such as the "\r" Word ends its paragraphs with.
     ///
     /// An image, table, tag or link in rich text is one placeholder character, U+FFFC, in the
     /// text any app reports. A plain-text paste over it replaces the attachment with that bare
     /// character, and read-back can't tell.
     ///
-    /// The whole target is split before the first paste, so a reply that adds or removes a line
-    /// break or an attachment is turned away with the field untouched. Nil when one paste will do.
-    static func pieces(of snapshot: EditorSnapshot, to text: String) throws -> [(offset: Int, old: Substring, new: Substring)]? {
+    /// The whole target is split before the first paste, so a reply that adds or removes an
+    /// attachment — or changes a line break in a WebKit field — is turned away with the field
+    /// untouched. Other fields allow a changed line break, falling back to splitting only around
+    /// attachments (or one paste when there are none). Nil when one paste will do.
+    static func pieces(of snapshot: EditorSnapshot,
+                       to text: String) throws -> (edits: [(offset: Int, old: Substring, new: Substring)], reason: WriteTrace.Step)? {
         guard !text.utf8.elementsEqual(snapshot.text.utf8) else { return nil }
-        let lines = snapshot.field.selectionMode == .textMarkers
-            && (snapshot.text.contains("\n") || text.contains("\n"))
-        guard lines || snapshot.text.contains(where: isAttachment) || text.contains(where: isAttachment) else { return nil }
-        return try edits(from: snapshot.text, to: text) { (lines && $0 == "\n") || isAttachment($0) }
+        let hasNewline = snapshot.text.contains(where: \.isNewline) || text.contains(where: \.isNewline)
+        let hasAttachment = snapshot.text.contains(where: isAttachment) || text.contains(where: isAttachment)
+        guard hasNewline || hasAttachment else { return nil }
+        if hasNewline {
+            let strict = snapshot.field.selectionMode == .textMarkers
+            do {
+                return (try edits(from: snapshot.text, to: text, trace: strict) { $0.isNewline || isAttachment($0) }, .lineByLine)
+            } catch {
+                if strict { throw error }
+                // Non-WebKit fields can fall back when a line break changes, as long as attachments stay untouched.
+                guard hasAttachment else { return nil }
+            }
+        }
+        return (try edits(from: snapshot.text, to: text, keeping: isAttachment), .aroundAttachments)
     }
 
     /// With `settle`, the caret ends after the target, as after a single paste.
     private func replacePieces(_ snapshot: EditorSnapshot, with text: String,
                                allowWrite: @escaping @MainActor () -> Bool,
                                settle: Bool = true) async throws -> EditorSnapshot {
-        let edits: [(offset: Int, old: Substring, new: Substring)]?
-        do { edits = try Self.pieces(of: snapshot, to: text) } catch {
+        let planned: (edits: [(offset: Int, old: Substring, new: Substring)], reason: WriteTrace.Step)?
+        do { planned = try Self.pieces(of: snapshot, to: text) } catch {
             // Report a changed field or lost focus first, like any other write.
             try verify(snapshot)
             throw error
         }
-        guard let edits else { return try await replaceOnce(snapshot, with: text, allowWrite: allowWrite) }
-        let lines = snapshot.field.selectionMode == .textMarkers && (snapshot.text + text).contains("\n")
-        WriteTrace.detail(lines ? .lineByLine : .aroundAttachments, .attempt(edits.count))
-        return try await replaceEach(edits, in: snapshot, with: text, allowWrite: allowWrite, settle: settle)
+        guard let planned else { return try await replaceOnce(snapshot, with: text, allowWrite: allowWrite) }
+        WriteTrace.detail(planned.reason, .attempt(planned.edits.count))
+        return try await replaceEach(planned.edits, in: snapshot, with: text, allowWrite: allowWrite, settle: settle)
     }
 
     /// Pastes each edit on its own, in order, then checks the whole target. With `settle`, the
@@ -309,22 +323,31 @@ final class AccessibilityEditor {
 
     /// The changed part of each piece between `kept` characters, in order. Each kept character
     /// must stay as it was, since no paste covers it. `offset` counts UTF-16 units into `original`.
-    static func edits(from original: String, to text: String,
+    static func edits(from original: String, to text: String, trace: Bool = true,
                       keeping kept: (Character) -> Bool) throws -> [(offset: Int, old: Substring, new: Substring)] {
-        guard original.filter(kept).utf8.elementsEqual(text.filter(kept).utf8) else {
-            WriteTrace.note(.keptChanged)
+        // Keep each separator as its own Character instead of concatenating into a String, so
+        // separate "\r" and "\n" breaks can never look identical to one "\r\n" break.
+        let beforeKept = Array(original.lazy.filter(kept))
+        let afterKept = Array(text.lazy.filter(kept))
+        guard beforeKept.count == afterKept.count,
+              zip(beforeKept, afterKept).allSatisfy({ $0.utf8.elementsEqual($1.utf8) }) else {
+            if trace { WriteTrace.note(.keptChanged) }
             throw EditorError.rejected
         }
         let before = original.split(omittingEmptySubsequences: false, whereSeparator: kept)
         let after = text.split(omittingEmptySubsequences: false, whereSeparator: kept)
+        guard before.count == after.count else {
+            if trace { WriteTrace.note(.keptChanged) }
+            throw EditorError.rejected
+        }
         var edits: [(offset: Int, old: Substring, new: Substring)] = []
         for (old, new) in zip(before, after) where !old.utf8.elementsEqual(new.utf8) {
             // A piece that is all new or all gone has no neighbor in it to paste over.
             guard let span = changedSpan(old, new) else {
-                WriteTrace.note(.noNeighbor)
+                if trace { WriteTrace.note(.noNeighbor) }
                 throw EditorError.rejected
             }
-            // A piece shares its indices with `original`.
+            // A piece shares its indices with `original`, and "\r\n" counts two units.
             edits.append((original[..<span.old.startIndex].utf16.count, span.old, span.new))
         }
         return edits
@@ -379,16 +402,18 @@ final class AccessibilityEditor {
         guard AccessibilityField.exactRange(expanded, in: expected) != nil else { throw EditorError.rejected }
 
         let result: EditorSnapshot
-        let pieces: [(offset: Int, old: Substring, new: Substring)]?
-        do { pieces = try Self.pieces(of: snapshot, to: text) } catch {
+        let planned: (edits: [(offset: Int, old: Substring, new: Substring)], reason: WriteTrace.Step)?
+        do { planned = try Self.pieces(of: snapshot, to: text) } catch {
             try verify(snapshot)
             throw error
         }
-        if pieces != nil {
+        if let planned {
             // Split the whole target, not just the changed span, so each piece keeps the neighbors
             // a paste can borrow. The caret moves only when the stream finishes.
             result = try await logged {
-                try await self.replacePieces(snapshot, with: text, allowWrite: allowWrite, settle: false)
+                WriteTrace.detail(planned.reason, .attempt(planned.edits.count))
+                return try await self.replaceEach(planned.edits, in: snapshot, with: text,
+                                                  allowWrite: allowWrite, settle: false)
             }
         } else {
             guard let (old, new) = Self.changedSpan(original[...], text[...]) else { throw EditorError.rejected }

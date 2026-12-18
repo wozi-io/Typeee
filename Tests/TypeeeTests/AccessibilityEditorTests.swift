@@ -603,10 +603,85 @@ struct AccessibilityEditorTests {
         await expectFailure(.rejected, editor, try editor.capture(), with: joined)
         #expect(host.writes == 6)
 
-        // Plain fields keep a single paste.
+        // Any other field still takes such a reply, as one paste.
         host.selectionMode = .range
-        _ = try await editor.replace(try editor.capture(), with: draft)
-        #expect(host.text == draft && host.payloads.last == draft)
+        _ = try await editor.replace(try editor.capture(), with: joined)
+        #expect(host.text == joined && host.payloads.last == joined)
+    }
+
+    // TextEdit reports a nested list without its markers. Each item's level lives only in its
+    // paragraph style, and a paste takes the style where it starts, so a paste over the line
+    // break between two items would move the second item to the first one's level.
+    @Test func plainFixesNeverPasteOverALineBreak() async throws {
+        let draft = "Intro with bold text.\n\nTet mesage inside a list\nalso nestedlist\n"
+        let fixed = "Intro with bold text.\n\nTest message inside a list\nAlso a nested list\n"
+        let host = FakeField(draft)
+        host.identifier = "com.apple.TextEdit"
+        let editor = host.makeEditor()
+        // One stream update changes both items. Each is pasted on its own.
+        let streamed = try await editor.replaceIncrement(try editor.capture(), with: fixed)
+        #expect(host.text == fixed && streamed.text == fixed)
+        #expect(host.payloads == ["st mes", "Also a nested "])
+        let after = try await editor.finishIncrement(streamed)
+        #expect(host.selection == NSRange(location: fixed.utf16.count, length: 0))
+
+        // Undo restores the same two items instead of pasting the whole field.
+        _ = try await editor.replace(after, with: draft)
+        #expect(host.text == draft && host.payloads.suffix(2) == ["t me", "also nested"])
+        #expect(host.replaced.count == 4 && !host.replaced.contains { $0.contains(where: \.isNewline) })
+    }
+
+    @Test(arguments: ["\r", "\r\n", "\u{2029}"])
+    func everyKindOfLineBreakStaysUntouched(_ separator: String) async throws {
+        // Word ends its paragraphs with "\r".
+        let draft = ["Frist item", "Secnod item"].joined(separator: separator)
+        let fixed = ["First item", "Second item"].joined(separator: separator)
+        let host = FakeField(draft)
+        let editor = host.makeEditor()
+        let after = try await editor.replace(try editor.capture(), with: fixed)
+        #expect(host.text == fixed && after.text == fixed)
+        #expect(host.payloads == ["ir", "on"])
+        #expect(!host.replaced.contains { $0.contains(where: \.isNewline) })
+
+        // A reply that changes the kind of break goes out as one paste.
+        let changed = ["First item", "Second item"].joined(separator: separator == "\r" ? "\n" : "\r")
+        _ = try await editor.replace(after, with: changed)
+        #expect(host.text == changed && host.payloads.last == changed)
+    }
+
+    @Test func separateCRAndLFDoNotPassAsOneCRLF() async throws {
+        // Filtering into a String concatenates "\r" + "\n" into one "\r\n", hiding that three lines
+        // became two. WebKit must reject without writing; range fields must fall back to one paste.
+        let draft = "cat\rdog\nfox"
+        let collapsed = "Cat\r\nDog"
+        let web = FakeField(draft)
+        web.selectionMode = .textMarkers
+        await expectFailure(.rejected, web.makeEditor(), try web.makeEditor().capture(), with: collapsed)
+        #expect(web.writes == 0 && web.text == draft)
+
+        let plain = FakeField(draft)
+        let editor = plain.makeEditor()
+        _ = try await editor.replace(try editor.capture(), with: collapsed)
+        #expect(plain.text == collapsed && plain.payloads == [collapsed])
+    }
+
+    @Test func changedLineBreakFallbackStillProtectsAttachments() async throws {
+        // In a range field with an attachment, joining two lines falls back from line-by-line
+        // editing to attachment-only splitting — never a single paste over U+FFFC.
+        let image = "\u{FFFC}"
+        let draft = "Frist\nSecnod \(image) end"
+        let joined = "First Second \(image) end"
+        let host = FakeField(draft)
+        let editor = host.makeEditor()
+        _ = try await editor.replace(try editor.capture(), with: joined)
+        #expect(host.text == joined)
+        #expect(!host.replaced.contains { $0.contains(image) })
+
+        // Dropping the attachment alongside a line break change is still turned away untouched.
+        let beforeDrop = host.text
+        let writesBeforeDrop = host.writes
+        await expectFailure(.rejected, editor, try editor.capture(), with: "First\nSecond end")
+        #expect(host.writes == writesBeforeDrop && host.text == beforeDrop)
     }
 
     @Test(arguments: [1, 2])
