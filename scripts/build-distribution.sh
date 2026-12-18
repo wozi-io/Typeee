@@ -76,12 +76,17 @@ ln -s /Applications "$stage/image/Applications"
 image="$work/$image_name"
 # Spotlight and Disk Arbitration can briefly hold new volumes on hosted Macs.
 # Build a new file on every attempt, never overwrite an existing release DMG.
+# hdiutil can also report success for an image whose block table points past its
+# data, which no Mac can mount, so check each new image before keeping it.
 for attempt in 1 2 3; do
     echo "Creating disk image (attempt $attempt)" >&2
     part="$stage/attempt-$attempt.dmg"
     if hdiutil create -volname Typeee -fs HFS+ -srcfolder "$stage/image" -format UDZO "$part" >&2; then
-        mv "$part" "$image"
-        break
+        if hdiutil verify -quiet "$part" >&2; then
+            mv "$part" "$image"
+            break
+        fi
+        echo "Disk image attempt $attempt didn't verify" >&2
     fi
     if [[ "$attempt" == 3 ]]; then fail "hdiutil create failed"; fi
     sleep "$((attempt * 3))"
