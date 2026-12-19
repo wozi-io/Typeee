@@ -834,6 +834,229 @@ struct AccessibilityEditorTests {
         #expect(!EditorError.partlyHidden.mayBeHiddenText)
     }
 
+    // MARK: Local checks, as in Notes
+
+    @Test func localChecksReadOnlyAroundTheEditAfterCapture() async throws {
+        let note = String(repeating: "Lorem ipsum dolor sit amet. ", count: 40) + "Fix teh word." + String(repeating: " Tail text.", count: 40)
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        host.checksLocally = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        #expect(host.wholeReads == 1)
+        // Notes recalculates a result far from the edit without changing the length.
+        let far = (note as NSString).range(of: "Lorem")
+        host.text = (host.text as NSString).replacingCharacters(in: far, with: "Ipsum")
+        _ = try await editor.replace(target, with: "the")
+        #expect(host.text.contains("Fix the word."))
+        #expect(host.wholeReads == 1)
+        #expect(host.localReads > 0)
+    }
+
+    @Test func wholeChecksStillCatchAChangeFarFromTheEdit() async throws {
+        let note = "Lorem ipsum. Fix teh word."
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.text = "Ipsum ipsum. Fix teh word."
+        await expectFailure(.changed, editor, target, with: "the")
+        #expect(host.writes == 0)
+    }
+
+    @Test func localChecksCatchAShiftOrANearbyEdit() async throws {
+        let note = "Intro. Fix teh word here."
+        // Text added anywhere changes the length.
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        host.checksLocally = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        host.text = "More intro. Fix teh word here."
+        await expectFailure(.changed, editor, target, with: "the")
+        // A same-length edit next to the target shows in the window.
+        let second = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        second.checksLocally = true
+        let secondEditor = second.makeEditor()
+        let secondTarget = try secondEditor.capture()
+        second.text = "Intro. Fix teh ward here."
+        await expectFailure(.changed, secondEditor, secondTarget, with: "the")
+        #expect(host.writes == 0 && second.writes == 0)
+    }
+
+    @Test func aLocalReadBackHasToSeeTheFixTwice() async throws {
+        let note = "Fix teh word."
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        host.checksLocally = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        let before = ContinuousClock.now
+        _ = try await editor.replace(target, with: "the")
+        #expect(host.text == "Fix the word.")
+        #expect(host.readBacks >= 2)
+        #expect(before.duration(to: .now) >= .milliseconds(80))
+    }
+
+    @Test func aLocalFixSeenOnceThenGoneIsNotAccepted() async throws {
+        let note = "Fix teh word."
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        host.checksLocally = true
+        host.afterWriteRead = { field in
+            if field.readBacks >= 2 { field.text = note }
+        }
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        // The fix showed once and the caret moved, so it may have been written.
+        await expectFailure(.unexpectedResult, editor, target, with: "the")
+        #expect(host.writes == 1)
+
+        // A write that never lands leaves the text and the selection alone.
+        let ignored = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        ignored.checksLocally = true
+        ignored.ignoreWrite = true
+        let ignoredEditor = ignored.makeEditor()
+        await expectFailure(.unchangedAfterWrite, ignoredEditor, try ignoredEditor.capture(), with: "the")
+    }
+
+    @Test func notesPastesWholeWords() async throws {
+        let span = try #require(AccessibilityEditor.changedSpan("Look at teh chart"[...], "Look at the chart"[...],
+                                                                wholeWords: true))
+        #expect(span.old == "teh" && span.new == "the")
+        let narrow = try #require(AccessibilityEditor.changedSpan("Look at teh chart"[...], "Look at the chart"[...]))
+        #expect(narrow.old == "eh" && narrow.new == "he")
+        // Never past an attachment, and never past the piece.
+        let image = "\u{FFFC}"
+        let beside = try #require(AccessibilityEditor.changedSpan("teh\(image)x"[...], "the\(image)x"[...], wholeWords: true))
+        #expect(beside.old == "teh" && beside.new == "the")
+        // Punctuation already keeps a paste apart from the next word.
+        let punctuated = try #require(AccessibilityEditor.changedSpan("(teh)."[...], "(the)."[...], wholeWords: true))
+        #expect(punctuated.old == "teh" && punctuated.new == "the")
+        let path = try #require(AccessibilityEditor.changedSpan("example.com/teh/x"[...], "example.com/the/x"[...],
+                                                                wholeWords: true))
+        #expect(path.old == "teh" && path.new == "the")
+        let comma = try #require(AccessibilityEditor.changedSpan("word, next"[...], "word; next"[...], wholeWords: true))
+        #expect(comma.old == "," && comma.new == ";")
+        // A run of letters with no spaces, as in Japanese, grows only so far.
+        let run = String(repeating: "あ", count: 50)
+        let long = try #require(AccessibilityEditor.changedSpan("\(run)x\(run)"[...], "\(run)y\(run)"[...], wholeWords: true))
+        #expect(long.old.utf16.count == 1 + 2 * AccessibilityEditor.wordLimit)
+
+        let note = "Title\nLook at teh chart\nand teh table."
+        let host = FakeField(note)
+        host.identifier = "com.apple.Notes"
+        host.selection = NSRange(location: (note as NSString).length, length: 0)
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        _ = try await editor.replace(target, with: "Title\nLook at the chart\nand the table.")
+        #expect(host.payloads == ["the", "the"])
+        #expect(host.replaced == ["teh", "teh"])
+        #expect(host.text == "Title\nLook at the chart\nand the table.")
+    }
+
+    @Test func fieldReadingsCompareOnlyWhatTheySaw() {
+        let element = AXUIElementCreateSystemWide()
+        let part = FieldReading(pid: 1, bundleIdentifier: "x", element: element, selectionMode: .range,
+                                selection: NSRange(location: 0, length: 0), count: 9, seen: .part(NSRange(location: 2, length: 3), "cde"))
+        #expect(part.shows("abcdefghi"))
+        #expect(part.shows("xxcdexxxx"))
+        #expect(!part.shows("abcdefgh"))
+        #expect(!part.shows("abCdefghi"))
+        let skipped = FieldReading(pid: 1, bundleIdentifier: "x", element: element, selectionMode: .range,
+                                   selection: NSRange(location: 0, length: 0), count: 9, seen: .skipped)
+        #expect(!skipped.shows("abcdefghi"))
+        let composed = "e\u{301}"
+        let whole = FieldReading(pid: 1, bundleIdentifier: "x", element: element, selectionMode: .range,
+                                 selection: NSRange(location: 0, length: 0), count: 1, seen: .whole("\u{E9}"))
+        #expect(!whole.shows(composed) && whole.shows(composed, exactly: false))
+    }
+
+    @Test func localChecksHandleLongerFixesPiecesStreamsAndUndo() async throws {
+        // A fix that changes the length.
+        let note = "Fix teh word."
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        host.checksLocally = true
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        let after = try await editor.replace(target, with: "the best")
+        #expect(host.text == "Fix the best word.")
+        // Typeee's Undo, then the original selection.
+        let restored = try await editor.replace(after, with: "teh")
+        #expect(host.text == note)
+        try await editor.restoreSelection(of: target, after: restored)
+        #expect(host.selection == (note as NSString).range(of: "teh"))
+        #expect(host.wholeReads == 1)
+
+        // A whole note in pieces, as Notes gets.
+        let lines = "Title\nLook at teh chart\nand teh table."
+        let notes = FakeField(lines, selection: NSRange(location: (lines as NSString).length, length: 0))
+        notes.identifier = "com.apple.Notes"
+        notes.checksLocally = true
+        let notesEditor = notes.makeEditor()
+        let whole = try notesEditor.capture()
+        let fixed = try await notesEditor.replace(whole, with: "Title\nLook at the big chart\nand the table.")
+        #expect(notes.text == "Title\nLook at the big chart\nand the table.")
+        #expect(notes.payloads == ["the big", "the"])
+        _ = try await notesEditor.replace(fixed, with: lines)
+        #expect(notes.text == lines)
+        #expect(notes.wholeReads == 1)
+
+        // A stream of partial fixes.
+        let streamed = FakeField("Fix teh wrod now.")
+        streamed.selection = NSRange(location: 17, length: 0)
+        streamed.checksLocally = true
+        let streamEditor = streamed.makeEditor()
+        let start = try streamEditor.capture()
+        let step = try await streamEditor.replaceIncrement(start, with: "Fix the wrod now.")
+        let next = try await streamEditor.replaceIncrement(step, with: "Fix the word now.")
+        _ = try await streamEditor.finishIncrement(next)
+        #expect(streamed.text == "Fix the word now.")
+        #expect(streamed.wholeReads == 1)
+    }
+
+    @Test func howAFieldIsCheckedStaysFixedForTheWholeFix() async throws {
+        let note = "Fix teh word."
+        let host = FakeField(note, selection: (note as NSString).range(of: "teh"))
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        // The app starts to look like it needs local checks halfway through.
+        host.afterWriteRead = { $0.checksLocally = true }
+        let after = try await editor.replace(target, with: "the")
+        let before = host.wholeReads
+        _ = try await editor.replace(after, with: "teh")
+        #expect(host.text == note)
+        #expect(host.wholeReads > before)
+        #expect(host.localReads == 0)
+    }
+
+    @Test func aLocalWriteThatLandedElsewhereIsNotCalledUnwritten() async throws {
+        // Same length, so only the caret shows that the paste went to the first "teh".
+        let note = "teh one " + String(repeating: "x", count: 40) + " teh two"
+        let second = (note as NSString).range(of: "teh", options: .backwards)
+        let host = FakeField(note, selection: second)
+        host.checksLocally = true
+        host.afterWriteRead = { field in
+            guard field.readBacks == 1 else { return }
+            field.text = "the one " + String(repeating: "x", count: 40) + " teh two"
+            field.selection = NSRange(location: 3, length: 0)
+        }
+        let editor = host.makeEditor()
+        let target = try editor.capture()
+        await expectFailure(.unexpectedResult, editor, target, with: "the")
+        #expect(host.writes == 1)
+    }
+
+    @Test func windowsKeepWholeCharacters() throws {
+        let text = "👨‍👩‍👧 \(String(repeating: "a", count: 40))teh\(String(repeating: "b", count: 40)) 🇫🇷"
+        let focus = (text as NSString).range(of: "teh")
+        let window = try #require(AccessibilityField.window(around: focus, in: text))
+        #expect(window.location == focus.location - 32 && window.length == 3 + 64)
+        let short = "🇫🇷teh🇫🇷"
+        let all = try #require(AccessibilityField.window(around: (short as NSString).range(of: "teh"), in: short))
+        #expect(all == NSRange(location: 0, length: (short as NSString).length))
+        #expect(AccessibilityField.window(around: NSRange(location: 1, length: 1), in: "🇫🇷") == nil)
+        // An emoji that would cross the 32-unit edge stays out.
+        let edge = "👍" + String(repeating: "a", count: 31) + "teh"
+        let edgeWindow = try #require(AccessibilityField.window(around: (edge as NSString).range(of: "teh"), in: edge))
+        #expect(edgeWindow == NSRange(location: 2, length: 34))
+    }
+
     private func expectFailure(_ expected: EditorError, _ editor: AccessibilityEditor,
                                _ target: EditorSnapshot, with text: String) async {
         do {
@@ -939,6 +1162,10 @@ private final class FakeField: AccessibilityAccess {
     var readBacks = 0
     var afterSelectionRead: ((FakeField) -> Void)?
     var afterWriteRead: ((FakeField) throws -> Void)?
+    /// Like Notes: recheck by length and the text around an edit.
+    var checksLocally = false
+    var wholeReads = 0
+    var localReads = 0
 
     #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     private let scratch = FileManager.default.temporaryDirectory
@@ -960,11 +1187,28 @@ private final class FakeField: AccessibilityAccess {
         self.selection = selection
     }
 
-    func read() throws -> AccessibilityField {
+    private func observe() throws {
         if writes > 0 {
             readBacks += 1
             try afterWriteRead?(self)
         } else if selectionWrites > 0 { afterSelectionRead?(self) }
+    }
+
+    func readAround(_ window: (Int) -> NSRange?, within duration: Duration) throws -> FieldReading {
+        try observe()
+        localReads += 1
+        let count = text.utf16.count
+        var seen = FieldReading.Seen.skipped
+        if let span = window(count), span.location >= 0, NSMaxRange(span) <= count {
+            seen = .part(span, (text as NSString).substring(with: span))
+        }
+        return FieldReading(pid: 1, bundleIdentifier: identifier, element: element, selectionMode: selectionMode,
+                            selection: selection, count: count, seen: seen)
+    }
+
+    func read() throws -> AccessibilityField {
+        try observe()
+        wholeReads += 1
         var reported = text
         if clipValue {
             var bytes = text.utf8.prefix(10_000)
@@ -977,7 +1221,8 @@ private final class FakeField: AccessibilityAccess {
         }
         return AccessibilityField(pid: 1, bundleIdentifier: identifier, element: element,
                                   frame: nil, value: resolved.value, selection: selection,
-                                  readLimit: resolved.readLimit, selectionMode: selectionMode, hidden: hidden)
+                                  readLimit: resolved.readLimit, selectionMode: selectionMode, hidden: hidden,
+                                  checksLocally: checksLocally)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) {
