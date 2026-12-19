@@ -65,6 +65,80 @@ struct HiddenText: Equatable {
     let inSelection: Bool
 }
 
+/// What a fresh read showed, to compare with a whole text the field should show.
+struct FieldReading {
+    enum Seen {
+        /// The field's whole text.
+        case whole(String)
+        /// Only the text in this range.
+        case part(NSRange, String)
+        /// No text, because no expected text had the field's length.
+        case skipped
+    }
+
+    let pid: pid_t
+    let bundleIdentifier: String
+    let element: AXUIElement
+    let selectionMode: AccessibilitySelectionMode
+    let selection: NSRange
+    /// The field's length in the units its ranges count.
+    let count: Int
+    let seen: Seen
+    /// The whole field, when this was a whole read.
+    let field: AccessibilityField?
+
+    init(pid: pid_t, bundleIdentifier: String, element: AXUIElement,
+         selectionMode: AccessibilitySelectionMode, selection: NSRange, count: Int, seen: Seen) {
+        self.pid = pid
+        self.bundleIdentifier = bundleIdentifier
+        self.element = element
+        self.selectionMode = selectionMode
+        self.selection = selection
+        self.count = count
+        self.seen = seen
+        field = nil
+    }
+
+    init(_ field: AccessibilityField) {
+        pid = field.pid
+        bundleIdentifier = field.bundleIdentifier
+        element = field.element
+        selectionMode = field.selectionMode
+        selection = field.selection
+        count = field.value.utf16.count
+        seen = .whole(field.value)
+        self.field = field
+    }
+
+    /// Whether the field shows `full`, as far as this read can tell. Without `exactly`, accept
+    /// canonically equivalent text, which only tells a log what kind of mismatch it was.
+    func shows(_ full: String, exactly: Bool = true) -> Bool {
+        switch seen {
+        case .whole(let text):
+            return exactly ? text.utf8.elementsEqual(full.utf8) : text == full
+        case .part(let window, let text):
+            let units = full.utf16
+            guard count == units.count, window.location >= 0, window.length >= 0,
+                  NSMaxRange(window) <= units.count else { return false }
+            let start = units.index(units.startIndex, offsetBy: window.location)
+            let end = units.index(start, offsetBy: window.length)
+            if exactly { return text.utf16.elementsEqual(units[start..<end]) }
+            return String(units[start..<end]).map { $0 == text } ?? false
+        case .skipped:
+            return false
+        }
+    }
+
+    /// Picks the range to read for a field of a given length: the window around the focus of
+    /// the first candidate with that length, or nil if none has it.
+    static func picking(_ candidates: [(text: String, focus: NSRange)]) -> (Int) -> NSRange? {
+        { count in
+            guard let match = candidates.first(where: { $0.text.utf16.count == count }) else { return nil }
+            return AccessibilityField.window(around: match.focus, in: match.text)
+        }
+    }
+}
+
 struct AccessibilityField {
     let pid: pid_t
     let bundleIdentifier: String
@@ -76,10 +150,17 @@ struct AccessibilityField {
     let selectionMode: AccessibilitySelectionMode
     /// Nil when the app shows `value` as it is.
     let hidden: HiddenText?
+    /// Recheck by the field's length and the text around an edit, never its whole value. Notes
+    /// rebuilds its whole AXValue from what it shows on every read, so for a long note or one
+    /// with collapsed sections, every whole read is slow and another chance to disagree.
+    let checksLocally: Bool
+    /// Write with AXSelectedText instead of pasting, decided once for the whole fix.
+    let writesDirectly: Bool
 
     init(pid: pid_t, bundleIdentifier: String, element: AXUIElement, frame: NSRect?,
          value: String, selection: NSRange, readLimit: Int? = nil,
-         selectionMode: AccessibilitySelectionMode = .range, hidden: HiddenText? = nil) {
+         selectionMode: AccessibilitySelectionMode = .range, hidden: HiddenText? = nil,
+         checksLocally: Bool = false, writesDirectly: Bool = false) {
         self.pid = pid
         self.bundleIdentifier = bundleIdentifier
         self.element = element
@@ -89,6 +170,49 @@ struct AccessibilityField {
         self.readLimit = readLimit
         self.selectionMode = selectionMode
         self.hidden = hidden
+        self.checksLocally = checksLocally
+        self.writesDirectly = writesDirectly
+    }
+
+    /// The same field showing `value` instead, as a verified write leaves it.
+    func showing(_ value: String, selection: NSRange) -> AccessibilityField {
+        AccessibilityField(pid: pid, bundleIdentifier: bundleIdentifier, element: element, frame: frame,
+                           value: value, selection: selection, readLimit: readLimit,
+                           selectionMode: selectionMode, hidden: hidden, checksLocally: checksLocally,
+                           writesDirectly: writesDirectly)
+    }
+
+    /// This read, checked and written the way `captured` was. Those choices stay fixed for a fix.
+    func keeping(_ captured: AccessibilityField) -> AccessibilityField {
+        AccessibilityField(pid: pid, bundleIdentifier: bundleIdentifier, element: element, frame: frame,
+                           value: value, selection: selection, readLimit: readLimit,
+                           selectionMode: selectionMode, hidden: hidden,
+                           checksLocally: captured.checksLocally, writesDirectly: captured.writesDirectly)
+    }
+
+    /// `focus` plus up to `flank` UTF-16 units on each side, in whole characters, so a shift
+    /// next to an edit can't go unseen. Nil if `focus` splits a character.
+    static func window(around focus: NSRange, in text: String, flank: Int = 32) -> NSRange? {
+        guard let bounds = exactRange(focus, in: text) else { return nil }
+        var start = bounds.lowerBound
+        var used = 0
+        while start > text.startIndex {
+            let previous = text.index(before: start)
+            let width = text.utf16.distance(from: previous, to: start)
+            guard used + width <= flank else { break }
+            used += width
+            start = previous
+        }
+        var end = bounds.upperBound
+        used = 0
+        while end < text.endIndex {
+            let next = text.index(after: end)
+            let width = text.utf16.distance(from: end, to: next)
+            guard used + width <= flank else { break }
+            used += width
+            end = next
+        }
+        return NSRange(start..<end, in: text)
     }
 
     /// AX offsets count UTF-16 units. A host may report a range that splits
@@ -102,14 +226,24 @@ struct AccessibilityField {
         return lower..<upper
     }
 
-    func check(_ current: Self) throws {
+    func check(_ current: Self) throws { try check(FieldReading(current)) }
+
+    func check(_ current: FieldReading) throws {
         guard current.pid == pid, current.bundleIdentifier == bundleIdentifier,
               current.selectionMode == selectionMode,
               CFEqual(current.element, element) else { throw EditorError.cancelled }
         // Swift's String equality accepts canonically equivalent but differently encoded text.
-        guard current.selection == selection, current.value.utf8.elementsEqual(value.utf8) else {
+        guard current.selection == selection, current.shows(value) else {
             throw EditorError.changed
         }
+    }
+
+    /// Throws unless the field still shows `value` and the same selection. A field that checks
+    /// locally is judged around `focus` and the selection.
+    @MainActor
+    func check(using access: any AccessibilityAccess, around focus: NSRange,
+               within duration: Duration = .milliseconds(500)) throws {
+        try check(access.reading(of: self, showing: [(value, NSUnionRange(focus, selection))], within: duration))
     }
 }
 
@@ -119,6 +253,9 @@ protocol AccessibilityAccess {
     func readForCapture(within duration: Duration) throws -> AccessibilityField
     func read() throws -> AccessibilityField
     func read(within duration: Duration) throws -> AccessibilityField
+    /// The field's selection and length, and the text in the range `window` picks for that
+    /// length, without reading its whole value. When `window` returns nil, no text is read.
+    func readAround(_ window: (Int) -> NSRange?, within duration: Duration) throws -> FieldReading
     func select(_ range: NSRange, in field: AccessibilityField) throws
     /// Dispatch exactly once. Keep the clipboard reserved through read-back.
     /// Only isolated test fixtures can replace text without a lease.
@@ -129,6 +266,31 @@ extension AccessibilityAccess {
     func readForCapture() throws -> AccessibilityField { try read() }
     func readForCapture(within duration: Duration) throws -> AccessibilityField { try readForCapture() }
     func read(within duration: Duration) throws -> AccessibilityField { try read() }
+
+    func readAround(_ window: (Int) -> NSRange?, within duration: Duration) throws -> FieldReading {
+        let field = try read(within: duration)
+        let units = field.value.utf16
+        var seen = FieldReading.Seen.skipped
+        if let span = window(units.count), span.location >= 0, span.length >= 0, NSMaxRange(span) <= units.count {
+            let start = units.index(units.startIndex, offsetBy: span.location)
+            guard let text = String(units[start..<units.index(start, offsetBy: span.length)]) else {
+                throw EditorError.unreadable
+            }
+            seen = .part(span, text)
+        }
+        return FieldReading(pid: field.pid, bundleIdentifier: field.bundleIdentifier, element: field.element,
+                            selectionMode: field.selectionMode, selection: field.selection,
+                            count: units.count, seen: seen)
+    }
+
+    /// A fresh read to compare with `candidates`: whole texts `field` may show, each with the
+    /// range its edit covers. A field that checks locally reads only its length and the text
+    /// around the focus of the candidate with that length.
+    func reading(of field: AccessibilityField, showing candidates: [(text: String, focus: NSRange)],
+                 within duration: Duration) throws -> FieldReading {
+        guard field.checksLocally else { return FieldReading(try read(within: duration)) }
+        return try readAround(FieldReading.picking(candidates), within: duration)
+    }
 }
 
 @MainActor
@@ -188,6 +350,7 @@ final class AccessibilityEditor {
         let field = try access.readForCapture(within: budget)
         WriteTrace.detail(.captured, .field(field.value.utf16.count), .range(field.selection),
                           .host(EditorHost(field.bundleIdentifier)))
+        if field.checksLocally { WriteTrace.note(.localCheck) }
         let hasSelection = field.selection.length > 0
         guard let range = AccessibilityField.exactRange(field.selection, in: field.value) else { throw EditorError.unreadable }
         // A fix of the whole field would paste over the hidden part too.
@@ -202,7 +365,7 @@ final class AccessibilityEditor {
 
     func verify(_ snapshot: EditorSnapshot) throws {
         WriteTrace.note(.recheck)
-        try snapshot.field.check(access.read())
+        try snapshot.field.check(using: access, around: snapshot.target)
     }
 
     #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
@@ -245,17 +408,26 @@ final class AccessibilityEditor {
         let hasNewline = snapshot.text.contains(where: \.isNewline) || text.contains(where: \.isNewline)
         let hasAttachment = snapshot.text.contains(where: isAttachment) || text.contains(where: isAttachment)
         guard hasNewline || hasAttachment else { return nil }
+        let words = pastesWholeWords(snapshot.field)
         if hasNewline {
             let strict = snapshot.field.selectionMode == .textMarkers
             do {
-                return (try edits(from: snapshot.text, to: text, trace: strict) { $0.isNewline || isAttachment($0) }, .lineByLine)
+                return (try edits(from: snapshot.text, to: text, trace: strict, wholeWords: words) {
+                    $0.isNewline || isAttachment($0)
+                }, .lineByLine)
             } catch {
                 if strict { throw error }
                 // Non-WebKit fields can fall back when a line break changes, as long as attachments stay untouched.
                 guard hasAttachment else { return nil }
             }
         }
-        return (try edits(from: snapshot.text, to: text, keeping: isAttachment), .aroundAttachments)
+        return (try edits(from: snapshot.text, to: text, wholeWords: words, keeping: isAttachment), .aroundAttachments)
+    }
+
+    /// Notes' Smart Copy/Paste can add a space beside pasted text that touches a letter, so a
+    /// paste of "he" over the "eh" in "teh" can leave "t he". Paste whole words there instead.
+    static func pastesWholeWords(_ field: AccessibilityField) -> Bool {
+        field.bundleIdentifier == "com.apple.Notes"
     }
 
     /// With `settle`, the caret ends after the target, as after a single paste.
@@ -316,6 +488,13 @@ final class AccessibilityEditor {
         return EditorSnapshot(text: text, isSelection: snapshot.isSelection, field: field, target: target)
     }
 
+    /// How far a Notes paste grows on each side to reach a whole word, in UTF-16 units.
+    static let wordLimit = 32
+
+    private static func isWordCharacter(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber
+    }
+
     /// U+FFFC stands for an attachment. A combining mark can join it into one character.
     static func isAttachment(_ character: Character) -> Bool {
         character.unicodeScalars.contains("\u{FFFC}")
@@ -323,7 +502,7 @@ final class AccessibilityEditor {
 
     /// The changed part of each piece between `kept` characters, in order. Each kept character
     /// must stay as it was, since no paste covers it. `offset` counts UTF-16 units into `original`.
-    static func edits(from original: String, to text: String, trace: Bool = true,
+    static func edits(from original: String, to text: String, trace: Bool = true, wholeWords: Bool = false,
                       keeping kept: (Character) -> Bool) throws -> [(offset: Int, old: Substring, new: Substring)] {
         // Keep each separator as its own Character instead of concatenating into a String, so
         // separate "\r" and "\n" breaks can never look identical to one "\r\n" break.
@@ -343,7 +522,7 @@ final class AccessibilityEditor {
         var edits: [(offset: Int, old: Substring, new: Substring)] = []
         for (old, new) in zip(before, after) where !old.utf8.elementsEqual(new.utf8) {
             // A piece that is all new or all gone has no neighbor in it to paste over.
-            guard let span = changedSpan(old, new) else {
+            guard let span = changedSpan(old, new, wholeWords: wholeWords) else {
                 if trace { WriteTrace.note(.noNeighbor) }
                 throw EditorError.rejected
             }
@@ -355,8 +534,10 @@ final class AccessibilityEditor {
 
     /// The smallest differing span. A paste requires a nonempty selection and replace never
     /// sends an empty payload, so an empty side borrows one unchanged neighbor inside the text.
-    /// The neighbor is never an attachment, which no paste may cover.
-    static func changedSpan(_ original: Substring, _ text: Substring) -> (old: Substring, new: Substring)? {
+    /// The neighbor is never an attachment, which no paste may cover. With `wholeWords`, an edge
+    /// where a letter or digit meets another grows to the end of that word, within the piece.
+    static func changedSpan(_ original: Substring, _ text: Substring,
+                            wholeWords: Bool = false) -> (old: Substring, new: Substring)? {
         var old = original
         var new = text
         while !old.isEmpty, !new.isEmpty, old.prefix(1).utf8.elementsEqual(new.prefix(1).utf8) {
@@ -377,6 +558,26 @@ final class AccessibilityEditor {
             } else {
                 return nil
             }
+        }
+        // The text outside the span is the same on both sides, so both grow by the same characters.
+        // Grow only where a letter or digit meets another, by at most `wordLimit` units a side.
+        var grown = 0
+        while wholeWords, old.startIndex > original.startIndex, new.startIndex > text.startIndex,
+              let first = new.first, isWordCharacter(first) {
+            let before = original[original.index(before: old.startIndex)]
+            guard isWordCharacter(before), grown + before.utf16.count <= wordLimit else { break }
+            grown += before.utf16.count
+            old = original[original.index(before: old.startIndex)..<old.endIndex]
+            new = text[text.index(before: new.startIndex)..<new.endIndex]
+        }
+        grown = 0
+        while wholeWords, old.endIndex < original.endIndex, new.endIndex < text.endIndex,
+              let last = new.last, isWordCharacter(last) {
+            let after = original[old.endIndex]
+            guard isWordCharacter(after), grown + after.utf16.count <= wordLimit else { break }
+            grown += after.utf16.count
+            old = original[old.startIndex..<original.index(after: old.endIndex)]
+            new = text[new.startIndex..<text.index(after: new.endIndex)]
         }
         return (old, new)
     }
@@ -416,7 +617,10 @@ final class AccessibilityEditor {
                                                   allowWrite: allowWrite, settle: false)
             }
         } else {
-            guard let (old, new) = Self.changedSpan(original[...], text[...]) else { throw EditorError.rejected }
+            guard let (old, new) = Self.changedSpan(original[...], text[...],
+                                                    wholeWords: Self.pastesWholeWords(snapshot.field)) else {
+                throw EditorError.rejected
+            }
             let offset = original[..<old.startIndex].utf16.count
             let span = NSRange(location: snapshot.target.location + offset, length: old.utf16.count)
             let fragment = EditorSnapshot(text: String(old), isSelection: snapshot.isSelection,
@@ -492,7 +696,8 @@ final class AccessibilityEditor {
         // A stream can be interrupted while the editor confirms a new range.
         // Once dispatched, keep observing that edit until it settles.
         guard allowWrite() else {
-            if field.selection != snapshot.field.selection, (try? field.check(access.read())) != nil {
+            if field.selection != snapshot.field.selection,
+               (try? field.check(using: access, around: snapshot.target)) != nil {
                 try? access.select(snapshot.field.selection, in: field)
             }
             throw EditorError.cancelled
@@ -506,16 +711,18 @@ final class AccessibilityEditor {
             // Never move the caret after a dispatch, cancellation or user edit.
             if let reason = error as? EditorError, reason == .pasteAccessDenied || reason == .rejected,
                field.selection != snapshot.field.selection, !Task.isCancelled,
-               (try? field.check(access.read())) != nil, !Task.isCancelled {
+               (try? field.check(using: access, around: snapshot.target)) != nil, !Task.isCancelled {
                 try? access.select(snapshot.field.selection, in: field)
             }
             throw error
         }
-        let deadline = ContinuousClock.now + .seconds(1)
+        // A local check has to see the fix twice, so give it a little longer.
+        let deadline = ContinuousClock.now + (field.checksLocally ? .milliseconds(1_500) : .seconds(1))
         let caret = NSRange(location: NSMaxRange(inserted), length: 0)
         var result: AccessibilityField
         do {
-            result = try await readReplacement(field, expected: expected, deadline: deadline)
+            result = try await readReplacement(field, expected: expected, inserted: inserted,
+                                               target: snapshot.target, deadline: deadline)
         } catch {
             if let lease {
                 // An in-flight paste can still consume the board after focus
@@ -556,9 +763,12 @@ final class AccessibilityEditor {
             try await confirmRange(caret, in: field, stage: .confirmCaret)
             return caret
         } catch EditorError.changed {
-            guard let current = try transientRead(until: .now + .milliseconds(100)) else { throw EditorError.changed }
+            let around = [(text: field.value, focus: NSUnionRange(caret, field.selection))]
+            guard let current = try transientReading(of: field, showing: around, until: .now + .milliseconds(100)) else {
+                throw EditorError.changed
+            }
             try sameField(field, current)
-            guard current.selection.length == 0, current.value.utf8.elementsEqual(field.value.utf8) else {
+            guard current.selection.length == 0, current.shows(field.value) else {
                 throw EditorError.changed
             }
             return current.selection
@@ -568,14 +778,15 @@ final class AccessibilityEditor {
     private func confirmRange(_ range: NSRange, in field: AccessibilityField,
                               stage: WriteTrace.Step) async throws {
         let deadline = ContinuousClock.now + .milliseconds(250)
+        let around = [(text: field.value, focus: NSUnionRange(range, field.selection))]
         var attempt = 0
         while true {
             try Task.checkCancellation()
             attempt += 1
             WriteTrace.detail(stage, .attempt(attempt), .range(range))
-            if let current = try transientRead(until: deadline) {
+            if let current = try transientReading(of: field, showing: around, until: deadline) {
                 try sameField(field, current)
-                guard current.value.utf8.elementsEqual(field.value.utf8) else {
+                guard current.shows(field.value) else {
                     WriteTrace.note(.changedAgain)
                     throw EditorError.changed
                 }
@@ -596,10 +807,16 @@ final class AccessibilityEditor {
         }
     }
 
-    private func readReplacement(_ field: AccessibilityField, expected: String,
-                                 deadline: ContinuousClock.Instant) async throws -> AccessibilityField {
+    /// Only observes, and stops at text that is neither the original nor the fix. A local read
+    /// sees only part of the field, so there the fix has to show on two reads at least 80 ms
+    /// apart, with only the fix between them, and the original counts as unchanged only while
+    /// the selection is still where the write left it.
+    private func readReplacement(_ field: AccessibilityField, expected: String, inserted: NSRange,
+                                 target: NSRange, deadline: ContinuousClock.Instant) async throws -> AccessibilityField {
+        let candidates = [(text: expected, focus: inserted), (text: field.value, focus: target)]
         var attempt = 0
         var lastObservedOriginal = false
+        var firstMatch: ContinuousClock.Instant?
         while true {
             try Task.checkCancellation()
             if ContinuousClock.now >= deadline {
@@ -607,21 +824,39 @@ final class AccessibilityEditor {
             }
             attempt += 1
             WriteTrace.note(.readBack)
-            if let current = try transientRead(until: deadline) {
+            if let current = try transientReading(of: field, showing: candidates, until: deadline) {
                 try sameField(field, current)
-                WriteTrace.detail(.postWrite, .attempt(attempt), .field(current.value.utf16.count), .range(current.selection))
-                if current.value.utf8.elementsEqual(expected.utf8) {
-                    WriteTrace.note(.matched)
-                    return current
+                WriteTrace.detail(.postWrite, .attempt(attempt), .field(current.count), .range(current.selection))
+                lastObservedOriginal = false
+                if current.shows(expected) {
+                    let now = ContinuousClock.now
+                    if !field.checksLocally || firstMatch.map({ $0.duration(to: now) >= .milliseconds(80) }) == true {
+                        WriteTrace.note(.matched)
+                        return current.field?.keeping(field) ?? field.showing(expected, selection: current.selection)
+                    }
+                    if firstMatch == nil {
+                        firstMatch = now
+                        WriteTrace.note(.matchedOnce)
+                    }
+                } else {
+                    firstMatch = nil
+                    guard current.shows(field.value) else {
+                        WriteTrace.note(current.shows(expected, exactly: false) ? .normalization : .different)
+                        throw EditorError.unexpectedResult
+                    }
+                    // A local read sees only the text around the edit. Once the caret has moved,
+                    // the paste may have landed somewhere else, so this no longer proves nothing changed.
+                    if field.checksLocally, current.selection != field.selection {
+                        WriteTrace.note(.originalHere)
+                        lastObservedOriginal = false
+                    } else {
+                        WriteTrace.note(.unchanged)
+                        lastObservedOriginal = true
+                    }
                 }
-                guard current.value.utf8.elementsEqual(field.value.utf8) else {
-                    WriteTrace.note(current.value == expected ? .normalization : .different)
-                    throw EditorError.unexpectedResult
-                }
-                WriteTrace.note(.unchanged)
-                lastObservedOriginal = true
             } else if ContinuousClock.now < deadline {
                 lastObservedOriginal = false
+                firstMatch = nil
             }
             if ContinuousClock.now + .milliseconds(28) >= deadline {
                 throw lastObservedOriginal ? EditorError.unchangedAfterWrite : EditorError.unexpectedResult
@@ -630,7 +865,7 @@ final class AccessibilityEditor {
         }
     }
 
-    private func sameField(_ field: AccessibilityField, _ result: AccessibilityField) throws {
+    private func sameField(_ field: AccessibilityField, _ result: FieldReading) throws {
         guard result.pid == field.pid, result.bundleIdentifier == field.bundleIdentifier,
               CFEqual(field.element, result.element) else {
             WriteTrace.note(.changedFocus)
@@ -638,10 +873,15 @@ final class AccessibilityEditor {
         }
     }
 
-    private func transientRead(until deadline: ContinuousClock.Instant) throws -> AccessibilityField? {
+    private func sameField(_ field: AccessibilityField, _ result: AccessibilityField) throws {
+        try sameField(field, FieldReading(result))
+    }
+
+    private func transientReading(of field: AccessibilityField, showing candidates: [(text: String, focus: NSRange)],
+                                  until deadline: ContinuousClock.Instant) throws -> FieldReading? {
         let remaining = ContinuousClock.now.duration(to: deadline)
         guard remaining > .zero else { return nil }
-        do { return try access.read(within: remaining) }
+        do { return try access.reading(of: field, showing: candidates, within: remaining) }
         catch let issue as EditorError where issue == .unreadable || issue == .changed {
             WriteTrace.failure(issue)
             guard ContinuousClock.now < deadline else { throw issue }

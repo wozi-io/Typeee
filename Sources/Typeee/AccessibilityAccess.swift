@@ -347,6 +347,10 @@ enum RangeText {
         let readLimit: Int?
         let selection: NSRange
         let hidden: HiddenText?
+        /// AXNumberOfCharacters, when it agrees with `value`.
+        var count: Int? = nil
+        /// Whether `value` was read by range because AXValue disagreed with it.
+        var byRange = false
     }
 
     /// Picks the text `range` counts in: AXValue as always, or the field read by range when the
@@ -382,7 +386,8 @@ enum RangeText {
         }
         let text = try complete(value)
         guard let problem = disagreement(text.value, range: range, selected: selected) else {
-            return Contents(value: text.value, readLimit: text.readLimit, selection: range, hidden: unread)
+            return Contents(value: text.value, readLimit: text.readLimit, selection: range, hidden: unread,
+                            count: readable == text.value.utf16.count ? readable : nil)
         }
         // A clipped value was already completed by range, and without a count there's nothing to read.
         guard let readable, text.readLimit == nil, let full = try stored(readable) else { throw error(for: problem) }
@@ -416,7 +421,8 @@ enum RangeText {
                 WriteTrace.detail(.hiddenText, .field(stored.utf16.count), .range(span), .selection(inSelection), .shown(check))
             }
         }
-        return Contents(value: stored, readLimit: AccessibilityText.rangeLimit, selection: range, hidden: hidden)
+        return Contents(value: stored, readLimit: AccessibilityText.rangeLimit, selection: range, hidden: hidden,
+                        count: stored.utf16.count, byRange: true)
     }
 
     @MainActor
@@ -432,6 +438,48 @@ enum RangeText {
             WriteTrace.note(.inconsistentSelection)
             return .changed
         }
+    }
+}
+
+/// Fields Typeee rechecks by their length and the text around an edit instead of their whole
+/// value. Notes rebuilds AXValue from what it shows on every read, and a field read by range has
+/// an AXValue that disagrees with its ranges. Either way AXNumberOfCharacters has to agree with
+/// the text, because a local check compares it.
+@MainActor
+enum LocalCheck {
+    static let notes = "com.apple.Notes"
+    /// The Notes probe turns this off to compare with whole-value checks.
+    static var enabled = true
+
+    static func applies(to bundleIdentifier: String, _ contents: RangeText.Contents) -> Bool {
+        guard enabled, let count = contents.count, count == contents.value.utf16.count else { return false }
+        return bundleIdentifier == notes || contents.byRange
+    }
+}
+
+/// Where Typeee writes with AXSelectedText instead of pasting, which leaves the clipboard alone.
+/// The writer is chosen before anything is sent. A failed write never falls back to a paste,
+/// because the first one may still land. Off until a live check shows that in Notes the write
+/// reaches the note itself, survives reopening, and undoes in one step.
+@MainActor
+enum DirectWrite {
+    static let preferenceKey = "WriteNotesDirectly"
+
+    static func chosen(for bundleIdentifier: String, element: AXUIElement,
+                       selectionMode: AccessibilitySelectionMode) -> Bool {
+        guard selectionMode == .range, bundleIdentifier == LocalCheck.notes,
+              preferences.bool(forKey: preferenceKey) else { return false }
+        var settable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success
+            && settable.boolValue
+    }
+
+    private static var preferences: UserDefaults {
+        #if TYPEEE_DISTRIBUTION
+        AppModel.defaultPreferences
+        #else
+        .standard
+        #endif
     }
 }
 
@@ -529,10 +577,14 @@ enum AccessibilityPolicy {
 @MainActor
 struct SystemAccessibilityAccess: AccessibilityAccess {
     private let allowedApplication: NSRunningApplication?
+    private let pastes: Bool
 
-    /// The integration test pins the adapter to its disposable host process.
-    init(only application: NSRunningApplication? = nil) {
+    /// The integration test pins the adapter to its disposable host process. A pinned adapter
+    /// writes with AXSelectedText unless `pastes`, which the Notes probe sets to test the paste
+    /// Typeee really uses.
+    init(only application: NSRunningApplication? = nil, pastes: Bool = false) {
         allowedApplication = application
+        self.pastes = pastes
     }
 
     func readForCapture() throws -> AccessibilityField { try read(capturing: true) }
@@ -576,6 +628,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         let range: NSRange
         let readLimit: Int?
         var hidden: HiddenText?
+        var checksLocally = false
         switch selectionMode {
         case .range:
             let contents = try request.contents(of: element, only: allowedApplication, trace: capturing)
@@ -583,6 +636,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             range = contents.selection
             readLimit = contents.readLimit
             hidden = contents.hidden
+            checksLocally = LocalCheck.applies(to: identifier, contents)
         case .textMarkers:
             let contents = try request.markerContents(of: element)
             value = contents.text
@@ -593,9 +647,24 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         guard request.remaining > 0 else { throw EditorError.unreadable }
         guard ForegroundApplication.currentPID == pid,
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
+        // Decided at capture only. Later reads keep the captured choice.
+        let writesDirectly = capturing && allowedApplication == nil
+            && DirectWrite.chosen(for: identifier, element: element, selectionMode: selectionMode)
         return AccessibilityField(pid: pid, bundleIdentifier: identifier, element: element,
                                   frame: frame, value: value, selection: range,
-                                  readLimit: readLimit, selectionMode: selectionMode, hidden: hidden)
+                                  readLimit: readLimit, selectionMode: selectionMode, hidden: hidden,
+                                  checksLocally: checksLocally, writesDirectly: writesDirectly)
+    }
+
+    func readAround(_ window: (Int) -> NSRange?, within duration: Duration) throws -> FieldReading {
+        let parts = duration.components
+        let request = Request(budget: min(0.5, Double(parts.seconds) + Double(parts.attoseconds) / 1e18))
+        let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
+        let reading = try request.around(element, pid: pid, identifier: identifier, window: window)
+        guard request.remaining > 0 else { throw EditorError.unreadable }
+        guard ForegroundApplication.currentPID == pid,
+              !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
+        return reading
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
@@ -603,17 +672,25 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         case .range:
             var span = CFRange(location: range.location, length: range.length)
             guard let value = AXValueCreate(.cfRange, &span) else { throw EditorError.rejected }
-            try set(kAXSelectedTextRangeAttribute, value: value, in: field)
+            try set(kAXSelectedTextRangeAttribute, value: value, in: field, around: range)
         case .textMarkers:
             try selectMarkers(range, in: field)
         }
     }
 
     func replaceSelection(with text: String, in field: AccessibilityField) throws -> PasteboardLease? {
-        // The cross-process smoke test is pinned to its own disposable host.
-        // It must never touch the user's clipboard or send keyboard events.
-        if allowedApplication != nil {
-            try set(kAXSelectedTextAttribute, value: text as CFString, in: field)
+        // The cross-process smoke test is pinned to its own disposable host. Unless the Notes
+        // probe asks to paste, it must never touch the user's clipboard or send keyboard events.
+        if allowedApplication != nil && !pastes {
+            try set(kAXSelectedTextAttribute, value: text as CFString, in: field, around: field.selection)
+            return nil
+        }
+        if allowedApplication == nil, field.writesDirectly {
+            WriteTrace.note(.directWrite)
+            guard field.selection.length > 0, PasteAction.inputIsClear(pid: field.pid) else {
+                throw EditorError.cancelled
+            }
+            try set(kAXSelectedTextAttribute, value: text as CFString, in: field, around: field.selection)
             return nil
         }
         guard field.selection.length > 0, PasteAction.inputIsClear(pid: field.pid) else {
@@ -626,7 +703,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             WriteTrace.note(.noPaste)
             throw EditorError.rejected
         }
-        try field.check(read())
+        try field.check(using: self, around: field.selection)
         guard PasteAction.inputIsClear(pid: field.pid) else { throw EditorError.cancelled }
         let lease: PasteboardLease
         do {
@@ -648,7 +725,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             throw EditorError.rejected
         }
         do {
-            try field.check(read())
+            try field.check(using: self, around: field.selection)
             try Task.checkCancellation()
             guard lease.isCurrent, PasteAction.inputIsClear(pid: field.pid) else { throw EditorError.cancelled }
             if let action {
@@ -667,25 +744,30 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         }
     }
 
-    private func set(_ key: String, value: CFTypeRef, in field: AccessibilityField) throws {
+    /// A field that checks locally is rechecked around `focus` and its selection.
+    private func set(_ key: String, value: CFTypeRef, in field: AccessibilityField, around focus: NSRange) throws {
         let request = Request()
         let (pid, identifier, element) = try request.focusedField(only: allowedApplication)
         guard pid == field.pid, identifier == field.bundleIdentifier, CFEqual(field.element, element) else {
             throw EditorError.cancelled
         }
-        let current = try request.contents(of: element, only: allowedApplication)
-        guard current.selection == field.selection, current.value.utf8.elementsEqual(field.value.utf8) else {
-            throw EditorError.changed
+        if field.checksLocally {
+            let around = [(text: field.value, focus: NSUnionRange(focus, field.selection))]
+            try field.check(request.around(element, pid: pid, identifier: identifier, window: FieldReading.picking(around)))
+        } else {
+            let current = try request.contents(of: element, only: allowedApplication)
+            guard current.selection == field.selection, current.value.utf8.elementsEqual(field.value.utf8) else {
+                throw EditorError.changed
+            }
         }
         guard ForegroundApplication.currentPID == pid,
               !IsSecureEventInputEnabled() else { throw EditorError.cancelled }
         try request.limitTimeout(on: element)
         let result = AXUIElementSetAttributeValue(element, key as CFString, value)
         WriteTrace.note(key == kAXSelectedTextAttribute ? .axWrite : .axSelect, status: result)
-        if result == .cannotComplete && key == kAXSelectedTextAttribute {
-            // The write may have landed. Proceed to read-only verification.
-            return
-        }
+        // A text write may have landed whatever the call answers. Only reading the field
+        // back can tell, so never report it as not written from here.
+        if key == kAXSelectedTextAttribute { return }
         guard result == .success else { throw EditorError.rejected }
     }
 
@@ -1079,6 +1161,33 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                     }
                 },
                 shown: { try? attributedString(for: $0, of: element) })
+        }
+
+        /// The selection, the length and the text in the range `window` picks for that length,
+        /// without AXValue. Notes builds that from what it shows, which costs a whole note.
+        func around(_ element: AXUIElement, pid: pid_t, identifier: String,
+                    window: (Int) -> NSRange?) throws -> FieldReading {
+            guard !IsSecureEventInputEnabled() else { throw EditorError.secure }
+            if let ranges = try attribute(kAXSelectedTextRangesAttribute, of: element) as? [Any], ranges.count > 1 {
+                WriteTrace.detail(.multipleSelections, .attempt(ranges.count))
+                throw EditorError.unsupported
+            }
+            let range = try selection(of: element)
+            guard let count = try attribute(kAXNumberOfCharactersAttribute, of: element) as? Int, count >= 0 else {
+                WriteTrace.note(.invalidValue)
+                throw EditorError.unreadable
+            }
+            var seen = FieldReading.Seen.skipped
+            if let span = window(count), span.location >= 0, span.length >= 0, NSMaxRange(span) <= count {
+                let text = span.length == 0 ? "" : try string(for: span, of: element)
+                guard let text, text.utf16.count == span.length else {
+                    WriteTrace.note(.invalidValue)
+                    throw EditorError.unreadable
+                }
+                seen = .part(span, text)
+            }
+            return FieldReading(pid: pid, bundleIdentifier: identifier, element: element, selectionMode: .range,
+                                selection: range, count: count, seen: seen)
         }
 
         private func attributedString(for range: NSRange, of element: AXUIElement) throws -> String? {

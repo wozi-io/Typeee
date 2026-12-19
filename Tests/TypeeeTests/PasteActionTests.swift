@@ -55,12 +55,46 @@ private final class DelayedPasteField: AccessibilityAccess {
 
 @MainActor
 struct PasteActionTests {
-    @Test func requiresExactPasteCommand() {
-        #expect(PasteAction.matches(title: "Paste", key: "V", modifiers: 0, enabled: true))
-        #expect(!PasteAction.matches(title: "Paste and Go", key: "v", modifiers: 0, enabled: true))
-        #expect(!PasteAction.matches(title: "Paste", key: "v", modifiers: 1, enabled: true))
-        #expect(!PasteAction.matches(title: "Paste", key: "V", modifiers: 0, enabled: false))
-        #expect(!PasteAction.matches(title: "Paste", key: nil, modifiers: 0, enabled: true))
+    @Test func findsPasteByItsShortcutInAnyLanguage() {
+        typealias Entry = PasteAction.MenuEntry
+        #expect(PasteAction.isCommandV(key: "v", modifiers: 0))
+        #expect(!PasteAction.isCommandV(key: "V", modifiers: 1))
+        #expect(!PasteAction.isCommandV(key: nil, modifiers: 0))
+        let file = [Entry(title: "New", key: "N", modifiers: 0), Entry(title: "Save", key: "S", modifiers: 0)]
+        func edit(_ paste: String, _ style: String) -> [Entry] {
+            [Entry(title: "Undo", key: "Z", modifiers: 0), Entry(title: nil), Entry(title: "Cut", key: "X", modifiers: 0),
+             Entry(title: "Copy", key: "C", modifiers: 0), Entry(title: paste, key: "V", modifiers: 0),
+             Entry(title: style, key: "V", modifiers: 3)]
+        }
+        #expect(PasteAction.choose([file, edit("Paste", "Paste and Match Style")]) == .item(menu: 1, index: 4))
+        #expect(PasteAction.choose([file, edit("Einsetzen", "Einsetzen und Stil anpassen")]) == .item(menu: 1, index: 4))
+        #expect(PasteAction.choose([file, edit("ペースト", "ペーストしてスタイルを合わせる")]) == .item(menu: 1, index: 4))
+
+        // A user remapped Paste in English. Command-V now does something else.
+        var remapped = edit("Paste", "Paste and Match Style")
+        remapped[4].modifiers = 6
+        remapped[5].modifiers = 0
+        #expect(PasteAction.choose([file, remapped]) == .unsafe)
+        // Disabled until the clipboard has text: the shortcut is still safe.
+        var disabled = edit("Coller", "Coller et adapter le style")
+        disabled[4].enabled = false
+        #expect(PasteAction.choose([file, disabled]) == .shortcut)
+        // An Edit menu without Command-V.
+        var missing = edit("Coller", "Coller et adapter le style")
+        missing.remove(at: 4)
+        #expect(PasteAction.choose([file, missing]) == .unsafe)
+        // No menus, or none that edit text.
+        #expect(PasteAction.choose([]) == .shortcut)
+        #expect(PasteAction.choose([file]) == .shortcut)
+        // Another menu also uses Command-V: keep the one beside Cut and Copy.
+        let view = [Entry(title: "Vista", key: "V", modifiers: 0)]
+        #expect(PasteAction.choose([file, view, edit("Pegar", "Pegar con el mismo estilo")]) == .item(menu: 2, index: 4))
+        // An Edit menu without Command-V never lends the shortcut to another menu's command.
+        #expect(PasteAction.choose([file, view, missing]) == .unsafe)
+        // Two Command-V items beside Cut and Copy are ambiguous.
+        var twice = edit("Paste", "Paste and Go")
+        twice[5].modifiers = 0
+        #expect(PasteAction.choose([file, twice]) == .unsafe)
     }
 
     @Test(arguments: ["com.apple.TextEdit", "com.apple.MobileSMS", "com.apple.iChat", "sh.paseo.desktop",

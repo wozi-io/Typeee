@@ -1,8 +1,10 @@
 #!/bin/sh
 # Opt-in live check of Typeee's Accessibility code against Apple Notes. It makes two throwaway
 # notes in a folder of its own and deletes them afterwards. Writes never use the clipboard or
-# the keyboard. Unlock the screen first. The first run asks for Accessibility and for control of
-# Notes. `sh scripts/test-notes.sh --apps` lists how each running app answers instead.
+# the keyboard, unless `--paste` asks for Typeee's real paste, which saves the clipboard and
+# restores it after each write. `--whole` rechecks the whole note on every read, as Typeee did
+# before local checks. Unlock the screen first. The first run asks for Accessibility and for
+# control of Notes. `sh scripts/test-notes.sh --apps` lists how each running app answers instead.
 # Sign with TYPEEE_LOCAL_SIGN_IDENTITY to keep the permission across rebuilds.
 set -eu
 cd "$(dirname "$0")/.."

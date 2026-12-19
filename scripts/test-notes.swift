@@ -12,7 +12,10 @@ private struct ProbeError: Error, CustomStringConvertible {
 
 /// Opt-in live check of Typeee's Accessibility code against Apple Notes. It makes two throwaway
 /// notes in a folder of its own, drives only those, and deletes them. Writes use AXSelectedText,
-/// never the clipboard or the keyboard. Any text it prints comes from its own notes.
+/// never the clipboard or the keyboard, unless `--paste` asks for the paste Typeee really uses.
+/// That saves the clipboard first and restores it after each write. `--whole` rechecks the whole
+/// note on every read, the way Typeee did before local checks, to compare the two.
+/// Any text it prints comes from its own notes.
 /// `--apps` instead lists how each running app answers, with no text at all.
 @MainActor
 @main
@@ -94,7 +97,11 @@ private enum NotesProbe {
             throw ProbeError("Notes isn't running")
         }
         let app = AXUIElementCreateApplication(notes.processIdentifier)
-        let editor = AccessibilityEditor(access: SystemAccessibilityAccess(only: notes))
+        let pastes = CommandLine.arguments.contains("--paste")
+        if CommandLine.arguments.contains("--whole") { LocalCheck.enabled = false }
+        info("Writes \(pastes ? "by pasting, as Typeee does" : "with AXSelectedText"), "
+             + "rechecks \(LocalCheck.enabled ? "around each edit" : "the whole note")")
+        let editor = AccessibilityEditor(access: SystemAccessibilityAccess(only: notes, pastes: pastes))
         let scratch = FileManager.default.temporaryDirectory.appending(path: "TypeeeNotesProbe-\(UUID().uuidString)")
         let log = ReplacementLog(directory: scratch)
         editor.debugLog = log
@@ -102,6 +109,7 @@ private enum NotesProbe {
 
         let body = try await show(ids[0], marker: "Typeee probe", in: app, pid: notes.processIdentifier)
         try await attachments(body, editor: editor)
+        try await nativeUndo(body, app: app, editor: editor)
         try await collapsedSection(body, app: app, editor: editor)
         if ids.count > 1 {
             let mathBody = try await show(ids[1], marker: "Typeee probe math", in: app, pid: notes.processIdentifier)
@@ -127,6 +135,7 @@ private enum NotesProbe {
         let after = try await editor.replace(target, with: fixed)
         let written = try stored(body)
         check(written.contains(fixed), "Writes the fix around the attachment")
+        check(try savedText().contains("Look at the photo"), "Notes keeps the fix in the note itself, not just on screen")
         let survived = try attachmentCount()
         check(survived == attachments, "The attachment survives the fix")
         _ = try await editor.replace(after, with: line)
@@ -147,6 +156,27 @@ private enum NotesProbe {
         _ = try await editor.replace(done, with: original)
         let restored = try stored(body)
         check(restored == original, "Undo restores the whole note")
+    }
+
+    /// A fix Notes saved and can take back with its own Undo, in one step.
+    static func nativeUndo(_ body: AXUIElement, app: AXUIElement, editor: AccessibilityEditor) async throws {
+        let before = try stored(body)
+        let chart = (before as NSString).range(of: "teh chart")
+        guard chart.location != NSNotFound else {
+            info("SKIP Notes Undo: the note has no \"teh chart\"")
+            return
+        }
+        try await select(body, NSRange(location: chart.location, length: 3))
+        let word = try await traced { try editor.capture() }
+        _ = try await editor.replace(word, with: "the")
+        check(try stored(body).contains("the chart."), "Fixes one word for the Notes Undo check")
+        check(try savedText().contains("the chart."), "Notes saves that fix in the note")
+        guard pressUndo(in: app) else {
+            check(false, "Notes offers Edit > Undo after the fix")
+            return
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        check(try stored(body) == before, "One Notes Undo puts back the text from before the fix")
     }
 
     static func collapsedSection(_ body: AXUIElement, app: AXUIElement, editor: AccessibilityEditor) async throws {
@@ -321,6 +351,23 @@ private enum NotesProbe {
         return false
     }
 
+    /// Presses Notes' Undo command, found by its Command-Z shortcut and English title.
+    static func pressUndo(in app: AXUIElement) -> Bool {
+        guard let bar = attribute(app, kAXMenuBarAttribute) else { return false }
+        var queue = [bar as! AXUIElement]
+        while !queue.isEmpty {
+            let node = queue.removeFirst()
+            if (attribute(node, kAXTitleAttribute) as? String)?.hasPrefix("Undo") == true,
+               (attribute(node, kAXMenuItemCmdCharAttribute) as? String)?.uppercased() == "Z",
+               (attribute(node, kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue == 0,
+               attribute(node, kAXEnabledAttribute) as? Bool == true {
+                return AXUIElementPerformAction(node, kAXPressAction as CFString) == .success
+            }
+            queue += (attribute(node, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+        }
+        return false
+    }
+
     // MARK: Setup
 
     static func script(_ source: String) throws -> String {
@@ -329,6 +376,11 @@ private enum NotesProbe {
             throw ProbeError("AppleScript failed: \(error?[NSAppleScript.errorMessage] ?? "unknown"). Allow TypeeeNotesProbe to control Notes.")
         }
         return result.stringValue ?? ""
+    }
+
+    /// The note as Notes saved it, read through AppleScript instead of Accessibility.
+    static func savedText() throws -> String {
+        try script("tell application \"Notes\" to get plaintext of note id \"\(mainNote)\"")
     }
 
     static func attachmentCount() throws -> Int {
