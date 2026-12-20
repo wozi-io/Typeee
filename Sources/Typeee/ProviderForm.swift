@@ -139,7 +139,7 @@ struct ProviderForm: View {
     private var setupForm: some View {
         VStack(alignment: .leading, spacing: 0) {
             SetupHeader(title: SetupHeader.title(for: .provider),
-                        subtitle: AppModel.canRunLocalModel
+                        subtitle: model.localBlocker == nil
                             ? "This AI corrects your text.\nThe built-in model needs no account or API key."
                             : "This AI corrects your text.\nNo API key? Choose Apple Foundation Models.")
                 .frame(maxWidth: .infinity)

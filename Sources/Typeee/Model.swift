@@ -233,6 +233,8 @@ final class AppModel {
     @ObservationIgnored let localStore: LocalModelStore
     @ObservationIgnored let localModel: LocalModel
     @ObservationIgnored let localRuntime: LocalRuntime
+    /// Something only a different Mac can fix. A missing download isn't one.
+    @ObservationIgnored let localBlocker: LocalModelIssue?
     /// Tests serve the downloads locally. Nil uses the network.
     @ObservationIgnored let localDownloads: URLSessionConfiguration?
 
@@ -285,8 +287,10 @@ final class AppModel {
             ? .installed : .missing
         self.preferences = preferences
         self.credentials = credentials
+        let canRunLocal = localReady()
+        localBlocker = canRunLocal ? nil : (LocalModel.hardwareIssue() ?? .memory)
         let choice = Preset(rawValue: preferences.string(forKey: "preset") ?? "")
-            ?? (localReady() ? .local : appleReady() ? .foundationModels : .openAI)
+            ?? (canRunLocal ? .local : appleReady() ? .foundationModels : .openAI)
         let saved = preferences.data(forKey: "provider").flatMap {
             try? JSONDecoder().decode(ProviderSettings.self, from: $0)
         } ?? choice.defaults

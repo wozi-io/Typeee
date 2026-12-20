@@ -28,9 +28,6 @@ extension AppModel {
     /// runtime and the model, so the app itself stays small.
     static var canRunLocalModel: Bool { LocalModel.hardwareIssue() == nil }
 
-    /// Something only a different Mac can fix. A missing download isn't one.
-    var localBlocker: LocalModelIssue? { LocalModel.hardwareIssue() }
-
     var localInstalled: Bool { localStore.isRuntimeInstalled(localRuntime) && localStore.isInstalled(localModel) }
 
     /// What Download fetches now: the 11 MB runtime and the model, minus whatever is already here.

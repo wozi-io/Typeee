@@ -152,7 +152,10 @@ struct SetupTests {
         #expect(fresh.provider == Preset.local.defaults)
         #expect(fresh.provider.kind == .local && fresh.provider.identity == "local:on-device")
         #expect(fresh.localDownload == .missing)
-        #expect(open(apple: true, local: false).preset == .foundationModels)
+        #expect(fresh.localBlocker == nil)
+        let unsupported = open(apple: true, local: false)
+        #expect(unsupported.preset == .foundationModels)
+        #expect(unsupported.localBlocker != nil)
         // Someone who already chose a provider keeps it after the update.
         try open(apple: true, local: false).connect(Self.openAI, preset: .openAI, key: "key")
         #expect(open(apple: true, local: true).preset == .openAI)
