@@ -8,12 +8,13 @@ enum EditorHost: String {
     case mail = "mail"
     case weChat = "wechat"
     case grokBot = "grokbot"
-    case messages, codex, paseo, standard
+    case messages, notes, codex, paseo, standard
 
     init(_ identifier: String) {
         switch identifier.lowercased() {
         case "com.apple.textedit": self = .textEdit
         case "com.apple.mail": self = .mail
+        case "com.apple.notes": self = .notes
         case "com.apple.mobilesms", "com.apple.ichat": self = .messages
         case "com.openai.codex": self = .codex
         case "sh.paseo.desktop": self = .paseo

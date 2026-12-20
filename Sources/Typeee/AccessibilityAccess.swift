@@ -115,6 +115,12 @@ enum AttributeReadback {
         return (.success, slot)
     }
 
+    // Notes 4.13 advertises AXDescription for the document but can return .failure
+    // for both reads. Only the focused note body has this exception, never its parents.
+    static func isNotesBody(host: EditorHost, level: Int, role: String?, identifier: String?) -> Bool {
+        host == .notes && level == 0 && role == kAXTextAreaRole && identifier?.hasPrefix("Note[id=") == true
+    }
+
     static let optionalKeys: Set<String> = [
         kAXSubroleAttribute, kAXSelectedTextRangesAttribute, kAXIsEditableAttribute,
         kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXDOMIdentifierAttribute,
@@ -970,11 +976,13 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                         return element
                     }
                 }
+                let identifier = try attribute(kAXIdentifierAttribute, of: node) as? String
+                let notesBody = AttributeReadback.isNotesBody(host: host, level: level, role: role, identifier: identifier)
                 let labels = try [
                     role, subrole,
                     attribute(kAXRoleDescriptionAttribute, of: node) as? String,
-                    attribute(kAXDescriptionAttribute, of: node) as? String,
-                    attribute(kAXIdentifierAttribute, of: node) as? String,
+                    attribute(kAXDescriptionAttribute, of: node, notesBody: notesBody) as? String,
+                    identifier,
                 ]
                 try AccessibilityPolicy.checkMetadata(labels)
                 if level == 0 {
@@ -1348,7 +1356,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             }
         }
 
-        func attribute(_ key: String, of element: AXUIElement) throws -> CFTypeRef? {
+        func attribute(_ key: String, of element: AXUIElement, notesBody: Bool = false) throws -> CFTypeRef? {
             try limitTimeout(on: element)
             var result: CFTypeRef?
             var status = AXUIElementCopyAttributeValue(element, key as CFString, &result)
@@ -1386,6 +1394,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                     (status, result) = AttributeReadback.decode(values as? [AnyObject])
                 }
                 WriteTrace.note(.axAlternate, status: status)
+                if status == .failure && notesBody && key == kAXDescriptionAttribute { return nil }
                 if status == .failure && AttributeReadback.optionalKeys.contains(key) {
                     try limitTimeout(on: element)
                     var names: CFArray?

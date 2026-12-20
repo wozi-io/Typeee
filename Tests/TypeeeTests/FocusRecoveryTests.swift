@@ -46,6 +46,21 @@ struct FocusRecoveryTests {
         #expect(recovered.1 === range)
     }
 
+    @Test func onlyTheFocusedAppleNotesDocumentCanLackItsAdvertisedDescription() {
+        func matches(_ bundle: String = "com.apple.Notes", level: Int = 0,
+                     role: String = kAXTextAreaRole, identifier: String? = "Note[id=123]") -> Bool {
+            AttributeReadback.isNotesBody(host: EditorHost(bundle), level: level, role: role, identifier: identifier)
+        }
+        #expect(matches())
+        #expect(!matches("com.apple.Notes.fake"))
+        #expect(!matches("com.apple.TextEdit"))
+        #expect(!matches(level: 1))
+        #expect(!matches(role: kAXTextFieldRole))
+        #expect(!matches(identifier: nil))
+        #expect(!matches(identifier: "Folder[id=123]"))
+        #expect(!AttributeReadback.optionalKeys.contains(kAXDescriptionAttribute))
+    }
+
     @Test func optionalAttributesNeedExplicitEvidenceOfAbsence() {
         let listed = [kAXRoleAttribute, kAXSubroleAttribute]
         #expect(!AttributeReadback.unlistedOptional(kAXRoleAttribute, supported: []))
