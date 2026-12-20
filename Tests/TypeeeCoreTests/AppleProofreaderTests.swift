@@ -45,13 +45,16 @@ private func localClient(
 @Test func appleUsesInstructionsHintsAndSharedGuards() async throws {
     var settings = appleSettings()
     settings.instructions = "Keep contractions."
+    let expectedPrompt = settings.prompt
     let client = localClient { input in
         #expect(!input.learning)
-        #expect(input.content == "<text>  ask typee at 5\n</text>")
-        #expect(input.rules.contains("Known words: Typeee"))
+        #expect(input.rules == expectedPrompt)
         #expect(input.rules.contains("Keep contractions."))
+        #expect(!input.rules.contains("Known words:"))
         #expect(!input.rules.contains("Secret123"))
         #expect(!input.rules.contains("<names>"))
+        #expect(input.content.contains("Known words: Typeee"))
+        #expect(input.content.hasSuffix("\n\n<text>  ask typee at 5\n</text>"))
         return ("<text>Ask Typeee at 5.</text>", [])
     }
     let fixed = try await client.correct(

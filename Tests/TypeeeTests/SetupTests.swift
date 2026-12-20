@@ -14,10 +14,17 @@ final class SetupWindow {
     private let suite = "Typeee.SetupTests." + UUID().uuidString
     private let defaults: UserDefaults
 
-    init(appleReady: Bool = false, keys: any CredentialStore = SetupKeys(), appearance: NSAppearance? = nil) throws {
+    init(appleReady: Bool = false, keys: any CredentialStore = SetupKeys(), appearance: NSAppearance? = nil,
+         localReady: Bool = false, localStore: LocalModelStore? = nil, localModel: LocalModel = .standard,
+         localRuntime: LocalRuntime = .pinned, localDownloads: URLSessionConfiguration? = nil) throws {
         _ = NSApplication.shared
         defaults = try #require(UserDefaults(suiteName: suite))
-        model = AppModel(preferences: defaults, credentials: keys, appleReady: appleReady)
+        // Never touch the real Application Support folder from a test.
+        let store = localStore ?? LocalModelStore(root: FileManager.default.temporaryDirectory
+            .appending(component: "TypeeeModels-" + UUID().uuidString))
+        model = AppModel(preferences: defaults, credentials: keys, appleReady: appleReady, localReady: localReady,
+                         localStore: store, localModel: localModel, localRuntime: localRuntime,
+                         localDownloads: localDownloads)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 460),
                           styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -32,6 +39,7 @@ final class SetupWindow {
         // Return presses the main button, which would otherwise open System Settings on this Mac.
         model.askForAccess = { [weak self] _ in self?.accessRequests += 1 }
         model.sendSample = { _, _, _ in throw ProviderError.offline }
+        model.warmLocalModel = {}
         model.relaunch = nil
     }
 
@@ -118,7 +126,7 @@ struct SetupTests {
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         func open(_ ready: Bool) -> AppModel {
-            AppModel(preferences: defaults, credentials: SetupKeys(), appleReady: ready)
+            AppModel(preferences: defaults, credentials: SetupKeys(), appleReady: ready, localReady: false)
         }
         #expect(open(true).preset == .foundationModels)
         #expect(open(true).provider == Preset.foundationModels.defaults)
@@ -127,6 +135,56 @@ struct SetupTests {
         try open(false).connect(Self.openAI, preset: .openAI, key: "key")
         #expect(open(true).preset == .openAI)
         #expect(open(true).provider == Self.openAI)
+    }
+
+    @Test func newInstallStartsWithTheBuiltInModelWhenThisMacCanRunIt() throws {
+        let name = "Typeee.SetupTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let models = FileManager.default.temporaryDirectory.appending(component: "TypeeeModels-" + UUID().uuidString)
+        func open(apple: Bool, local: Bool) -> AppModel {
+            AppModel(preferences: defaults, credentials: SetupKeys(), appleReady: apple, localReady: local,
+                     localStore: LocalModelStore(root: models))
+        }
+        // The built-in model wins over Apple's, even before its download.
+        let fresh = open(apple: true, local: true)
+        #expect(fresh.preset == .local)
+        #expect(fresh.provider == Preset.local.defaults)
+        #expect(fresh.provider.kind == .local && fresh.provider.identity == "local:on-device")
+        #expect(fresh.localDownload == .missing)
+        #expect(open(apple: true, local: false).preset == .foundationModels)
+        // Someone who already chose a provider keeps it after the update.
+        try open(apple: true, local: false).connect(Self.openAI, preset: .openAI, key: "key")
+        #expect(open(apple: true, local: true).preset == .openAI)
+        #expect(open(apple: true, local: true).provider == Self.openAI)
+    }
+
+    @Test func builtInModelDownloadsDuringSetupThenTestsThenContinues() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: "TypeeeModels-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalModelStore(root: root)
+        let setup = try SetupWindow(localReady: true, localStore: store, localModel: SetupDownloads.model,
+                                    localRuntime: SetupDownloads.runtime, localDownloads: SetupDownloads.configuration)
+        defer { setup.close() }
+        var samples = 0
+        setup.model.sendSample = { _, settings, key in
+            #expect(settings.kind == .local && key.isEmpty)
+            samples += 1
+            return "I received the message."
+        }
+        #expect(setup.model.preset == .local && setup.model.localDownload == .missing)
+        // The app ships without the runtime or the model. Download fetches both.
+        #expect(setup.model.localDownloadSize == ByteCountFormatter.string(
+            fromByteCount: SetupDownloads.runtime.bytes + SetupDownloads.model.bytes, countStyle: .file))
+        setup.model.receiveAccess(.working)
+        // Return starts the download. When both files check out, the sample runs without another press.
+        #expect(await setup.press(setup.pressReturn) { setup.model.localDownload == .installed })
+        #expect(await setup.wait { samples == 1 })
+        #expect(store.isRuntimeInstalled(SetupDownloads.runtime) && store.isInstalled(SetupDownloads.model))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(setup.model.stage == .provider)
+        #expect(await setup.press(setup.pressReturn) { setup.model.stage == .practice })
+        #expect(setup.model.provider.kind == .local && samples == 1)
     }
 
     @Test func eachStepTakesTheKeyboardAndChangeProviderKeepsTheKey() async throws {
@@ -241,4 +299,65 @@ struct SetupTests {
             }
         }
     }
+}
+
+/// Serves a tiny runtime archive and model so setup's download runs without the network.
+final class SetupDownloads: URLProtocol {
+    static let modelBody = Data("hello".utf8)
+
+    static let archive: Data = {
+        let work = FileManager.default.temporaryDirectory.appending(component: "TypeeeSetupRuntime-" + UUID().uuidString)
+        let folder = work.appending(component: "llama-setup")
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try! Data("#!/bin/sh\n".utf8).write(to: folder.appending(component: "llama-server"))
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.appending(component: "llama-server").path)
+        try! Data("MIT".utf8).write(to: folder.appending(component: "LICENSE"))
+        let tar = Process()
+        tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        tar.arguments = ["-czf", work.appending(component: "r.tar.gz").path, "-C", work.path, "llama-setup"]
+        try! tar.run()
+        tar.waitUntilExit()
+        defer { try? FileManager.default.removeItem(at: work) }
+        return try! Data(contentsOf: work.appending(component: "r.tar.gz"))
+    }()
+
+    static func sha256(_ data: Data) -> String {
+        let task = Process(), input = Pipe(), output = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/shasum")
+        task.arguments = ["-a", "256"]
+        task.standardInput = input
+        task.standardOutput = output
+        try! task.run()
+        input.fileHandleForWriting.write(data)
+        try! input.fileHandleForWriting.close()
+        task.waitUntilExit()
+        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .split(separator: " ").first.map(String.init) ?? ""
+    }
+
+    static let runtime = LocalRuntime(tag: "setup", url: URL(string: "https://setup.test/runtime.tar.gz")!,
+                                      bytes: Int64(archive.count), sha256: sha256(archive),
+                                      files: ["llama-server", "LICENSE"])
+    static let model = LocalModel(name: "Tiny", file: "tiny.gguf", url: URL(string: "https://setup.test/tiny.gguf")!,
+                                  bytes: Int64(modelBody.count), sha256: sha256(modelBody), context: 256)
+
+    static var configuration: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SetupDownloads.self]
+        return configuration
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == "setup.test" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let body = request.url?.path() == "/runtime.tar.gz" ? Self.archive : Self.modelBody
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Length": String(body.count)])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

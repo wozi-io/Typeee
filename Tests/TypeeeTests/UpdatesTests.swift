@@ -222,7 +222,8 @@ struct UpdatesTests {
         legacy.set(true, forKey: "learning")
         legacy.set(false, forKey: "dictionaryEnabled")
         legacy.set("Old", forKey: "preset")
-        let model = AppModel(preferences: current, appleReady: false)
+        // Neither on-device model, so the default doesn't depend on which Mac runs the test.
+        let model = AppModel(preferences: current, appleReady: false, localReady: false)
         #expect(!model.complete && model.stage == .permission)
         #expect(!model.learning && model.dictionaryEnabled && model.preset == .openAI)
         model.acceptPractice()

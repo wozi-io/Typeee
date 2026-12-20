@@ -204,6 +204,20 @@ func setupTestAndLiveFixAgreeOnAJSONReply(_ choice: String, usable: Bool) async 
     }
 }
 
+@Test func streamHandlesEmptyThoughtPrefixWithoutStallingPreviews() async throws {
+    let previews = Mutex<[String]>([])
+    let body = event(#"{"choices":[{"delta":{"content":"<|channel>th"}}]}"#)
+        + event(#"{"choices":[{"delta":{"content":"ought\n<channel|>"}}]}"#)
+        + event(#"{"choices":[{"delta":{"content":"Hello "}}]}"#)
+        + event(#"{"choices":[{"delta":{"content":"world!"}}]}"#)
+        + stop + done
+    let result = try await fixture(body).correct("helo world", settings: remote("http://127.0.0.1:8080/v1"), key: "") { text in
+        previews.withLock { $0.append(text) }
+    }
+    #expect(result == "Hello world!")
+    #expect(previews.withLock { $0 } == ["Hello ", "Hello world!"])
+}
+
 @Test func streamCancellationDuringPreviewPreventsReplacement() async {
     let task = Task {
         try await fixture(first + stop + done).correct("helo", settings: remote(), key: "test") { _ in

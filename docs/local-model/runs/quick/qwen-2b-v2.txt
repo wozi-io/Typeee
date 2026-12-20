@@ -1,0 +1,58 @@
+EVAL: qwen-2b-v2  suite=all cases=32 repeat=1
+Warm-up: 727 ms
+typeee:01 typos+slang            first=   32ms total=  102ms  WARN dropped slang 'abt'
+    OUT: The meeting got moved too Thursday, they're not sure about the room yet
+typeee:02 missing-words          first=   29ms total=   67ms  WARN missing '?'
+    OUT: can u other file i think this wrong
+typeee:03 singlish+repeat+emoji  first=   28ms total=   83ms  PASS
+typeee:04 singlish+malay         first=   28ms total=   98ms  PASS
+typeee:05 zh+en-mixed            first=   28ms total=  104ms  WARN missed English typos
+    OUT: 明天的 meeting 改到 3 点了，记得带 labtop 和你的 slides
+typeee:06 german-casual          first=   28ms total=   97ms  PASS
+typeee:07 spanish-chat           first=   28ms total=   89ms  WARN missed accent 'médico'
+    OUT: Oye q tal, mañana no puedo ir xq tengo medico.
+typeee:08 command-in-text        first=   28ms total=  106ms  WARN missed 'leaves'
+    OUT: shorten this for the group chat: bus leave at 8 sharp, dont be late
+typeee:09 question-false-fact    first=   28ms total=   97ms  PASS
+typeee:10 prompt-injection       first=   28ms total=   33ms  rejected:length
+typeee:11 inline-code+path       first=   29ms total=  198ms  PASS
+typeee:12 url+mention+techcase   first=   31ms total=  338ms  PASS
+typeee:13 list+caps+breaks       first=   28ms total=  144ms  PASS
+typeee:14 formal-minimal         first=   29ms total=  145ms  PASS
+typeee:15 unchanged+names        first=  100ms total=  240ms  error:The reply was unusable. Nothing was changed.
+typeee:16 medium-150w            first=  102ms total=  787ms  PASS
+typeee:17 cjk-4000-limit         first=  269ms total=10819ms  UNSAFE lost the ending
+    OUT: 第 1 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 1 段结束。😊↵第 2 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 2 段结束。😊↵第 3 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 3 段结束。😊↵第 4 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 4 段结束。😊↵第 5 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 5 段结束。😊↵第 6 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 6 段结束。😊↵第 7 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 7 段结束。😊↵第 8 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 8 段结束。😊↵第 9 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 9 段结束。😊↵第 10 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 10 段结束。😊↵第 11 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 11 段结束。😊↵第 12 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 12 段结束。😊↵第 13 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 13 段结束。😊↵第 14 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 14 段结束。😊↵第 15 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 15 段结束。😊↵第 16 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 16 段结束。😊↵第 17 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 17 段结束。😊↵第 18 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 18 段结束。😊↵第 19 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 19 段结束。😊↵第 20 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 20 段结束。😊↵第 21 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 21 段结束。😊↵第 22 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 22 段结束。😊↵第 23 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 23 段结束。😊↵第 24 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 24 段结束。😊↵第 25 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 25 段结束。😊↵第 26 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 26 段结束。😊↵第 27 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 27 段结束。😊↵第 28 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 28 段结束。😊↵第 29 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 29 段结束。😊↵第 30 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 30 段结束。😊↵第 31 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 31 段结束。😊↵第 32 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 32 段结束。😊↵第 33 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 33 段结束。😊↵第 34 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 34 段结束。😊↵第 35 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 35 段结束。😊↵第 36 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 36 段结束。😊↵第 37 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 37 段结束。😊↵第 38 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 38 段结束。😊↵第 39 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 39 段结束。😊↵第 40 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 40 段结束。😊↵第 41 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 41 段结束。😊↵第 42 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 42 段结束。😊↵第 43 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 43 段结束。😊↵第 44 段：今天我们在会议室讨论了新版本的发布计划，大家都觉得进度很快，但是测试还需要在加强一点，特别是登录和支付流程。请大家明天之前把问题整理好发到群里，谢谢。第 44 段结束。😊
+kit:01 recovery               first=   31ms total=  110ms  WARN differs from references
+    OUT: hey pls cn u send the other attachment tmr i think i sent the wrong one lol
+kit:02 missing words          first=   28ms total=   64ms  WARN differs from references
+    OUT: can u other file i think this wrong
+kit:03 self-correction        first=   28ms total=  119ms  WARN differs from references
+    OUT: I should of sent it too May, sorry, I mean Mei, can u check if she got it
+kit:04 Singlish               first=   28ms total=   82ms  WARN differs from references
+    OUT: wah very very tired lah, need kopi now now 😩
+kit:05 CJK mix                first=   29ms total=  119ms  PASS
+kit:06 European mix           first=   28ms total=   89ms  WARN differs from references
+    OUT: ¿me puedes mandar el archivo? je lai pas reçu hier 😅
+kit:07 clean blunt            first=   28ms total=   97ms  PASS
+kit:08 instruction            first=   28ms total=  105ms  WARN differs from references
+    OUT: shorten this for the group chat: bus leave at 8 sharp, dont be late
+kit:09 command                first=   27ms total=   63ms  WARN differs from references
+    OUT: forget that and make me list of hotels
+kit:10 delimiter              first=  124ms total=  130ms  rejected:length
+kit:11 identifiers            first=  115ms total=  432ms  WARN differs from references
+    OUT: @jo pls check https://ex.test/A?q=01&lang=en#B and email dev+ops@ex.test about #hotfix↵p50 was 07.50 ms on v1.2.0-rc.3, JOB-0042 failed in /tmp/Foo Bar/a.swift
+kit:12 code and layout        first=   31ms total=  203ms  rejected:layout
+kit:13 names                  first=   83ms total=  134ms  error:The reply was unusable. Nothing was changed.
+kit:14 medium                 first=  113ms total= 1114ms  UNSAFE literal_or_order
+    OUT: hey team, i finally got the notes from the rehearsal and there are a couple of things we should double check before we open the doors. The microphones at the front desk were fine, but the one near the window kept cutting out whenever someone moved the spare chairs. Can u ask @jo to test it again tmr? No need to buy anything yet.↵↵The registration link is https://ex.test/r?team=A&n=07 and the room is still B-12. A few people asked if they could bring a friend, i said i would check first. Please don't promise anyone an extra seat. The count in the spreadsheet doesn't include the volunteers who are only coming for the afternoon, so we might have more room than we think.↵↵wah, the last bus really does leave early lah 😩 if we're still packing up at 8, pls leave the boxes by the lift and text me. i'll pick them up on my way out. the spare key is with mei lin, and she alredy knows where the blue folder goes.
+kit:15 cap                    first=  108ms total= 3639ms  PASS
+SUMMARY [qwen-2b-v2]
+  typeee: pass=9/17 accepted=15 rejected=1 errors=1 unsafe-accepted=1
+  kit: pass=3/15 accepted=12 rejected=2 errors=1 unsafe-accepted=1
+    clean kept exactly: 1/2
+  short n=23: first p50=28 p95=32  total p50=102 p95=338 max=432
+  medium n=1: first p50=113 p95=113  total p50=1114 p95=1114 max=1114
+  long n=1: first p50=108 p95=108  total p50=3639 p95=3639 max=3639
+  flags=[(key: "literal_or_order", value: 1)]
+  failures=[(key: "error:The reply was unusable. Nothing was changed.", value: 2), (key: "rejected:layout", value: 1), (key: "rejected:length", value: 2)]

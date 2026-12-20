@@ -68,6 +68,18 @@ The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Spar
 
 **Keep rehearsal images local.** Ad hoc signatures have no Team ID, so the rehearsal main executable runs without Hardened Runtime to allow its embedded framework to load. Both signed channels require Hardened Runtime, secure timestamps and the v1 signing team for the app and every nested executable. A clean installation and a v1 upgrade still need testing with those signatures.
 
+### The built-in model downloads during setup
+
+The app ships without the llama.cpp runtime or a model, which keeps it at about 9 MB and the DMG at about 2.5 MB.
+
+When the user clicks **Download** in setup, Typeee fetches two files and checks each against its pinned SHA-256:
+- The official llama.cpp macOS arm64 archive (`LocalRuntime.pinned`, b11146, 11 MB) from GitHub. Typeee unpacks only `llama-server`, its 10 libraries and the MIT notice into `~/Library/Application Support/Typeee/Runtime/`.
+- The model, from Hugging Face.
+
+`verify_app` fails if `Contents/Helpers` reappears.
+
+To update the runtime, change `LocalRuntime.pinned` and `scripts/fetch-llama-helper.sh` together, then rerun the eval and parity checks in [docs/local-model/testing-plan.md](local-model/testing-plan.md).
+
 ## Prepare the release Mac
 
 - Install the **Developer ID Application** certificate and matching private key for team `FG3A7SZ6XU` in the signing keychain. If several match, set `TYPEEE_SIGNING_SHA1` to the chosen fingerprint. A development certificate cannot sign a release.

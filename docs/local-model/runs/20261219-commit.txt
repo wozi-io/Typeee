@@ -1,0 +1,30 @@
+9c6a8ba
+ M Sources/Typeee/AppDelegate.swift
+ M Sources/Typeee/FixController.swift
+ M Sources/Typeee/Model.swift
+ M Sources/Typeee/ProviderForm.swift
+ M Sources/Typeee/ReplacementLog.swift
+ M Sources/TypeeeCore/ProviderClient.swift
+ M Sources/TypeeeCore/ProviderReply.swift
+ M Sources/TypeeeCore/ProviderSettings.swift
+ M Sources/TypeeeCore/ProviderStream.swift
+ M Tests/TypeeeCoreTests/AppleProofreaderTests.swift
+ M Tests/TypeeeCoreTests/ProviderCLITests.swift
+ M Tests/TypeeeCoreTests/ProviderStreamTests.swift
+ M Tests/TypeeeCoreTests/ProviderTests.swift
+ M Tests/TypeeeTests/SetupTests.swift
+ M scripts/build-distribution.sh
+ M scripts/build-local.sh
+ M scripts/distribution-common.sh
+ M scripts/test-provider.py
+ M scripts/test-provider.sh
+?? Sources/Typeee/LocalModelSetup.swift
+?? Sources/TypeeeCore/LocalModel.swift
+?? Sources/TypeeeCore/LocalModelRuntime.swift
+?? Tests/TypeeeCoreTests/LocalModelTests.swift
+?? docs/local-model/
+?? scripts/eval-local.sh
+?? scripts/eval-local.swift
+?? scripts/eval/
+?? scripts/fetch-llama-helper.sh
+?? scripts/local-model.sh

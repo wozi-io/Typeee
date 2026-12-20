@@ -159,7 +159,7 @@ enum WriteTrace {
         case attempt(Int)
         case learning(Bool)
         case dictionary(Bool)
-        case openAI, bedrock, foundationModels, cli
+        case openAI, bedrock, foundationModels, cli, local
         case host(EditorHost)
         case status(AXError)
         case practice(Bool)
@@ -206,6 +206,7 @@ enum WriteTrace {
             case .bedrock: "protocol=bedrock"
             case .foundationModels: "protocol=foundation-models"
             case .cli: "protocol=cli"
+            case .local: "protocol=local-llama"
             case .host(let host): "adapter=" + host.rawValue
             case .status(let status): "axStatus=\(status.rawValue)"
             case .practice(let enabled): "practice=\(enabled)"

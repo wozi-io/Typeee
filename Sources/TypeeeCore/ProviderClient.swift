@@ -15,6 +15,15 @@ public enum UnsafeCheck: String, Sendable {
     case stars
     /// A word marked for the dictionary didn't survive.
     case dictionary
+    /// A fenced block, inline code or tag changed, moved, disappeared or appeared.
+    case code
+    /// Most of a non-Latin script disappeared, as when a model translates a Chinese clause to English.
+    case script
+    /// Too many of the original's words are missing, as when a model obeys a request in the text and
+    /// drops it.
+    case words
+    /// A name was swapped for another, or a word typed in capitals lost them.
+    case names
 }
 
 public enum ProviderError: LocalizedError, Equatable, Sendable {
@@ -24,6 +33,7 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
     case offline, timeout, unauthorized, noCredit, rateLimited, unknownModel, badRequest, server(Int)
     case unusableReply, unsafeReply(String, UnsafeCheck), redirect, network
     case onDevice(AppleModelIssue)
+    case localModel(LocalModelIssue)
     case cliMissing(ProviderCLI), cliFailed(ProviderCLI), cliSignIn(ProviderCLI)
 
     public var errorDescription: String? {
@@ -53,6 +63,7 @@ public enum ProviderError: LocalizedError, Equatable, Sendable {
         case .redirect: "The provider redirected the request. Check the base URL."
         case .network: "Couldn’t reach the provider. Check your connection and settings."
         case .onDevice(let issue): issue.rawValue
+        case .localModel(let issue): issue.rawValue
         case .cliMissing(let cli): "Couldn’t find \(cli.name) on your shell’s PATH. Install it, then run \(cli.loginCommand) in Terminal."
         case .cliSignIn(let cli): "Sign in with \(cli.loginCommand) in Terminal, then try again."
         case .cliFailed(let cli): "\(cli.name) failed. Check the model, sign-in and CLI version in Terminal."
@@ -82,15 +93,19 @@ public struct ProviderClient: Sendable {
     private let send: @Sendable (URLRequest, ProviderKind, ProviderStream.Preview?) async throws -> Reply
     private let apple: AppleProofreader
     private let cli: CLIProofreader
+    private let localServer: @Sendable () async throws -> LocalServer
 
     public static var appleModelIssue: AppleModelIssue? { AppleProofreader.issue }
 
     public init() {
         apple = AppleProofreader()
         cli = CLIProofreader()
+        localServer = { try await LocalModelRuntime.shared.endpoint() }
         send = { request, kind, preview in
+            // The built-in model can be loading or streaming a long passage well past 15 seconds.
+            let session = kind == .local ? LocalModelRuntime.loopback : Self.session
             if let preview {
-                let (bytes, response) = try await Self.session.bytes(for: request, delegate: NoRedirects())
+                let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects())
                 defer { bytes.task.cancel() }
                 guard let http = response as? HTTPURLResponse else { throw ProviderError.network }
                 var parser = try ProviderStream(status: http.statusCode, kind: kind, preview: preview)
@@ -99,16 +114,20 @@ public struct ProviderClient: Sendable {
                 }
                 return .content(try parser.finish())
             }
-            let (data, response) = try await Self.session.data(for: request, delegate: NoRedirects())
+            let (data, response) = try await session.data(for: request, delegate: NoRedirects())
             guard let http = response as? HTTPURLResponse else { throw ProviderError.network }
             return .data(data, http.statusCode)
         }
     }
 
     init(apple: AppleProofreader = AppleProofreader(), cli: CLIProofreader = CLIProofreader(),
+         localServer: @escaping @Sendable () async throws -> LocalServer = {
+             LocalServer(url: URL(string: "http://127.0.0.1:9/v1")!, key: "test")
+         },
          send: @escaping @Sendable (URLRequest) async throws -> (Data, Int)) {
         self.apple = apple
         self.cli = cli
+        self.localServer = localServer
         self.send = { request, kind, preview in
             let (body, status) = try await send(request)
             guard let preview else { return .data(body, status) }
@@ -141,6 +160,10 @@ public struct ProviderClient: Sendable {
     /// Loads the on-device model or finds the CLI. This never contacts a server or starts a CLI.
     public func prewarm(settings: ProviderSettings, learning: Bool) {
         if settings.kind.cli != nil, cli.paths == nil { Task { await CLILocator.shared.warm() } }
+        if settings.kind == .local {
+            LocalModelRuntime.shared.prewarm(rules: learning ? settings.learningPrompt : settings.prompt)
+            return
+        }
         guard settings.kind == .foundationModels else { return }
         apple.prewarm(rules: learning ? settings.learningPrompt : settings.prompt)
     }
@@ -168,7 +191,7 @@ public struct ProviderClient: Sendable {
         try Task.checkCancellation()
         if !settings.kind.usesServerSettings { try settings.validate(key: key) }
         let input = try settings.input(text, knownWords: knownWords, learning: learning)
-        if !settings.kind.usesServerSettings {
+        if !settings.kind.usesServerSettings && settings.kind != .local {
             if let tool = settings.kind.cli {
                 let content = try await cli.correct(input, with: tool, model: settings.model)
                 try Task.checkCancellation()
@@ -176,17 +199,28 @@ public struct ProviderClient: Sendable {
             }
             return try await apple.correct(input, preview: preview)
         }
-        let (request, streaming) = try settings.preparedRequest(input, key: key, stream: preview != nil)
         do {
+            let request: URLRequest
+            let streaming: Bool
+            if settings.kind == .local {
+                request = try settings.localRequest(input, server: try await localServer(), stream: preview != nil)
+                streaming = preview != nil
+            } else {
+                (request, streaming) = try settings.preparedRequest(input, key: key, stream: preview != nil)
+            }
             let response = try await send(request, settings.kind, streaming ? preview : nil)
             try Task.checkCancellation()
+            // A 4B model can join lines like Apple's on-device model does. Guard layout the same way.
+            let layout = settings.kind == .local
             switch response {
             case .data(let body, let status):
                 return try ProviderReply.parse(
-                    body, status: status, kind: settings.kind, original: text, tag: input.tag, learning: learning
+                    body, status: status, kind: settings.kind, original: text, tag: input.tag, learning: learning,
+                    preserveLayout: layout, namesOptional: layout
                 )
             case .content(let content):
-                return try ProviderReply.validatedContent(content, original: text, tag: input.tag, learning: learning)
+                return try ProviderReply.validatedContent(content, original: text, tag: input.tag, learning: learning,
+                                                          preserveLayout: layout, namesOptional: layout)
             }
         } catch let error as ProviderError {
             throw error
@@ -195,6 +229,9 @@ public struct ProviderClient: Sendable {
         } catch let error as URLError {
             switch error.code {
             case .cancelled: throw CancellationError()
+            case .timedOut where settings.kind == .local: throw ProviderError.timeout
+            // A loopback request never needs the internet. A failure means the server stopped.
+            case _ where settings.kind == .local: throw ProviderError.localModel(.failedToStart)
             case .notConnectedToInternet, .networkConnectionLost: throw ProviderError.offline
             case .timedOut: throw ProviderError.timeout
             default: throw ProviderError.network
