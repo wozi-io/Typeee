@@ -673,6 +673,19 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         return reading
     }
 
+    func attributedText(for range: NSRange, in field: AccessibilityField) throws -> NSAttributedString? {
+        // Only query verified AX ranges. Text markers and partially hidden text
+        // can refer to different offsets. Keep local checks local on long notes.
+        guard field.selectionMode == .range, field.hidden == nil, !field.checksLocally,
+              range.length > 0, range.length <= AccessibilityText.rangeLimit else { return nil }
+        let request = Request()
+        let (pid, id, element) = try request.focusedField(only: allowedApplication)
+        guard pid == field.pid, id == field.bundleIdentifier, CFEqual(element, field.element) else {
+            throw EditorError.cancelled
+        }
+        return try request.attributedText(for: range, of: element)
+    }
+
     func select(_ range: NSRange, in field: AccessibilityField) throws {
         switch field.selectionMode {
         case .range:
@@ -1168,7 +1181,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                         return nil
                     }
                 },
-                shown: { try? attributedString(for: $0, of: element) })
+                shown: { try? attributedText(for: $0, of: element)?.string })
         }
 
         /// The selection, the length and the text in the range `window` picks for that length,
@@ -1198,12 +1211,12 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                                 selection: range, count: count, seen: seen)
         }
 
-        private func attributedString(for range: NSRange, of element: AXUIElement) throws -> String? {
+        func attributedText(for range: NSRange, of element: AXUIElement) throws -> NSAttributedString? {
             var span = CFRange(location: range.location, length: range.length)
             guard let parameter = AXValueCreate(.cfRange, &span) else { return nil }
             let shown = try parameterizedAttribute(kAXAttributedStringForRangeParameterizedAttribute,
                                                    of: element, parameter: parameter)
-            return (shown as? NSAttributedString)?.string
+            return shown as? NSAttributedString
         }
 
         /// The field's text in WebKit's index space, without the list markers WebKit adds,

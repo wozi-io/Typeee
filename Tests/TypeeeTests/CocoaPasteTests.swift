@@ -12,6 +12,7 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
     private let item = NSMenuItem(title: "Paste", action: nil, keyEquivalent: "v")
     private let board: NSPasteboard
     private let view: NSTextView
+    var bundleIdentifier = "org.example.editor"
     private(set) var pressedRanges: [NSRange] = []
 
     init(view: NSTextView, board: NSPasteboard) {
@@ -27,9 +28,14 @@ private final class CocoaPasteField: NSObject, AccessibilityAccess {
 
     func read() throws -> AccessibilityField {
         guard let value = view.accessibilityValue() else { throw EditorError.unreadable }
-        return AccessibilityField(pid: getpid(), bundleIdentifier: "org.example.editor",
+        return AccessibilityField(pid: getpid(), bundleIdentifier: bundleIdentifier,
                                   element: element, frame: nil, value: value,
                                   selection: view.accessibilitySelectedTextRange())
+    }
+
+    func attributedText(for range: NSRange, in field: AccessibilityField) throws -> NSAttributedString? {
+        try field.check(read())
+        return view.textStorage?.attributedSubstring(from: range)
     }
 
     func select(_ range: NSRange, in field: AccessibilityField) throws {
@@ -137,6 +143,128 @@ struct CocoaPasteTests {
         #expect(field.pressedRanges == [pasted, restored])
         #expect(board.string(forType: .string) == "Fixture clipboard")
         #expect(!window.isVisible)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func preservesInlineStylesThroughCorrectionAndUndo(streamed: Bool, selected: Bool) async throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try #require(board.setString("Fixture clipboard", forType: .string))
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 120))
+        view.isRichText = true
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        let storage = try #require(view.textStorage)
+        let prefix = selected ? "👋 Outside " : ""
+        let suffix = selected ? " outside." : ""
+        let original = "Title. Send teh file on Munday."
+        let corrected = "Title. Send their file on Monday."
+        let font = NSFont.systemFont(ofSize: 15)
+        let bold = NSFont.boldSystemFont(ofSize: 15)
+        let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        let link = try #require(URL(string: "https://example.org/fixture"))
+        let doc = NSMutableAttributedString(string: prefix + original + suffix, attributes: [.font: font])
+        doc.addAttribute(.font, value: bold, range: (doc.string as NSString).range(of: "Title."))
+        doc.addAttributes([.font: italic, .underlineStyle: NSUnderlineStyle.single.rawValue,
+                           .foregroundColor: NSColor.systemRed, .link: link],
+                          range: (doc.string as NSString).range(of: "file"))
+        storage.setAttributedString(doc)
+        let target = NSRange(location: prefix.utf16.count, length: original.utf16.count)
+        view.setSelectedRange(selected ? target : NSRange(location: 0, length: 0))
+        let field = CocoaPasteField(view: view, board: board)
+        let editor = AccessibilityEditor(access: field)
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        let scratch = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        editor.debugLog = ReplacementLog(directory: scratch)
+        #endif
+        func check(_ text: String) throws {
+            try #require(storage.string == prefix + text + suffix)
+            let title = (storage.string as NSString).range(of: "Title.")
+            let file = (storage.string as NSString).range(of: "file")
+            var fonts: [NSRange] = []
+            storage.enumerateAttribute(.font, in: NSRange(location: 0, length: storage.length)) { value, span, _ in
+                if value as? NSFont != font { fonts.append(span) }
+            }
+            #expect(fonts == [title, file])
+            #expect(storage.attribute(.font, at: title.location, effectiveRange: nil) as? NSFont == bold)
+            #expect(storage.attribute(.font, at: file.location, effectiveRange: nil) as? NSFont == italic)
+            #expect(storage.attribute(.link, at: file.location, effectiveRange: nil) as? URL == link)
+            #expect(storage.attribute(.foregroundColor, at: file.location, effectiveRange: nil) as? NSColor == .systemRed)
+            #expect(storage.attribute(.underlineStyle, at: file.location, effectiveRange: nil) as? Int == 1)
+            #expect(board.string(forType: .string) == "Fixture clipboard")
+        }
+        try check(original)
+        let before = try editor.capture()
+        let after: EditorSnapshot
+        if streamed {
+            let updated = try await editor.replaceIncrement(before, with: corrected)
+            after = try await editor.finishIncrement(updated)
+        } else {
+            after = try await editor.replace(before, with: corrected)
+        }
+        try check(corrected)
+        #expect(view.selectedRange() == NSRange(location: target.location + corrected.utf16.count, length: 0))
+        _ = try await editor.replace(after, with: original)
+        try check(original)
+        #expect(view.selectedRange() == NSRange(location: NSMaxRange(target), length: 0))
+    }
+
+    @Test(arguments: ["the xyz", "the new xyz"])
+    func refusesAmbiguousStyleChangesBeforePastingTheFirstEdit(replacement: String) async throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 100))
+        view.isRichText = true
+        let original = "teh abc"
+        let storage = try #require(view.textStorage)
+        view.string = original
+        // Only the middle of the second word is underlined. The first edit alone
+        // would be safe, but the proposed second edit cannot be split reliably.
+        storage.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 5, length: 1))
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        let field = CocoaPasteField(view: view, board: board)
+        let editor = AccessibilityEditor(access: field)
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        editor.debugLog = ReplacementLog(directory: FileManager.default.temporaryDirectory, enabled: false)
+        #endif
+        let before = try editor.capture()
+        await #expect(throws: EditorError.rejected) { _ = try await editor.replace(before, with: replacement) }
+        #expect(view.string == original)
+        #expect(field.pressedRanges.isEmpty)
+        #expect(view.selectedRange() == NSRange(location: 0, length: 0))
+    }
+
+    @Test(arguments: ["com.apple.Safari", "com.google.Chrome", "org.example.editor"])
+    func protectsBrowserSpacesAndLinkDestinations(bundle: String) async throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 100))
+        view.isRichText = true
+        view.string = "Send teh file"
+        let span = (view.string as NSString).range(of: "teh")
+        let storage = try #require(view.textStorage)
+        if bundle == "org.example.editor" {
+            storage.addAttribute(.link, value: "https://example.org/fixture", range: span)
+        } else {
+            storage.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 15), range: span)
+        }
+        view.setSelectedRange(span)
+        let field = CocoaPasteField(view: view, board: board)
+        field.bundleIdentifier = bundle
+        let editor = AccessibilityEditor(access: field)
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        editor.debugLog = ReplacementLog(directory: FileManager.default.temporaryDirectory, enabled: false)
+        #endif
+        let before = try editor.capture()
+        await #expect(throws: EditorError.rejected) { _ = try await editor.replace(before, with: "the") }
+        await #expect(throws: EditorError.rejected) { _ = try await editor.replaceIncrement(before, with: "the") }
+        #expect(view.string == "Send teh file")
+        #expect(view.selectedRange() == span)
+        #expect(field.pressedRanges.isEmpty)
     }
 
     // TextEdit keeps a list item's level only in its paragraph style, and a plain-text paste takes
