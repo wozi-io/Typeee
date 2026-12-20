@@ -270,10 +270,11 @@ private enum NotesProbe {
         }
     }
 
-    /// Runs a capture inside a log entry, the way a fix does.
+    /// A capture is only the first step. Logging a standalone capture as a complete
+    /// fix would mark it failed even on success, since the write has its own entry.
     static func traced(_ body: () throws -> EditorSnapshot) async throws -> EditorSnapshot {
         guard let trace else { return try body() }
-        return try await trace.capture(.fix) { try body() }
+        return try await trace.capture(.capture) { try body() }
     }
 
     /// Typeee's log for this run. It holds only the probe's own text.
@@ -281,7 +282,8 @@ private enum NotesProbe {
         guard let trace, let data = try? String(contentsOf: trace.file, encoding: .utf8) else { return }
         for line in data.split(separator: "\n") {
             guard let entry = try? JSONDecoder().decode(ReplacementLog.Entry.self, from: Data(line.utf8)) else { continue }
-            print("TRACE \(entry.event)\(entry.outcome.map { " \($0)" } ?? "")")
+            let event = entry.event == "event" ? "capture" : entry.event
+            print("TRACE \(event)\(entry.outcome.map { " \($0)" } ?? "")")
             for step in entry.steps { print("      \(step)") }
         }
         try? FileManager.default.removeItem(at: trace.file.deletingLastPathComponent())
