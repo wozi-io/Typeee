@@ -256,6 +256,7 @@ protocol AccessibilityAccess {
     /// The field's selection and length, and the text in the range `window` picks for that
     /// length, without reading its whole value. When `window` returns nil, no text is read.
     func readAround(_ window: (Int) -> NSRange?, within duration: Duration) throws -> FieldReading
+    func attributedText(for range: NSRange, in field: AccessibilityField) throws -> NSAttributedString?
     func select(_ range: NSRange, in field: AccessibilityField) throws
     /// Dispatch exactly once. Keep the clipboard reserved through read-back.
     /// Only isolated test fixtures can replace text without a lease.
@@ -263,6 +264,7 @@ protocol AccessibilityAccess {
 }
 
 extension AccessibilityAccess {
+    func attributedText(for range: NSRange, in field: AccessibilityField) throws -> NSAttributedString? { nil }
     func readForCapture() throws -> AccessibilityField { try read() }
     func readForCapture(within duration: Duration) throws -> AccessibilityField { try readForCapture() }
     func read(within duration: Duration) throws -> AccessibilityField { try read() }
@@ -385,6 +387,98 @@ final class AccessibilityEditor {
         #endif
     }
 
+    private typealias Edit = (offset: Int, old: Substring, new: Substring)
+
+    /// A plain paste inherits one style. Plan all edits before dispatch, including
+    /// those for Undo, so no paste covers text with multiple styles.
+    private func pieces(of snapshot: EditorSnapshot, to text: String) throws
+        -> (edits: [Edit], reason: WriteTrace.Step)? {
+        let plan = try Self.structuralPieces(of: snapshot, to: text)
+        guard !snapshot.text.utf8.elementsEqual(text.utf8) else { return plan }
+        let field = snapshot.field
+        let browser = field.bundleIdentifier == "com.apple.Safari" || field.bundleIdentifier == "com.google.Chrome"
+        // Include the adjacent characters to see style changes at selection edges.
+        guard let window = AccessibilityField.window(around: snapshot.target, in: field.value, flank: browser ? 1 : 0),
+              let styled = try access.attributedText(for: window, in: field) else { return plan }
+        guard let bounds = AccessibilityField.exactRange(window, in: field.value),
+              styled.string.utf8.elementsEqual(field.value[bounds].utf8) else { throw EditorError.changed }
+        let styles = InlineStyles(styled)
+        guard !styles.boundaries.isEmpty || !styles.links.isEmpty else { return plan }
+
+        let start = snapshot.target.location - window.location
+        func range(_ edit: Edit) -> Range<Int> {
+            let lower = start + edit.offset
+            return lower..<(lower + edit.old.utf16.count)
+        }
+        func needsSplit(_ edit: Edit) -> Bool {
+            let span = range(edit)
+            return styles.boundaries.intersects(integersIn: span.dropFirst()) || styles.links.intersects(integersIn: span)
+        }
+        let words = Self.pastesWholeWords(field)
+        var result: [Edit] = []
+        for edit in plan?.edits ?? [(0, snapshot.text[...], text[...])] {
+            guard needsSplit(edit) else { result.append(edit); continue }
+            guard let span = Self.changedSpan(edit.old, edit.new, wholeWords: words) else {
+                throw EditorError.rejected
+            }
+            let offset = edit.offset + edit.old[..<span.old.startIndex].utf16.count
+            let narrow: Edit = (offset, span.old, span.new)
+            if !needsSplit(narrow) {
+                result.append(narrow)
+                continue
+            }
+            // Unchanged whitespace anchors independent corrections around styled
+            // words. Reject a changed separator sequence or a mixed-style word.
+            let parts = try Self.edits(from: String(edit.old), to: String(edit.new),
+                                       trace: false, wholeWords: words, keeping: { $0.isWhitespace })
+            for part in parts {
+                let piece: Edit = (edit.offset + part.offset, part.old, part.new)
+                guard !needsSplit(piece) else { throw EditorError.rejected }
+                result.append(piece)
+            }
+        }
+        if browser {
+            // Chrome and Safari can turn the adjacent space into U+00A0 when
+            // pasting up to a style change. Safari can also drop the style.
+            let source = styled.string as NSString
+            for edit in result {
+                let end = range(edit).upperBound
+                if styles.boundaries.contains(end), source.character(at: end) == 0x20 {
+                    throw EditorError.rejected
+                }
+            }
+        }
+        return (result, .inlineStyles)
+    }
+
+    /// Ignore transient attributes such as spelling and grammar annotations.
+    private struct InlineStyles {
+        var boundaries = IndexSet()
+        var links = IndexSet()
+
+        init(_ text: NSAttributedString) {
+            let keys: Set<NSAttributedString.Key> = [
+                .font, .foregroundColor, .backgroundColor, .underlineStyle, .strikethroughStyle, .link, .baselineOffset,
+                .init("AXFont"), .init("AXForegroundColor"), .init("AXBackgroundColor"), .init("AXUnderline"),
+                .init("AXUnderlineColor"), .init("AXStrikethrough"), .init("AXStrikethroughColor"),
+                .init("AXLink"), .init("AXSuperscript")
+            ]
+            var previous: NSDictionary?
+            var cursor = 0
+            while cursor < text.length {
+                var run = NSRange()
+                let attributes = text.attributes(at: cursor, effectiveRange: &run)
+                let style = attributes.filter { keys.contains($0.key) } as NSDictionary
+                if let previous, !previous.isEqual(style) { boundaries.insert(cursor) }
+                if attributes[.link] != nil || attributes[.init("AXLink")] != nil {
+                    links.insert(integersIn: cursor..<NSMaxRange(run))
+                }
+                previous = style
+                cursor = NSMaxRange(run)
+            }
+        }
+    }
+
     /// Some characters must never be under a paste, so a write that changes text around them
     /// becomes one paste per piece between them.
     ///
@@ -402,8 +496,8 @@ final class AccessibilityEditor {
     /// attachment — or changes a line break in a WebKit field — is turned away with the field
     /// untouched. Other fields allow a changed line break, falling back to splitting only around
     /// attachments (or one paste when there are none). Nil when one paste will do.
-    static func pieces(of snapshot: EditorSnapshot,
-                       to text: String) throws -> (edits: [(offset: Int, old: Substring, new: Substring)], reason: WriteTrace.Step)? {
+    private static func structuralPieces(of snapshot: EditorSnapshot, to text: String) throws
+        -> (edits: [Edit], reason: WriteTrace.Step)? {
         guard !text.utf8.elementsEqual(snapshot.text.utf8) else { return nil }
         let hasNewline = snapshot.text.contains(where: \.isNewline) || text.contains(where: \.isNewline)
         let hasAttachment = snapshot.text.contains(where: isAttachment) || text.contains(where: isAttachment)
@@ -434,8 +528,8 @@ final class AccessibilityEditor {
     private func replacePieces(_ snapshot: EditorSnapshot, with text: String,
                                allowWrite: @escaping @MainActor () -> Bool,
                                settle: Bool = true) async throws -> EditorSnapshot {
-        let planned: (edits: [(offset: Int, old: Substring, new: Substring)], reason: WriteTrace.Step)?
-        do { planned = try Self.pieces(of: snapshot, to: text) } catch {
+        let planned: (edits: [Edit], reason: WriteTrace.Step)?
+        do { planned = try pieces(of: snapshot, to: text) } catch {
             // Report a changed field or lost focus first, like any other write.
             try verify(snapshot)
             throw error
@@ -603,8 +697,8 @@ final class AccessibilityEditor {
         guard AccessibilityField.exactRange(expanded, in: expected) != nil else { throw EditorError.rejected }
 
         let result: EditorSnapshot
-        let planned: (edits: [(offset: Int, old: Substring, new: Substring)], reason: WriteTrace.Step)?
-        do { planned = try Self.pieces(of: snapshot, to: text) } catch {
+        let planned: (edits: [Edit], reason: WriteTrace.Step)?
+        do { planned = try pieces(of: snapshot, to: text) } catch {
             try verify(snapshot)
             throw error
         }
@@ -625,7 +719,10 @@ final class AccessibilityEditor {
             let span = NSRange(location: snapshot.target.location + offset, length: old.utf16.count)
             let fragment = EditorSnapshot(text: String(old), isSelection: snapshot.isSelection,
                                           field: snapshot.field, target: span)
-            result = try await replace(fragment, with: String(new), allowWrite: allowWrite)
+            // The full target was already checked for boundaries above.
+            result = try await logged {
+                try await self.replaceOnce(fragment, with: String(new), allowWrite: allowWrite)
+            }
         }
         guard result.field.value.utf8.elementsEqual(expected.utf8) else { throw EditorError.unexpectedResult }
         return EditorSnapshot(text: text, isSelection: snapshot.isSelection, field: result.field, target: expanded)

@@ -64,15 +64,18 @@ private enum NotesProbe {
     // MARK: Notes
 
     static func runNotes() async throws {
-        let folder = "Typeee Probe \(UUID().uuidString.prefix(8))"
+        let token = UUID().uuidString.prefix(8)
+        let folder = "Typeee Probe \(token)"
+        let title = "Typeee probe \(token)"
+        let mathTitle = "Typeee probe math \(token)"
         let png = try imageData()
         let main = """
-            <div><h1>Typeee probe</h1></div>\
+            <div><h1>\(title)</h1></div>\
             <div>Look at teh photo<img src='data:image/png;base64,\(png)'> and teh chart.</div>\
             <div><h2>Folded</h2></div><div>Hidden teh text.</div>\
             <div><h2>Open</h2></div><div>Visible teh text.</div>
             """
-        let math = "<div><h1>Typeee probe math</h1></div><div>Total teh 2*3=</div><div>Price 10-4=</div>"
+        let math = "<div><h1>\(mathTitle)</h1></div><div>Total teh 2*3=</div><div>Price 10-4=</div>"
         let ids = try script("""
             tell application "Notes"
                 set probeFolder to make new folder with properties {name:"\(folder)"}
@@ -107,12 +110,19 @@ private enum NotesProbe {
         editor.debugLog = log
         trace = log
 
-        let body = try await show(ids[0], marker: "Typeee probe", in: app, pid: notes.processIdentifier)
+        // With an empty editor, Notes can ignore "show note" until a folder is open.
+        _ = try script("""
+            tell application "Notes"
+                activate
+                show folder "\(folder)"
+            end tell
+            """)
+        let body = try await show(ids[0], marker: title, in: app, pid: notes.processIdentifier)
         try await attachments(body, editor: editor)
         try await nativeUndo(body, app: app, editor: editor)
         try await collapsedSection(body, app: app, editor: editor)
         if ids.count > 1 {
-            let mathBody = try await show(ids[1], marker: "Typeee probe math", in: app, pid: notes.processIdentifier)
+            let mathBody = try await show(ids[1], marker: mathTitle, in: app, pid: notes.processIdentifier)
             try await mathNote(mathBody, editor: editor)
         }
     }
@@ -126,12 +136,19 @@ private enum NotesProbe {
             return
         }
         let attachments = try attachmentCount()
-        let line = "Look at teh photo\(image) and teh chart."
-        let fixed = "Look at the photo\(image) and the chart."
-        // A selection with changes on both sides of the image.
-        try await select(body, (original as NSString).range(of: line))
+        // Notes may put the image in its own paragraph. Keep the separators it stored.
+        guard let span = original.range(of: #"Look at teh photo\s*\uFFFC\s*and teh chart\."#,
+                                        options: .regularExpression) else {
+            throw ProbeError("Couldn't locate the sentence around the attachment")
+        }
+        let line = String(original[span])
+        let fixed = line.replacingOccurrences(of: "teh", with: "the")
+        try await select(body, NSRange(span, in: original))
         let target = try await traced { try editor.capture() }
-        check(target.text == line, "Captures a selection that holds an attachment")
+        guard target.isSelection, target.text == line else {
+            throw ProbeError("Didn't capture the expected selection around the attachment")
+        }
+        check(true, "Captures a selection that holds an attachment")
         let after = try await editor.replace(target, with: fixed)
         let written = try stored(body)
         check(written.contains(fixed), "Writes the fix around the attachment")
@@ -253,10 +270,11 @@ private enum NotesProbe {
         }
     }
 
-    /// Runs a capture inside a log entry, the way a fix does.
+    /// A capture is only the first step. Logging a standalone capture as a complete
+    /// fix would mark it failed even on success, since the write has its own entry.
     static func traced(_ body: () throws -> EditorSnapshot) async throws -> EditorSnapshot {
         guard let trace else { return try body() }
-        return try await trace.capture(.fix) { try body() }
+        return try await trace.capture(.capture) { try body() }
     }
 
     /// Typeee's log for this run. It holds only the probe's own text.
@@ -264,7 +282,8 @@ private enum NotesProbe {
         guard let trace, let data = try? String(contentsOf: trace.file, encoding: .utf8) else { return }
         for line in data.split(separator: "\n") {
             guard let entry = try? JSONDecoder().decode(ReplacementLog.Entry.self, from: Data(line.utf8)) else { continue }
-            print("TRACE \(entry.event)\(entry.outcome.map { " \($0)" } ?? "")")
+            let event = entry.event == "event" ? "capture" : entry.event
+            print("TRACE \(event)\(entry.outcome.map { " \($0)" } ?? "")")
             for step in entry.steps { print("      \(step)") }
         }
         try? FileManager.default.removeItem(at: trace.file.deletingLastPathComponent())
@@ -274,14 +293,23 @@ private enum NotesProbe {
 
     static func show(_ id: String, marker: String, in app: AXUIElement, pid: pid_t) async throws -> AXUIElement {
         _ = try script("tell application \"Notes\"\nshow note id \"\(id)\"\nactivate\nend tell")
-        for _ in 0..<60 {
+        for attempt in 0..<60 {
+            if attempt == 15 {
+                info("Retrying with an explicit Notes selection")
+                _ = try script("""
+                    tell application "Notes"
+                        set selection to {note id "\(id)"}
+                        show note id "\(id)"
+                    end tell
+                    """)
+            }
             try await Task.sleep(for: .milliseconds(100))
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
                   let body = textArea(in: app, starting: marker) else { continue }
             AXUIElementSetAttributeValue(body, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             if let focused = attribute(app, kAXFocusedUIElementAttribute), CFEqual(focused, body) { return body }
         }
-        throw ProbeError("Notes didn't focus the note \(marker). Is the screen unlocked?")
+        throw ProbeError("Notes didn't focus the note \(marker). Check the screen lock and the selected folder in Notes.")
     }
 
     static func textArea(in app: AXUIElement, starting marker: String) -> AXUIElement? {

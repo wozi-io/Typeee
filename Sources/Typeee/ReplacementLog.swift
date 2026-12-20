@@ -30,6 +30,7 @@ enum WriteTrace {
         case invalidBoundary = "Range splits a character"
         case inconsistentSelection = "Selected text disagrees with the value at the selected range"
         case listMarkers = "Removed list markers the editor adds to its text"
+        case inlineStyles = "Keeping each paste within one text style"
         case lineByLine = "Writing each changed line on its own"
         case aroundAttachments = "Writing around attachments"
         case rangeText = "AXValue disagrees with the selected range, reading the field by range"

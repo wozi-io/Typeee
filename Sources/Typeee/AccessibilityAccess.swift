@@ -115,6 +115,12 @@ enum AttributeReadback {
         return (.success, slot)
     }
 
+    // Notes 4.13 advertises AXDescription for the document but can return .failure
+    // for both reads. Only the focused note body has this exception, never its parents.
+    static func isNotesBody(host: EditorHost, level: Int, role: String?, identifier: String?) -> Bool {
+        host == .notes && level == 0 && role == kAXTextAreaRole && identifier?.hasPrefix("Note[id=") == true
+    }
+
     static let optionalKeys: Set<String> = [
         kAXSubroleAttribute, kAXSelectedTextRangesAttribute, kAXIsEditableAttribute,
         kAXEnabledAttribute, kAXPlaceholderValueAttribute, kAXDOMIdentifierAttribute,
@@ -667,6 +673,19 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
         return reading
     }
 
+    func attributedText(for range: NSRange, in field: AccessibilityField) throws -> NSAttributedString? {
+        // Only query verified AX ranges. Text markers and partially hidden text
+        // can refer to different offsets. Keep local checks local on long notes.
+        guard field.selectionMode == .range, field.hidden == nil, !field.checksLocally,
+              range.length > 0, range.length <= AccessibilityText.rangeLimit else { return nil }
+        let request = Request()
+        let (pid, id, element) = try request.focusedField(only: allowedApplication)
+        guard pid == field.pid, id == field.bundleIdentifier, CFEqual(element, field.element) else {
+            throw EditorError.cancelled
+        }
+        return try request.attributedText(for: range, of: element)
+    }
+
     func select(_ range: NSRange, in field: AccessibilityField) throws {
         switch field.selectionMode {
         case .range:
@@ -970,11 +989,13 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                         return element
                     }
                 }
+                let identifier = try attribute(kAXIdentifierAttribute, of: node) as? String
+                let notesBody = AttributeReadback.isNotesBody(host: host, level: level, role: role, identifier: identifier)
                 let labels = try [
                     role, subrole,
                     attribute(kAXRoleDescriptionAttribute, of: node) as? String,
-                    attribute(kAXDescriptionAttribute, of: node) as? String,
-                    attribute(kAXIdentifierAttribute, of: node) as? String,
+                    attribute(kAXDescriptionAttribute, of: node, notesBody: notesBody) as? String,
+                    identifier,
                 ]
                 try AccessibilityPolicy.checkMetadata(labels)
                 if level == 0 {
@@ -1160,7 +1181,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                         return nil
                     }
                 },
-                shown: { try? attributedString(for: $0, of: element) })
+                shown: { try? attributedText(for: $0, of: element)?.string })
         }
 
         /// The selection, the length and the text in the range `window` picks for that length,
@@ -1190,12 +1211,12 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                                 selection: range, count: count, seen: seen)
         }
 
-        private func attributedString(for range: NSRange, of element: AXUIElement) throws -> String? {
+        func attributedText(for range: NSRange, of element: AXUIElement) throws -> NSAttributedString? {
             var span = CFRange(location: range.location, length: range.length)
             guard let parameter = AXValueCreate(.cfRange, &span) else { return nil }
             let shown = try parameterizedAttribute(kAXAttributedStringForRangeParameterizedAttribute,
                                                    of: element, parameter: parameter)
-            return (shown as? NSAttributedString)?.string
+            return shown as? NSAttributedString
         }
 
         /// The field's text in WebKit's index space, without the list markers WebKit adds,
@@ -1348,7 +1369,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
             }
         }
 
-        func attribute(_ key: String, of element: AXUIElement) throws -> CFTypeRef? {
+        func attribute(_ key: String, of element: AXUIElement, notesBody: Bool = false) throws -> CFTypeRef? {
             try limitTimeout(on: element)
             var result: CFTypeRef?
             var status = AXUIElementCopyAttributeValue(element, key as CFString, &result)
@@ -1386,6 +1407,7 @@ struct SystemAccessibilityAccess: AccessibilityAccess {
                     (status, result) = AttributeReadback.decode(values as? [AnyObject])
                 }
                 WriteTrace.note(.axAlternate, status: status)
+                if status == .failure && notesBody && key == kAXDescriptionAttribute { return nil }
                 if status == .failure && AttributeReadback.optionalKeys.contains(key) {
                     try limitTimeout(on: element)
                     var names: CFArray?
