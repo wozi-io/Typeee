@@ -285,7 +285,7 @@ struct AboutSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var privacy: String {
-        let destination = model.preset == .foundationModels
+        let destination = model.preset == .foundationModels || model.preset == .local
             ? "Your text, instructions and matching spellings stay on this Mac."
             : "\(model.preset == .custom ? "Your server" : model.preset.rawValue) receives the text you fix, your instructions and matching spellings."
         #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
@@ -311,7 +311,9 @@ struct AboutSheet: View {
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help("Privacy details")
                     .popover(isPresented: $showPrivacy) {
                         VStack(alignment: .leading, spacing: 8) {
-                            if model.preset != .foundationModels {
+                            if model.preset == .local {
+                                Text("Hugging Face serves the one-time model download and can see your IP address. It never receives your text.")
+                            } else if model.preset != .foundationModels {
                                 Text("Your provider’s data policy applies to the text it receives.")
                             }
                             if let cli = model.provider.kind.cli {

@@ -15,7 +15,7 @@ private func response(
     let object: [String: Any]
     switch kind {
     case .foundationModels, .codex, .claudeCode: throw ProviderError.unusableReply
-    case .openAI:
+    case .openAI, .local:
         object = ["choices": [["message": ["content": text], "finish_reason": finish ?? "stop"]]]
     case .bedrock:
         object = [
@@ -67,15 +67,21 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
     #expect(!value.prompt.contains("<names>"))
 }
 
-@Test(arguments: ProviderKind.allCases) func replyFormatFollowsExamplesHintsAndInstructions(_ kind: ProviderKind) throws {
+@Test(arguments: ProviderKind.allCases) func replyFormatFollowsExamplesAndInstructionsWithStablePrefix(_ kind: ProviderKind) throws {
     var value = settings(kind)
     value.instructions = "Use British spelling."
     for learning in [false, true] {
-        let rules = try value.input("helo", knownWords: ["Typeee"], learning: learning).rules
-        let parts = ["\nExamples:\n", "\nKnown words: Typeee\n", "\nUse British spelling.\n", "nclosing tags"]
-        let positions = try parts.map { try #require(rules.range(of: $0, options: .backwards)).lowerBound }
+        let input = try value.input("helo", knownWords: ["Typeee"], learning: learning)
+        let parts = ["\nExamples:\n", "\nUse British spelling.\n", "nclosing tags"]
+        let positions = try parts.map { try #require(input.rules.range(of: $0, options: .backwards)).lowerBound }
         #expect(positions == positions.sorted())
-        #expect(!rules[positions[3]...].contains("\n\n"))
+        #expect(!input.rules[positions[2]...].contains("\n\n"))
+        // Per-request dictionary hints stay out of the system prompt so KV/session caches reuse it.
+        #expect(input.rules == (learning ? value.learningPrompt : value.prompt))
+        #expect(!input.rules.contains("Known words:"))
+        #expect(input.content == (kind == .foundationModels
+            ? "Known words: Typeee\nUse these spellings where the sentence means them. Leave ordinary words used in their everyday sense alone.\n\n<text>helo</text>"
+            : "Known words: Typeee\n\n<text>helo</text>"))
     }
 }
 
@@ -114,7 +120,20 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
         value.baseURL = "http://\(host):8080/v1/"
         let request = try value.request("teh", key: "")
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        let body = try json(request)
+        #expect(body["temperature"] as? Int == 0)
+        #expect(body["top_p"] as? Int == 1)
+        #expect(body["presence_penalty"] as? Int == 0)
+        #expect(body["frequency_penalty"] as? Int == 0)
+        #expect(body["max_tokens"] as? Int == 128)
     }
+    value.baseURL = "http://127.0.0.1:8080/v1"
+    value.extraJSON = #"{"temperature":0.2,"max_completion_tokens":256}"#
+    let overridden = try json(try value.request("teh", key: ""))
+    #expect(overridden["temperature"] as? Double == 0.2)
+    #expect(overridden["max_completion_tokens"] as? Int == 256)
+    #expect(overridden["max_tokens"] == nil)
+    value.extraJSON = ""
     for bad in [
         "http://localhost.example.com", "http://localhost@other.invalid", "https://a:b@example.com",
         "https://example.com?a=b", "https://example.com/#abc", "http://127.0.0.1.example",
@@ -270,15 +289,24 @@ func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
     let client = ProviderClient { request in
         let body = try json(request)
         let system: String?
+        let user: String?
         switch kind {
         case .foundationModels, .codex, .claudeCode: throw ProviderError.unusableReply
-        case .openAI: system = (body["messages"] as? [[String: String]])?.first?["content"]
-        case .bedrock: system = (body["system"] as? [[String: String]])?.first?["text"]
+        case .openAI, .local:
+            let messages = body["messages"] as? [[String: String]]
+            system = messages?.first?["content"]
+            user = messages?.last?["content"]
+        case .bedrock:
+            system = (body["system"] as? [[String: String]])?.first?["text"]
+            let messages = body["messages"] as? [[String: Any]]
+            user = (messages?.first?["content"] as? [[String: String]])?.first?["text"]
         }
         let prompt = try #require(system)
-        #expect(prompt.contains("\n\nKnown words: Typeee\n\n"))
+        let content = try #require(user)
+        #expect(!prompt.contains("Known words:"))
         #expect(!prompt.contains("<names>"))
         #expect(!prompt.contains("Secret123"))
+        #expect(content == "Known words: Typeee\n\n<text>ask typee</text>")
         return (try response(kind, "Ask Typeee."), 200)
     }
     let text = try await client.correct("ask typee", settings: settings(kind), key: "test",
@@ -286,6 +314,15 @@ func hintsDoNotEnableAutomaticLearning(_ kind: ProviderKind) async throws {
     #expect(text == "Ask Typeee.")
     #expect(throws: ProviderError.unusableReply) {
         _ = try reply("Ask Typeee.\n<names>Typeee</names>", kind: kind, learning: false)
+    }
+}
+
+@Test func emptyThoughtPrefixIsStrippedFromLocalReplies() throws {
+    #expect(try reply("<|channel>thought\n<channel|>Hello", original: "helo").text == "Hello")
+    #expect(try reply("<think>\n</think>\nHello", original: "helo").text == "Hello")
+    // Non-empty thought content is never silently hidden, and never reaches the field either.
+    #expect(throws: ProviderError.unsafeReply("<think>wait</think>Hello", .code)) {
+        _ = try reply("<think>wait</think>Hello", original: "helo")
     }
 }
 

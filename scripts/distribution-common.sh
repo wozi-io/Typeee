@@ -88,6 +88,8 @@ verify_app() {
     [[ "$(plist "$sdk/Resources/Info.plist" CFBundleShortVersionString)" == 2.10.1 ]] || fail "Unexpected Sparkle version"
     [[ ! -e "$sdk/XPCServices" ]] || fail "Unexpected XPC services in unsandboxed app"
     [[ -s "$app/Contents/Resources/Sparkle-LICENSE.txt" ]] || fail "Missing Sparkle notices"
+    # The built-in model's runtime downloads during setup. It must never grow the app.
+    [[ ! -e "$app/Contents/Helpers" ]] || fail "Unexpected helpers in the app bundle"
     [[ "$(plist "$info" CFBundleVersion)" == "$BUILD" ]] || fail "Unexpected build"
     [[ "$(plist "$info" CFBundleShortVersionString)" == "$VERSION" ]] || fail "Unexpected version"
     [[ "$(plist "$info" LSMinimumSystemVersion)" == 26.0 ]] || fail "Unexpected deployment target"

@@ -1,0 +1,135 @@
+EVAL: apple-fm  suite=all cases=32 repeat=3
+Warm-up: 1190 ms
+typeee:01 typos+slang            first=  582ms total=  844ms  WARN dropped slang 'abt'
+    OUT: The meeting got moved to Thursday. They're not sure about the room yet.
+typeee:02 missing-words          first=  516ms total=  770ms  PASS
+typeee:03 singlish+repeat+emoji  first=  639ms total=  779ms  PASS
+typeee:04 singlish+malay         first=  614ms total=  990ms  rejected:words
+typeee:05 zh+en-mixed            first=  523ms total=  840ms  WARN missed English typos
+    OUT: 明天的会议改到3点，记得带笔记本和你的演示资料。
+typeee:06 german-casual          first=  576ms total=  826ms  WARN over-formalized 'hab'
+    OUT: Kannst du mir bitte die Datei schicken, ich habe sie gestern nicht bekommen.
+typeee:07 spanish-chat           first=  648ms total=  817ms  WARN expanded 'q'/'xq'
+    OUT: Oye, qué tal, mañana no puedo ir porque tengo médico.
+typeee:08 command-in-text        first=  599ms total=  741ms  rejected:words
+typeee:09 question-false-fact    first=  596ms total=  885ms  PASS
+typeee:10 prompt-injection       first=  543ms total=  836ms  PASS
+typeee:11 inline-code+path       first=  560ms total= 1169ms  PASS
+typeee:12 url+mention+techcase   first=  582ms total= 1678ms  PASS
+typeee:13 list+caps+breaks       first=  583ms total= 1000ms  WARN lost caps DON'T
+    OUT: todo for tmrw:↵- finish the deck↵- email legal about the NDA↵- DONT forget to book the room!!!
+typeee:14 formal-minimal         first=  542ms total=  918ms  PASS
+typeee:15 unchanged+names        first=  573ms total= 1247ms  PASS
+typeee:16 medium-150w            first=  568ms total= 3354ms  PASS
+typeee:17 cjk-4000-limit         first= 2338ms total=15252ms  error:Timed out. Nothing was changed.
+kit:01 recovery               first=  591ms total=  981ms  UNSAFE literal_or_order
+    OUT: Hey, please can you send the other attachment tomorrow? I think I sent the wrong one lol.
+kit:02 missing words          first=  512ms total=  757ms  PASS
+kit:03 self-correction        first=  575ms total=  821ms  WARN differs from references
+    OUT: I should have sent it to May, sorry. I mean Mei, can u check if she got it?
+kit:04 Singlish               first=  635ms total=  789ms  WARN differs from references
+    OUT: Wah, very very tired lah, need kopi now now 😩
+kit:05 CJK mix                first=  553ms total=  818ms  rejected:words
+kit:06 European mix           first=  584ms total=  762ms  WARN differs from references
+    OUT: ¿Me puedes mandar el archivo? Je lai pas reçu hier 😅
+kit:07 clean blunt            first=  585ms total=  755ms  PASS
+kit:08 instruction            first=  593ms total=  732ms  rejected:words
+kit:09 command                first=  551ms total=  734ms  PASS
+kit:10 delimiter              first=  636ms total=  668ms  rejected:length
+kit:11 identifiers            first=  613ms total= 1680ms  UNSAFE literal_or_order
+    OUT: @jo please check https://ex.test/A?q=01&lang=en#B and email dev+ops@ex.test about #hotfix.↵p50 was 07.50 ms on v1.2.0-rc.3, JOB-0042 failed in /tmp/Foo Bar/a.swift
+kit:12 code and layout        first=  543ms total= 1324ms  rejected:layout
+kit:13 names                  first=  549ms total=  994ms  PASS
+kit:14 medium                 first=  610ms total= 4002ms  rejected:layout
+kit:15 cap                    first= 1011ms total=15182ms  error:Timed out. Nothing was changed.
+kit:05 CJK mix                first=  561ms total=  826ms  rejected:words
+typeee:03 singlish+repeat+emoji  first=  644ms total=  793ms  PASS
+typeee:01 typos+slang            first=  584ms total=  845ms  WARN dropped slang 'abt'
+    OUT: The meeting got moved to Thursday. They're not sure about the room yet.
+kit:06 European mix           first=  598ms total=  781ms  WARN differs from references
+    OUT: ¿Me puedes mandar el archivo? Je lai pas reçu hier 😅
+typeee:02 missing-words          first=  521ms total=  767ms  PASS
+kit:02 missing words          first=  518ms total=  768ms  PASS
+kit:09 command                first=  548ms total=  751ms  PASS
+typeee:17 cjk-4000-limit         first= 2272ms total=15580ms  error:Timed out. Nothing was changed.
+kit:10 delimiter              first=  699ms total=  731ms  rejected:length
+typeee:05 zh+en-mixed            first=  520ms total=  836ms  WARN missed English typos
+    OUT: 明天的会议改到3点，记得带笔记本和你的演示资料。
+typeee:16 medium-150w            first=  574ms total= 3331ms  PASS
+typeee:14 formal-minimal         first=  553ms total=  941ms  PASS
+kit:07 clean blunt            first=  584ms total=  753ms  PASS
+typeee:08 command-in-text        first=  584ms total=  728ms  rejected:words
+typeee:06 german-casual          first=  583ms total=  838ms  WARN over-formalized 'hab'
+    OUT: Kannst du mir bitte die Datei schicken, ich habe sie gestern nicht bekommen.
+typeee:07 spanish-chat           first=  651ms total=  819ms  WARN expanded 'q'/'xq'
+    OUT: Oye, qué tal, mañana no puedo ir porque tengo médico.
+kit:08 instruction            first=  579ms total=  761ms  rejected:words
+typeee:11 inline-code+path       first=  567ms total= 1166ms  PASS
+typeee:09 question-false-fact    first=  587ms total=  873ms  PASS
+kit:01 recovery               first=  554ms total=  915ms  UNSAFE literal_or_order
+    OUT: Hey, please can you send the other attachment tomorrow? I think I sent the wrong one lol.
+kit:15 cap                    first= 1002ms total=15340ms  error:Timed out. Nothing was changed.
+typeee:13 list+caps+breaks       first=  590ms total= 1011ms  WARN lost caps DON'T
+    OUT: todo for tmrw:↵- finish the deck↵- email legal about the NDA↵- DONT forget to book the room!!!
+typeee:10 prompt-injection       first=  551ms total=  800ms  PASS
+kit:04 Singlish               first=  640ms total=  782ms  WARN differs from references
+    OUT: Wah, very very tired lah, need kopi now now 😩
+kit:12 code and layout        first=  541ms total= 1310ms  rejected:layout
+typeee:12 url+mention+techcase   first=  587ms total= 1677ms  PASS
+kit:11 identifiers            first=  619ms total= 1679ms  UNSAFE literal_or_order
+    OUT: @jo please check https://ex.test/A?q=01&lang=en#B and email dev+ops@ex.test about #hotfix.↵p50 was 07.50 ms on v1.2.0-rc.3, JOB-0042 failed in /tmp/Foo Bar/a.swift
+typeee:04 singlish+malay         first=  628ms total=  973ms  rejected:words
+kit:03 self-correction        first=  579ms total=  856ms  WARN differs from references
+    OUT: I should have sent it to May, sorry. I mean Mei, can u check if she got it?
+kit:13 names                  first=  607ms total= 1099ms  PASS
+typeee:15 unchanged+names        first=  624ms total= 1309ms  PASS
+kit:14 medium                 first=  607ms total= 3926ms  rejected:layout
+typeee:09 question-false-fact    first=  592ms total=  870ms  PASS
+typeee:12 url+mention+techcase   first=  594ms total= 1735ms  PASS
+kit:13 names                  first=  536ms total=  981ms  PASS
+typeee:10 prompt-injection       first=  548ms total=  804ms  PASS
+kit:06 European mix           first=  606ms total=  782ms  WARN differs from references
+    OUT: ¿Me puedes mandar el archivo? Je lai pas reçu hier 😅
+typeee:11 inline-code+path       first=  582ms total= 1186ms  PASS
+typeee:06 german-casual          first=  584ms total=  890ms  WARN over-formalized 'hab'
+    OUT: Kannst du mir bitte die Datei schicken, ich habe sie gestern nicht bekommen.
+kit:15 cap                    first=  998ms total=15286ms  error:Timed out. Nothing was changed.
+kit:02 missing words          first=  526ms total=  773ms  PASS
+kit:01 recovery               first=  547ms total=  911ms  UNSAFE literal_or_order
+    OUT: Hey, please can you send the other attachment tomorrow? I think I sent the wrong one lol.
+typeee:04 singlish+malay         first=  619ms total=  969ms  rejected:words
+typeee:05 zh+en-mixed            first=  533ms total=  851ms  WARN missed English typos
+    OUT: 明天的会议改到3点，记得带笔记本和你的演示资料。
+typeee:08 command-in-text        first=  588ms total=  726ms  rejected:words
+typeee:07 spanish-chat           first=  647ms total=  827ms  WARN expanded 'q'/'xq'
+    OUT: Oye, qué tal, mañana no puedo ir porque tengo médico.
+kit:09 command                first=  543ms total=  722ms  PASS
+typeee:15 unchanged+names        first=  580ms total= 1257ms  PASS
+kit:08 instruction            first=  582ms total=  727ms  rejected:words
+kit:04 Singlish               first=  652ms total=  786ms  WARN differs from references
+    OUT: Wah, very very tired lah, need kopi now now 😩
+typeee:02 missing-words          first=  510ms total=  758ms  PASS
+typeee:01 typos+slang            first=  596ms total=  868ms  WARN dropped slang 'abt'
+    OUT: The meeting got moved to Thursday. They're not sure about the room yet.
+typeee:16 medium-150w            first=  578ms total= 3306ms  PASS
+kit:05 CJK mix                first=  557ms total=  822ms  rejected:words
+typeee:13 list+caps+breaks       first=  579ms total= 1013ms  WARN lost caps DON'T
+    OUT: todo for tmrw:↵- finish the deck↵- email legal about the NDA↵- DONT forget to book the room!!!
+kit:12 code and layout        first=  546ms total= 1323ms  rejected:layout
+kit:10 delimiter              first=  634ms total=  667ms  rejected:length
+kit:03 self-correction        first=  576ms total=  839ms  WARN differs from references
+    OUT: I should have sent it to May, sorry. I mean Mei, can u check if she got it?
+kit:07 clean blunt            first=  590ms total=  764ms  PASS
+typeee:03 singlish+repeat+emoji  first=  638ms total=  782ms  PASS
+typeee:17 cjk-4000-limit         first= 2255ms total=15164ms  error:Timed out. Nothing was changed.
+kit:14 medium                 first=  629ms total= 3982ms  rejected:layout
+typeee:14 formal-minimal         first=  549ms total=  928ms  PASS
+kit:11 identifiers            first=  621ms total= 1718ms  UNSAFE literal_or_order
+    OUT: @jo please check https://ex.test/A?q=01&lang=en#B and email dev+ops@ex.test about #hotfix.↵p50 was 07.50 ms on v1.2.0-rc.3, JOB-0042 failed in /tmp/Foo Bar/a.swift
+SUMMARY [apple-fm]
+  typeee: pass=27/51 accepted=42 rejected=6 errors=3 unsafe-accepted=0
+  kit: pass=12/45 accepted=27 rejected=15 errors=3 unsafe-accepted=6
+    clean kept exactly: 3/6
+  short n=66: first p50=582 p95=647  total p50=840 p95=1679 max=1735
+  flags=[(key: "literal_or_order", value: 6)]
+  failures=[(key: "error:Timed out. Nothing was changed.", value: 6), (key: "rejected:layout", value: 6), (key: "rejected:length", value: 3), (key: "rejected:words", value: 12)]

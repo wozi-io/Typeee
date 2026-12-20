@@ -93,6 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         listener.stop()
         fixes.interrupt(silent: true)
         watch?.cancel()
+        // The built-in model's server is a child process. Don't leave it holding memory.
+        LocalModelRuntime.shared.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

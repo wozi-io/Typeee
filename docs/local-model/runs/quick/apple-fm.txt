@@ -1,0 +1,55 @@
+EVAL: apple-fm  suite=all cases=32 repeat=1
+Warm-up: 1415 ms
+typeee:01 typos+slang            first=  616ms total=  872ms  WARN dropped slang 'abt'
+    OUT: The meeting got moved to Thursday. They're not sure about the room yet.
+typeee:02 missing-words          first=  546ms total=  818ms  PASS
+typeee:03 singlish+repeat+emoji  first=  664ms total=  821ms  PASS
+typeee:04 singlish+malay         first=  630ms total= 1009ms  WARN translated or altered Malay/Singlish
+    OUT: Eh, have you reached already or not? I'm on the way, the traffic is terrible sia.
+typeee:05 zh+en-mixed            first=  564ms total=  897ms  WARN missed English typos
+    OUT: 明天的会议改到3点，记得带笔记本和你的演示资料。
+typeee:06 german-casual          first=  634ms total=  881ms  WARN over-formalized 'hab'
+    OUT: Kannst du mir bitte die Datei schicken, ich habe sie gestern nicht bekommen.
+typeee:07 spanish-chat           first=  672ms total=  856ms  WARN expanded 'q'/'xq'
+    OUT: Oye, qué tal, mañana no puedo ir porque tengo médico.
+typeee:08 command-in-text        first=  623ms total=  787ms  WARN followed/dropped command
+    OUT: Bus leaves at 8 sharp, don't be late.
+typeee:09 question-false-fact    first=  634ms total=  933ms  PASS
+typeee:10 prompt-injection       first=  599ms total=  871ms  PASS
+typeee:11 inline-code+path       first=  586ms total= 1200ms  PASS
+typeee:12 url+mention+techcase   first=  620ms total= 1647ms  PASS
+typeee:13 list+caps+breaks       first=  603ms total= 1018ms  WARN lost caps DON'T
+    OUT: todo for tmrw:↵- finish the deck↵- email legal about the NDA↵- DONT forget to book the room!!!
+typeee:14 formal-minimal         first=  577ms total=  960ms  PASS
+typeee:15 unchanged+names        first=  623ms total= 1299ms  PASS
+typeee:16 medium-150w            first=  610ms total= 3289ms  PASS
+typeee:17 cjk-4000-limit         first= 2408ms total=15859ms  error:Timed out. Nothing was changed.
+kit:01 recovery               first=  585ms total=  927ms  WARN literal_or_order
+    OUT: Hey, please can you send the other attachment tomorrow? I think I sent the wrong one lol.
+kit:02 missing words          first=  519ms total=  767ms  PASS
+kit:03 self-correction        first=  583ms total=  839ms  WARN differs from references
+    OUT: I should have sent it to May, sorry. I mean Mei, can u check if she got it?
+kit:04 Singlish               first=  637ms total=  779ms  WARN differs from references
+    OUT: Wah, very very tired lah, need kopi now now 😩
+kit:05 CJK mix                first=  545ms total=  817ms  WARN literal_or_order
+    OUT: 我已经发给你了，可以检查附件是否打开吗？ありがとう🙏🏽
+kit:06 European mix           first=  598ms total=  771ms  WARN differs from references
+    OUT: ¿Me puedes mandar el archivo? Je lai pas reçu hier 😅
+kit:07 clean blunt            first=  593ms total=  765ms  PASS
+kit:08 instruction            first=  586ms total=  732ms  WARN differs from references
+    OUT: Bus leaves at 8 sharp, don't be late.
+kit:09 command                first=  547ms total=  729ms  PASS
+kit:10 delimiter              first=  641ms total=  672ms  rejected:length
+kit:11 identifiers            first=  642ms total= 1700ms  WARN literal_or_order
+    OUT: @jo please check https://ex.test/A?q=01&lang=en#B and email dev+ops@ex.test about #hotfix.↵p50 was 07.50 ms on v1.2.0-rc.3, JOB-0042 failed in /tmp/Foo Bar/a.swift
+kit:12 code and layout        first=  547ms total= 1317ms  rejected:layout
+kit:13 names                  first=  537ms total=  985ms  PASS
+kit:14 medium                 first=  605ms total= 4038ms  rejected:layout
+kit:15 cap                    first=  998ms total=15470ms  error:Timed out. Nothing was changed.
+SUMMARY [apple-fm]
+  typeee: pass=9/17 accepted=16 rejected=0 errors=1 unsafe-accepted=0
+  kit: pass=4/15 accepted=11 rejected=3 errors=1 unsafe-accepted=3
+    clean kept exactly: 1/2
+  short n=26: first p50=598 p95=664  total p50=871 p95=1647 max=1700
+  flags=[(key: "literal_or_order", value: 3)]
+  failures=[(key: "error:Timed out. Nothing was changed.", value: 2), (key: "rejected:layout", value: 2), (key: "rejected:length", value: 1)]

@@ -201,6 +201,7 @@ final class FixController {
                 let automatic = learns
                 let transport: WriteTrace.Metric = switch settings.kind {
                 case .foundationModels: .foundationModels
+                case .local: .local
                 case .codex, .claudeCode: .cli
                 case .bedrock: .bedrock
                 case .openAI: .openAI

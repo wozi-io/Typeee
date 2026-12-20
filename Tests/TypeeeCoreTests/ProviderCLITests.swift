@@ -143,7 +143,7 @@ struct ProviderCLITests {
         case "$*" in *"--model example-id"*) ;; *) exit 3 ;; esac
         /usr/bin/head -c 100000 /dev/zero >&2
         prompt=$(/bin/cat)
-        case "$prompt" in *"Known words: Typeee"*"private instructions"*"<text>  Please send teh note to Typeee.  </text>"*) ;; *) exit 4 ;; esac
+        case "$prompt" in *"private instructions"*"Known words: Typeee"*"<text>  Please send teh note to Typeee.  </text>"*) ;; *) exit 4 ;; esac
         /bin/cat <<'JSON'
         \(response)
         JSON
@@ -192,9 +192,11 @@ struct ProviderCLITests {
     }
 
     @Test func cliFixesWaitLongerThanServerFixes() {
-        // A cold CLI run on a long passage and a slow model routinely passes 15 seconds.
+        // A cold CLI run on a long passage and a slow model routinely passes 15 seconds. The built-in
+        // model can load from disk and stream a long passage on a MacBook Air.
         for kind in ProviderKind.allCases {
-            #expect(kind.replyTimeout == (kind.cli == nil ? .seconds(15) : .seconds(60)))
+            let expected: Duration = kind == .local ? .seconds(120) : kind.cli == nil ? .seconds(15) : .seconds(60)
+            #expect(kind.replyTimeout == expected)
         }
         #expect(CLIProofreader().timeout == .seconds(60))
     }

@@ -24,16 +24,27 @@ class Endpoint(BaseHTTPRequestHandler):
         size = int(self.headers["Content-Length"])
         assert 0 < size < 32_768
         body = json.loads(self.rfile.read(size))
-        assert set(body) == {"messages", "model", "stream"}
+        assert set(body) == {
+            "messages", "model", "stream",
+            "temperature", "top_p", "presence_penalty", "frequency_penalty", "max_tokens",
+        }
+        assert body["temperature"] == 0 and body["top_p"] == 1
+        assert body["presence_penalty"] == 0 and body["frequency_penalty"] == 0
+        assert body["max_tokens"] >= 128
         assert body["model"] == "synthetic-proofreader" and body["stream"] is (index >= 7)
         system, user = body["messages"]
         assert set(system) == {"role", "content"} and system["role"] == "system"
         inputs = ("  teh otter 🦦\n", "ask Zorila about teh otter.", "ask Zorila and Agrima",
                   "ask zorila", "ask zorila and Melira", "redirect check", "teh otter 🦦", "plain json", "stream redirect")
-        assert user == {"role": "user", "content": "<text>" + inputs[index - 1] + "</text>"}
+        expected_user = "<text>" + inputs[index - 1] + "</text>"
+        if index in (2, 3, 4):
+            expected_user = "Known words: Zorila\n\n" + expected_user
+        assert user == {"role": "user", "content": expected_user}
         assert ("<names>" in system["content"]) == (index in (3, 7))
-        assert ("Zorila" in system["content"]) == (index in (2, 3, 4))
-        assert "Agrima" not in system["content"] and "Melira" not in system["content"]
+        assert "Known words:" not in system["content"]
+        assert "Zorila" not in system["content"]
+        assert "Agrima" not in user["content"] or index == 3
+        assert "Melira" not in user["content"] or index == 5
         if index in (6, 9):
             self.send_response(307)
             self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/must-not-follow")

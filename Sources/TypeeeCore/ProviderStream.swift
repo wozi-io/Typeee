@@ -131,9 +131,11 @@ struct ProviderStream {
     private mutating func publish(force: Bool) {
         let now = ContinuousClock.now
         guard !sawMarkup, force || now >= nextPreview else { return }
+        if !force, ProviderReply.isPotentialEmptyThoughtPrefix(content) { return }
+        let stripped = ProviderReply.strippingEmptyThoughtPrefix(content)
         // Stop before the first markup byte, even if a <names> tag spans multiple events.
-        let prefix = content.utf8.prefix { $0 != 60 && $0 != 62 && $0 != 96 }
-        sawMarkup = prefix.endIndex != content.utf8.endIndex
+        let prefix = stripped.utf8.prefix { $0 != 60 && $0 != 62 && $0 != 96 }
+        sawMarkup = prefix.endIndex != stripped.utf8.endIndex
         // Trailing whitespace tells the preview that the last word is complete.
         let visible = String(decoding: prefix, as: UTF8.self)
         guard visible != lastPreview, visible.contains(where: { !$0.isWhitespace }) else { return }

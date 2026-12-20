@@ -56,6 +56,7 @@ struct ProviderForm: View {
         form
         .font(.system(size: 13, design: .rounded))
         .onAppear {
+            model.refreshLocalModel()
             focusFirstField()
             // A first setup has no key yet. Coming back from practice does.
             guard !setup || model.connected, model.provider.kind.usesServerSettings,
@@ -79,6 +80,10 @@ struct ProviderForm: View {
             draft = preset.defaults
             draft.instructions = model.provider.instructions
             focusFirstField()
+        }
+        .onChange(of: model.localDownload) {
+            // Test as soon as the download is ready, so setup goes straight to Continue.
+            if model.localDownload == .installed, preset == .local, loading == nil, result == nil { submit() }
         }
         .onChange(of: appleIssue) {
             if appleIssue != nil {
@@ -134,12 +139,16 @@ struct ProviderForm: View {
     private var setupForm: some View {
         VStack(alignment: .leading, spacing: 0) {
             SetupHeader(title: SetupHeader.title(for: .provider),
-                        subtitle: "This AI corrects your text.\nNo API key? Choose Apple Foundation Models.")
+                        subtitle: model.localBlocker == nil
+                            ? "This AI corrects your text.\nThe built-in model needs no account or API key."
+                            : "This AI corrects your text.\nNo API key? Choose Apple Foundation Models.")
                 .frame(maxWidth: .infinity)
             VStack(spacing: 0) {
                 Row("Provider") { providerMenu }
                 fieldDivider
-                if preset == .foundationModels {
+                if preset == .local {
+                    LocalModelPanel(model: model, setup: true)
+                } else if preset == .foundationModels {
                     HStack(alignment: .top, spacing: 9) {
                         Image(systemName: "lock.shield").accessibilityHidden(true)
                         Text("Built into macOS. Your text stays on this Mac, and\nonce the model is ready, it works offline.")
@@ -232,7 +241,7 @@ struct ProviderForm: View {
 
     private var destination: String {
         switch preset {
-        case .foundationModels: "Your text stays on this Mac."
+        case .foundationModels, .local: "Your text stays on this Mac."
         case .codex: "Codex CLI sends your text to OpenAI."
         case .claudeCode: "Claude Code sends your text to its provider."
         case .custom: "Your text goes directly to this server."
@@ -248,7 +257,10 @@ struct ProviderForm: View {
                 providerMenu.disabled(loading != nil)
             }.frame(height: 20)
             Text(destination).foregroundStyle(.settingsSecondary).padding(.top, 3)
-            if preset == .foundationModels {
+            if preset == .local {
+                VStack(spacing: 0) { LocalModelPanel(model: model, setup: false) }
+                    .settingsWell().disabled(loading != nil).padding(.top, 17)
+            } else if preset == .foundationModels {
                 Text("Built into macOS. No API key needed.").foregroundStyle(.secondary).padding(.top, 4)
                 if let issue = appleIssue {
                     HStack {
@@ -358,12 +370,20 @@ struct ProviderForm: View {
 
     private var buttonLabel: String {
         if loading != nil { return "Testing…" }
+        if preset == .local, model.localDownload != .installed {
+            switch model.localDownload {
+            case .downloading: return "Downloading…"
+            case .verifying, .preparing: return "Preparing…"
+            default: return "Download"
+            }
+        }
         if appleIssue != nil { return "Check Again" }
         return result == nil ? "Test" : setup ? "Continue" : "Connect"
     }
 
     private var canTest: Bool {
         guard loading == nil, preset.matches(draft) else { return false }
+        if preset == .local { return model.localBlocker == nil && !model.localDownload.busy }
         if !draft.kind.usesServerSettings { return true }
         if preset == .custom && draft.identity.isEmpty { return false }
         return !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -437,6 +457,11 @@ struct ProviderForm: View {
 
     private func submit(retest: Bool = false) {
         guard canTest else { return }
+        if preset == .local, model.localDownload != .installed {
+            problem = nil
+            model.downloadLocalModel()
+            return
+        }
         var settings = draft
         settings.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.baseURL = draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
