@@ -65,7 +65,7 @@ struct SettingsPage: View {
                     }
                 }.settingsWell()
                 VStack(spacing: 0) {
-                    navigation("AI provider", model.preset == .custom ? "Other" : model.preset.rawValue, .provider)
+                    navigation("AI provider", providerSummary, .provider)
                         .settingsDivider()
                     navigation("Writing style", model.provider.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                ? "Default" : "Custom", .style)
@@ -102,6 +102,14 @@ struct SettingsPage: View {
             #endif
             case .about: AboutSheet(model: model)
             }
+        }
+    }
+
+    private var providerSummary: String {
+        switch model.preset {
+        case .custom: "Other"
+        case .local: "Local · \(model.localModel.name)"
+        default: model.preset.rawValue
         }
     }
 

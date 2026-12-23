@@ -11,12 +11,12 @@ bash scripts/build-local.sh
 open .build/Typeee.app
 ```
 
-The app doesn't include the built-in model or its runtime. Setup downloads both. The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an existing Typeee installation and its Keychain entries alone. Quit the running development copy before rebuilding it. The default ad-hoc signature can change with each build, which can invalidate the old permission entry. If you have an Apple Development identity, set `TYPEEE_LOCAL_SIGN_IDENTITY` to that same identity on each build to keep the signing identity consistent.
+The app doesn't include a local model or its runtime. Setup downloads both. The local app has its own bundle ID, `io.wozi.typeee-mac.local`. It leaves an existing Typeee installation and its Keychain entries alone. Quit the running development copy before rebuilding it. The default ad-hoc signature can change with each build, which can invalidate the old permission entry. If you have an Apple Development identity, set `TYPEEE_LOCAL_SIGN_IDENTITY` to that same identity on each build to keep the signing identity consistent.
 
 ## Set up Typeee
 
 1. Open System Settings from the welcome screen and allow Typeee to access other apps. Setup checks once a second and continues by itself when access works. If access is already on but nothing happens, click **?** and choose **Relaunch Typeee**. If the entry is stale after a rebuild, use **Show in Finder** to locate this copy. Remove the old Typeee entry in System Settings, drag the current app into the list, and enable it. On versions that offer per-app access, allow the apps you write in. Set each one to **At Any Time**. In an app Typeee isn't allowed to control, a double-tap shows **Allow in Settings**. If macOS withholds the shortcut, setup then asks for **Input Monitoring**. Turn on Typeee there and choose **Quit & Reopen** if macOS asks.
-2. Choose your AI provider. On a Mac with Apple silicon and 16 GB of memory or more, such as the 2026 MacBook Air, **Built-in Model** is already selected. Click **Download** to fetch it once. That's about 1.3 GB on a Mac with a base chip, such as any MacBook Air, or 2.7 GB on Pro, Max and Ultra chips, including the 11 MB runtime. Typeee checks the files and starts the model, then runs the test by itself. When the sample comes back, click **Continue**. See [the built-in model](built-in-model.md).
+2. Choose your AI provider. On a Mac with Apple silicon and 16 GB of memory or more, such as the 2026 MacBook Air, **Local Model** is already selected. Neither the model nor its runtime is built into Typeee: you choose an open-weight **Qwen3.5** model (**Qwen3.5 2B**, 1.3 GB, faster and recommended on base chips; or **Qwen3.5 4B**, 2.7 GB, higher quality and recommended on Pro, Max and Ultra chips) and click **Download** to fetch the model and the 11 MB llama.cpp runtime once. Typeee verifies both files by SHA-256, starts the model, and runs the test by itself. When the sample comes back, click **Continue**. You can switch between 2B and 4B anytime in **Settings → AI provider**. See [local models](local-models.md).
 
    On other Macs, **Apple Foundation Models** is selected if your Mac can run it. It proofreads on this Mac without a key, server address or model ID. On macOS 26, enable Apple Intelligence in System Settings. On macOS 27, it's included automatically on eligible Macs.
 
@@ -59,7 +59,7 @@ In **Personal dictionary**, edit one spelling per line. Use ⌘F to find a word 
 
 The floating bubble shows **Fixing…** while words change directly in your editor. As the model responds, Typeee matches the corrected passage to the text that follows it, leaving the unfinished part in place. If the match is ambiguous, Typeee waits for more text. A short correction may appear all at once.
 
-- **Built-in Model** streams the correction from a model running on this Mac.
+- **Local Model** streams the correction from an open-weight Qwen3.5 model running on this Mac via llama.cpp.
 - **Apple Foundation Models** streams the correction on this Mac.
 - **Codex CLI and Claude Code** return a complete correction. Typeee waits for the command to finish successfully and checks its answer before editing.
 - **OpenAI, OpenRouter and compatible servers** can stream a single text response through Chat Completions. Typeee waits for the complete reply when your extra request options ask for multiple choices, non-text output, `audio` or `best_of`. A server may also send one ordinary JSON reply to a streaming request.
@@ -79,7 +79,7 @@ When enabled, the [local activity log](#local-activity-log) records `First inlin
 
 Typeee never asks you to create a Typeee account or share your email address with us. Our [privacy principle](privacy.md) explains what we keep out of Typeee's systems.
 
-With the **Built-in Model**, the text, instructions and matching spelling hints go to a model server that Typeee starts on this Mac. It listens only on the loopback address, requires a key that changes on every launch, keeps no logs and never connects to the internet. The one-time download comes from Hugging Face. They see a request for the model file, but never any text. If the model can't run, Typeee stops. It never switches to a cloud provider automatically.
+With **Local Model**, the text, instructions and matching spelling hints go to a local llama.cpp server running an open-weight Qwen3.5 model on this Mac. It listens only on the loopback address, requires a key that changes on every launch, keeps no logs and never connects to the internet. The one-time download comes from GitHub (llama.cpp) and Hugging Face (Qwen3.5). They see a request for the downloaded files, never any text. If the model can't run, Typeee stops. It never switches to a cloud provider automatically.
 
 With **Apple Foundation Models**, Typeee creates a fresh on-device session for each fix. The text, instructions and matching spelling hints stay on your Mac. After the system model downloads, proofreading works offline. If the model is unavailable or declines the request, Typeee stops. It never switches to a cloud provider automatically.
 
