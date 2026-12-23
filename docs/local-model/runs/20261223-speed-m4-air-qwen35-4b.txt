@@ -1,0 +1,171 @@
+BENCH Qwen3.5 4B, llama.cpp b11146, Apple M4, battery 77%
+launch 1 776
+cold 1 sample    first=  3560 total=  3755  cached=0 read=710 wrote=6  ok
+tap 1 sample    first=  3345 total=  3528  cached=689 read=21 wrote=6  ok
+launch 2 784
+cold 2 sample    first=  3562 total=  3755  cached=0 read=710 wrote=6  ok
+tap 2 sample    first=  3220 total=  3402  cached=0 read=710 wrote=6  ok
+launch 3 834
+cold 3 sample    first=  3564 total=  3758  cached=0 read=710 wrote=6  ok
+tap 3 sample    first=  3247 total=  3442  cached=0 read=710 wrote=6  ok
+wake 1 sample    first=  3449 total=  3632  cached=0 read=710 wrote=6  ok
+wake 2 sample    first=  3438 total=  3621  cached=0 read=710 wrote=6  ok
+wake 3 sample    first=  3443 total=  3625  cached=0 read=710 wrote=6  ok
+prime 1 sample    first=  2782 total=  2973  cached=0 read=710 wrote=6  ok
+short 1 typeee:01 first=   255 total=   854  cached=689 read=36 wrote=17  ok
+short 1 typeee:02 first=   250 total=   699  cached=689 read=26 wrote=13  ok
+short 1 typeee:03 first=   252 total=   775  cached=689 read=31 wrote=15  ok
+short 1 typeee:04 first=   251 total=   955  cached=689 read=34 wrote=20  ok
+short 1 typeee:05 first=   254 total=   923  cached=689 read=33 wrote=19  ok
+short 1 typeee:06 first=   251 total=   880  cached=689 read=36 wrote=18  ok
+short 1 typeee:07 first=   253 total=   774  cached=689 read=31 wrote=15  ok
+short 1 typeee:08 first=   257 total=   998  cached=689 read=36 wrote=21  ok
+short 1 typeee:09 first=   254 total=   952  cached=689 read=33 wrote=20  ok
+short 1 typeee:10 first=   347 total=  1126  cached=689 read=38 wrote=22  ok
+short 1 typeee:11 first=   359 total=  1906  cached=689 read=58 wrote=43  rejected:code
+short 1 typeee:12 first=   458 total=  3124  cached=689 read=90 wrote=74  ok
+short 1 typeee:13 first=   345 total=  1410  cached=689 read=47 wrote=30  ok
+short 1 typeee:14 first=   346 total=  1331  cached=689 read=44 wrote=28  ok
+short 1 kit:01    first=   353 total=  1128  cached=689 read=41 wrote=22  ok
+short 1 kit:02    first=   250 total=   701  cached=689 read=26 wrote=13  ok
+short 1 kit:03    first=   348 total=  1016  cached=689 read=39 wrote=19  ok
+short 1 kit:04    first=   251 total=   772  cached=689 read=31 wrote=15  ok
+short 1 kit:05    first=   355 total=  1166  cached=689 read=41 wrote=23  ok
+short 1 kit:06    first=   255 total=   851  cached=689 read=33 wrote=17  ok
+short 1 kit:07    first=   251 total=   842  cached=689 read=34 wrote=17  ok
+short 1 kit:08    first=   254 total=   992  cached=689 read=36 wrote=21  ok
+short 1 kit:09    first=   251 total=   626  cached=689 read=26 wrote=11  ok
+short 1 kit:11    first=   467 total=  3077  cached=689 read=88 wrote=72  ok
+short 1 kit:12    first=   356 total=  1779  cached=689 read=58 wrote=40  rejected:layout
+medium 1 typeee:16 first=   801 total=  6857  cached=689 read=187 wrote=166  ok
+medium 1 kit:14    first=  1029 total=  9080  cached=689 read=237 wrote=220  ok
+switch 1 typeee:15 first=  2469 total=  4048  cached=194 read=604 wrote=44  ok
+switch 1 typeee:01 first=  1782 total=  2377  cached=282 read=443 wrote=17  ok
+switch 1 kit:10    first=  3502 total=  3767  cached=0 read=862 wrote=8  rejected:length
+switch 1 typeee:02 first=  3039 total=  3483  cached=0 read=715 wrote=13  ok
+switch 1 kit:13    first=  2517 total=  3292  cached=199 read=572 wrote=22  ok
+switch 1 typeee:03 first=  1894 total=  2414  cached=255 read=465 wrote=15  ok
+Resting for 60 s
+short 2 typeee:01 first=   282 total=   879  cached=689 read=36 wrote=17  ok
+short 2 typeee:02 first=   250 total=   700  cached=689 read=26 wrote=13  ok
+short 2 typeee:03 first=   253 total=   771  cached=689 read=31 wrote=15  ok
+short 2 typeee:04 first=   254 total=   954  cached=689 read=34 wrote=20  ok
+short 2 typeee:05 first=   253 total=   921  cached=689 read=33 wrote=19  ok
+short 2 typeee:06 first=   254 total=   885  cached=689 read=36 wrote=18  ok
+short 2 typeee:07 first=   246 total=   758  cached=689 read=31 wrote=15  ok
+short 2 typeee:08 first=   252 total=   993  cached=689 read=36 wrote=21  ok
+short 2 typeee:09 first=   252 total=   957  cached=689 read=33 wrote=20  ok
+short 2 typeee:10 first=   342 total=  1113  cached=689 read=38 wrote=22  ok
+short 2 typeee:11 first=   352 total=  1886  cached=689 read=58 wrote=43  rejected:code
+short 2 typeee:12 first=   470 total=  3147  cached=689 read=90 wrote=74  ok
+short 2 typeee:13 first=   345 total=  1408  cached=689 read=47 wrote=30  ok
+short 2 typeee:14 first=   352 total=  1346  cached=689 read=44 wrote=28  ok
+short 2 kit:01    first=   344 total=  1115  cached=689 read=41 wrote=22  ok
+short 2 kit:02    first=   250 total=   700  cached=689 read=26 wrote=13  ok
+short 2 kit:03    first=   348 total=  1017  cached=689 read=39 wrote=19  ok
+short 2 kit:04    first=   254 total=   775  cached=689 read=31 wrote=15  ok
+short 2 kit:05    first=   351 total=  1212  cached=689 read=41 wrote=23  ok
+short 2 kit:06    first=   255 total=   841  cached=689 read=33 wrote=17  ok
+short 2 kit:07    first=   254 total=   848  cached=689 read=34 wrote=17  ok
+short 2 kit:08    first=   252 total=   993  cached=689 read=36 wrote=21  ok
+short 2 kit:09    first=   248 total=   623  cached=689 read=26 wrote=11  ok
+short 2 kit:11    first=   465 total=  3057  cached=689 read=88 wrote=72  ok
+short 2 kit:12    first=   356 total=  1778  cached=689 read=58 wrote=40  rejected:layout
+medium 2 typeee:16 first=   803 total=  6817  cached=689 read=187 wrote=166  ok
+medium 2 kit:14    first=  1013 total=  8884  cached=689 read=237 wrote=220  ok
+switch 2 typeee:15 first=  2424 total=  4008  cached=199 read=599 wrote=44  ok
+switch 2 typeee:01 first=  1768 total=  2354  cached=282 read=443 wrote=17  ok
+switch 2 kit:10    first=  3377 total=  3413  cached=0 read=854 wrote=2  rejected:length
+switch 2 typeee:02 first=  2924 total=  3359  cached=0 read=715 wrote=13  ok
+switch 2 kit:13    first=  2369 total=  3138  cached=199 read=572 wrote=22  ok
+switch 2 typeee:03 first=  1916 total=  2435  cached=255 read=465 wrote=15  ok
+long 1 kit:15    first=  3399 total= 35540  cached=689 read=848 wrote=829  ok
+limit 1 typeee:17 first= 10115 total=111774  cached=689 read=2287 wrote=2226  ok
+hot 1 typeee:01 first=   335 total=  1064  cached=689 read=36 wrote=17  ok
+hot 1 typeee:02 first=   327 total=   906  cached=689 read=26 wrote=13  ok
+hot 1 typeee:03 first=   336 total=  1044  cached=689 read=31 wrote=15  ok
+hot 1 typeee:04 first=   394 total=  1455  cached=689 read=34 wrote=20  ok
+hot 1 typeee:05 first=   401 total=  1205  cached=689 read=33 wrote=19  ok
+hot 1 typeee:06 first=   308 total=  1027  cached=689 read=36 wrote=18  ok
+hot 1 typeee:07 first=   316 total=  1007  cached=689 read=31 wrote=15  ok
+hot 1 typeee:08 first=   379 total=  1304  cached=689 read=36 wrote=21  ok
+hot 1 typeee:09 first=   320 total=  1231  cached=689 read=33 wrote=20  ok
+hot 1 typeee:10 first=   510 total=  1487  cached=689 read=38 wrote=22  ok
+hot 1 typeee:11 first=   489 total=  2348  cached=689 read=58 wrote=43  rejected:code
+hot 1 typeee:12 first=   824 total=  4619  cached=689 read=90 wrote=74  ok
+hot 1 typeee:13 first=   580 total=  2158  cached=689 read=47 wrote=30  ok
+hot 1 typeee:14 first=   579 total=  2054  cached=689 read=44 wrote=28  ok
+hot 1 kit:01    first=   547 total=  1664  cached=689 read=41 wrote=22  ok
+hot 1 kit:02    first=   390 total=  1054  cached=689 read=26 wrote=13  ok
+hot 1 kit:03    first=   550 total=  1504  cached=689 read=39 wrote=19  ok
+hot 1 kit:04    first=   363 total=  1077  cached=689 read=31 wrote=15  ok
+hot 1 kit:05    first=   549 total=  1788  cached=689 read=41 wrote=23  ok
+hot 1 kit:06    first=   417 total=  1265  cached=689 read=33 wrote=17  ok
+hot 1 kit:07    first=   395 total=  1287  cached=689 read=34 wrote=17  ok
+hot 1 kit:08    first=   423 total=  1545  cached=689 read=36 wrote=21  ok
+hot 1 kit:09    first=   420 total=  1017  cached=689 read=26 wrote=11  ok
+hot 1 kit:11    first=   838 total=  5035  cached=689 read=88 wrote=72  ok
+hot 1 kit:12    first=   684 total=  2960  cached=689 read=58 wrote=40  rejected:layout
+hot 2 typeee:01 first=   468 total=  1422  cached=689 read=36 wrote=17  ok
+hot 2 typeee:02 first=   445 total=  1166  cached=689 read=26 wrote=13  ok
+hot 2 typeee:03 first=   444 total=  1264  cached=689 read=31 wrote=15  ok
+hot 2 typeee:04 first=   416 total=  1900  cached=689 read=34 wrote=20  ok
+hot 2 typeee:05 first=   678 total=  2206  cached=689 read=33 wrote=19  ok
+hot 2 typeee:06 first=   469 total=  1586  cached=689 read=36 wrote=18  ok
+hot 2 typeee:07 first=   467 total=  1403  cached=689 read=31 wrote=15  ok
+hot 2 typeee:08 first=   463 total=  1828  cached=689 read=36 wrote=21  ok
+hot 2 typeee:09 first=   465 total=  1863  cached=689 read=33 wrote=20  ok
+hot 2 typeee:10 first=   673 total=  2126  cached=689 read=38 wrote=22  ok
+hot 2 typeee:11 first=   712 total=  3883  cached=689 read=58 wrote=43  rejected:code
+hot 2 typeee:12 first=   947 total=  6654  cached=689 read=90 wrote=74  ok
+hot 2 typeee:13 first=   721 total=  2784  cached=689 read=47 wrote=30  ok
+hot 2 typeee:14 first=   708 total=  2765  cached=689 read=44 wrote=28  ok
+hot 2 kit:01    first=   696 total=  2373  cached=689 read=41 wrote=22  ok
+hot 2 kit:02    first=   521 total=  1380  cached=689 read=26 wrote=13  ok
+hot 2 kit:03    first=   690 total=  1984  cached=689 read=39 wrote=19  ok
+hot 2 kit:04    first=   482 total=  1462  cached=689 read=31 wrote=15  ok
+hot 2 kit:05    first=   759 total=  2445  cached=689 read=41 wrote=23  ok
+hot 2 kit:06    first=   503 total=  1655  cached=689 read=33 wrote=17  ok
+hot 2 kit:07    first=   511 total=  1704  cached=689 read=34 wrote=17  ok
+hot 2 kit:08    first=   501 total=  1969  cached=689 read=36 wrote=21  ok
+hot 2 kit:09    first=   476 total=  1224  cached=689 read=26 wrote=11  ok
+hot 2 kit:11    first=   970 total=  6532  cached=689 read=88 wrote=72  ok
+hot 2 kit:12    first=   749 total=  3742  cached=689 read=58 wrote=40  rejected:layout
+
+RESULTS
+Server launch to ready, median                          784 ms   
+First fix, server not running: first change            3247 ms   
+First fix, server not running: total                   3442 ms   
+Same without the first-tap prewarm: first change       3562 ms   
+Same without the first-tap prewarm: total              3755 ms   
+Fix after idle unload: first change, median            3443 ms   
+Fix after idle unload: total, median                   3625 ms   
+Short: first change p50                                 254 ms   
+Short: first change p95                                 465 ms   
+Short: total p50                                        955 ms   
+Short: total p95                                       3077 ms   
+Medium: first change p50                                803 ms   
+Medium: total p50                                      6857 ms   
+Short after a prompt change: first change p50          2424 ms   
+Short after a prompt change: total p50                 3292 ms   
+Prompt reading, 400+ new tokens                         244 tok/s
+Writing                                                27.3 tok/s
+Difference between the two cool blocks, median          0.7 %    
+Long: first change                                     3399 ms   
+Long: total                                           35540 ms   
+4,000 Chinese characters: first change                10115 ms   
+4,000 Chinese characters: total                      111774 ms   
+Hot, short: first change p50                            482 ms   
+Hot, short: total p50                                  1586 ms   
+Hot, short: total p95                                  5035 ms   
+Hot: writing                                           15.9 tok/s
+Hot: extra time for the same short texts               72.6 %    
+Server footprint after fixes                            710 MB   
+Server footprint, peak                                  710 MB   
+Server resident, with the model file                   3123 MB   
+Server footprint after idle unload                      262 MB   
+Swap growth during the run                              -16 MB   
+Highest thermal state (0 nominal to 3 critical)           1      
+Fixes: 128. Errors: 0. Left out for overlap: 0.
+Replies that changed between rounds: kit:10
+Wrote docs/local-model/runs/20261223-speed-m4-air-qwen35-4b.json and docs/local-model/runs/20261223-speed-m4-air-qwen35-4b.jsonl

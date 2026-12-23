@@ -2,6 +2,17 @@
 
 Newest first. Each entry gives the date, the machine, the commit or working state, the command, the result, and what it changed. All runs are on the development Mac (Apple M5 Max, 64 GB, macOS 27.0, llama.cpp b11146) unless noted. Raw outputs are in `docs/local-model/runs/`.
 
+## 2026-12-23
+
+### Speed baseline for the 4B on a MacBook Air (M4, 16 GB)
+- `sh scripts/bench-local.sh --out docs/local-model/runs/20261223-speed-m4-air-qwen35-4b`, on battery, commit `5373e64`. The benchmark is new, see [benchmark.md](benchmark.md).
+- Short fixes: 254 ms to the first change, 955 ms p50 and 3,077 ms p95 in total. Medium: 803 ms and 6.9 s. First fix with no server: 3.2 s. Writing: 27.3 tokens/s.
+- Under sustained load, writing fell to 13.5 tokens/s and was still falling.
+- 128 fixes, no errors, none overlapping another server. The two cool blocks differed by 0.7%.
+- Checked against `eval-local.swift` on six cases: totals within 4%.
+- Three quick runs of unchanged code: within 4% of the baseline, or 9% after a prompt change. One of them lost its medium times because the lid was closed during the run.
+- `scripts/eval-local.sh --local` now needs `--model qwen3.5-4b` (or `-2b`). Its default model name fails validation since the 2B/4B choice.
+
 ## 2026-12-20
 
 ### Moved onto `dev` in the main checkout, rebased onto PR #42
