@@ -2,7 +2,7 @@ import Synchronization
 import SwiftUI
 import TypeeeCore
 
-/// Where the built-in model's one-time download stands.
+/// Where the local model's one-time download stands.
 enum LocalDownload: Equatable {
     case missing
     /// Fraction of the file received, from 0 to 1.
@@ -38,13 +38,20 @@ extension AppModel {
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
+    func selectLocalModel(_ chosen: LocalModel) {
+        guard !localDownload.busy else { return }
+        localModel = chosen
+        refreshLocalModel()
+    }
+
     func refreshLocalModel() {
         guard !localDownload.busy else { return }
         localDownload = localInstalled ? .installed : .missing
     }
 
-    /// Fetches the runtime from GitHub and the model from Hugging Face, checks both against their
-    /// pinned SHA-256 and installs them. A model file that is already there is only verified.
+    /// Fetches the llama.cpp runtime from GitHub and the chosen Qwen3.5 model from Hugging Face,
+    /// checks both against their pinned SHA-256 and installs them. A model file that is already
+    /// there is only verified.
     func downloadLocalModel() {
         guard localDownloadTask == nil, localBlocker == nil else { return }
         let store = localStore, model = localModel, runtime = localRuntime, configuration = localDownloads
@@ -73,7 +80,7 @@ extension AppModel {
                 try await store.install(model, configuration: configuration) { written, _ in report(offset + written) }
                 // Pay the one-time first start here, so the test and the first fix don't.
                 localDownload = .preparing
-                try await warmLocalModel()
+                try await warmLocalModel(LocalModel.named(model.id))
                 localDownload = .installed
             } catch is CancellationError {
                 localDownload = .missing
@@ -89,24 +96,56 @@ extension AppModel {
     }
 }
 
-/// The built-in model's row in Setup and Settings: what it is, where text goes and the download.
+/// The local model's controls in Setup and Settings: model choice, attribution and download state.
 struct LocalModelPanel: View {
     let model: AppModel
+    @Binding var selectedModelID: String
     let setup: Bool
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: "lock.shield").accessibilityHidden(true)
-                Text("Runs \(model.localModel.name) on this Mac. Your text stays here,\nand it works offline after a one-time download.")
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+    private var selection: Binding<String> {
+        Binding(
+            get: { selectedModelID.isEmpty ? model.localModel.id : selectedModelID },
+            set: { newID in
+                selectedModelID = newID
+                if let chosen = LocalModel.named(newID) {
+                    model.selectLocalModel(chosen)
+                }
             }
-            .foregroundStyle(.secondary)
-            status
+        )
+    }
+
+    private func optionLabel(_ option: LocalModel) -> String {
+        let trait = option == .standard ? "Higher quality" : "Faster"
+        let suffix = option == LocalModel.current ? " (Recommended)" : ""
+        return "\(option.name) — \(trait), \(option.size)\(suffix)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Row("Model") {
+                SettingsMenu(title: "Model", value: model.localModel.name) {
+                    Picker("Model", selection: selection) {
+                        ForEach(LocalModel.all) { option in
+                            Text(optionLabel(option)).tag(option.id)
+                        }
+                    }.labelsHidden().pickerStyle(.inline)
+                }
+                .disabled(model.localDownload.busy)
+            }
+            FieldDivider()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: "lock.shield").accessibilityHidden(true)
+                    Text("Runs open-weight \(model.localModel.name) (Apache 2.0) via llama.cpp on this Mac. Not built into Typeee — downloads once, then works offline.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                status
+            }
+            .font(.system(size: 12, design: .rounded))
+            .padding(10)
         }
-        .font(.system(size: 12, design: .rounded))
-        .padding(10)
     }
 
     @ViewBuilder private var status: some View {
@@ -116,12 +155,12 @@ struct LocalModelPanel: View {
         } else {
             switch model.localDownload {
             case .missing:
-                Text("\(model.localDownloadSize) download from GitHub and Hugging Face. Typeee checks every file before using it.")
+                Text("\(model.localDownloadSize) download from GitHub and Hugging Face. Typeee verifies every file before running it.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             case .downloading(let fraction):
                 HStack(spacing: 8) {
                     ProgressView(value: fraction).progressViewStyle(.linear)
-                        .accessibilityLabel("Downloading the built-in model")
+                        .accessibilityLabel("Downloading the local model")
                     Text(fraction.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
                         .foregroundStyle(.secondary).frame(minWidth: 34, alignment: .trailing)
                     Button("Cancel") { model.cancelLocalDownload() }
@@ -138,7 +177,7 @@ struct LocalModelPanel: View {
                     Text("Getting the model ready. The first start takes a little longer.").foregroundStyle(.secondary)
                 }
             case .installed:
-                Label("Downloaded. No API key needed.", systemImage: "checkmark.circle.fill")
+                Label("\(model.localModel.name) downloaded. No API key needed.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.secondary)
             case .failed(let message):
                 Label(message, systemImage: "exclamationmark.circle.fill")

@@ -4,8 +4,8 @@ import ServiceManagement
 import TypeeeCore
 
 enum Preset: String, CaseIterable, Identifiable {
-    /// Typeee's own model, run on this Mac. The default for new installs on Macs that can run it.
-    case local = "Built-in Model"
+    /// An open-weight model (Qwen3.5) downloaded during setup and run locally via llama.cpp.
+    case local = "Local Model"
     case foundationModels = "Apple Foundation Models"
     case openAI = "OpenAI"
     case openRouter = "OpenRouter"
@@ -227,11 +227,12 @@ final class AppModel {
     var launchAtLogin = SMAppService.mainApp.status == .enabled
     var loginError: String?
     var dictionaryCount: Int?
-    /// The built-in model's file. Downloads keep going when the window closes.
+    /// The local model's download state. Downloads keep going when the window closes.
     var localDownload = LocalDownload.missing
+    var localModel: LocalModel
     @ObservationIgnored var localDownloadTask: Task<Void, Never>?
     @ObservationIgnored let localStore: LocalModelStore
-    @ObservationIgnored let localModel: LocalModel
+    @ObservationIgnored let defaultLocalModel: LocalModel
     @ObservationIgnored let localRuntime: LocalRuntime
     /// Something only a different Mac can fix. A missing download isn't one.
     @ObservationIgnored let localBlocker: LocalModelIssue?
@@ -271,7 +272,7 @@ final class AppModel {
     /// Setup saved a provider since launch, so its key can be read again without surprising anyone.
     @ObservationIgnored private(set) var connected = false
 
-    /// A new install starts with the built-in model when this Mac can run it, even before the
+    /// A new install starts with a local model when this Mac can run one, even before the
     /// download, then Apple’s model, then a server. A saved choice always wins.
     init(preferences: UserDefaults = AppModel.defaultPreferences, credentials: any CredentialStore = Keychain(),
          wordsDirectory: URL? = nil, appleReady: @autoclosure () -> Bool = ProviderClient.appleModelIssue == nil,
@@ -280,20 +281,24 @@ final class AppModel {
          localRuntime: LocalRuntime = .pinned, localDownloads: URLSessionConfiguration? = nil) {
         vault = VocabularyVault(credentials: credentials, directory: wordsDirectory)
         self.localStore = localStore
-        self.localModel = localModel
+        self.defaultLocalModel = localModel
         self.localRuntime = localRuntime
         self.localDownloads = localDownloads
-        localDownload = localStore.isRuntimeInstalled(localRuntime) && localStore.isInstalled(localModel)
-            ? .installed : .missing
         self.preferences = preferences
         self.credentials = credentials
         let canRunLocal = localReady()
         localBlocker = canRunLocal ? nil : (LocalModel.hardwareIssue() ?? .memory)
-        let choice = Preset(rawValue: preferences.string(forKey: "preset") ?? "")
+        let savedPresetName = preferences.string(forKey: "preset") ?? ""
+        let savedPreset = savedPresetName == "Built-in Model" ? .local : Preset(rawValue: savedPresetName)
+        let choice = savedPreset
             ?? (canRunLocal ? .local : appleReady() ? .foundationModels : .openAI)
         let saved = preferences.data(forKey: "provider").flatMap {
             try? JSONDecoder().decode(ProviderSettings.self, from: $0)
         } ?? choice.defaults
+        let activeLocal = LocalModel.selected(for: saved.kind == .local ? saved.model : "", fallback: localModel)
+        self.localModel = activeLocal
+        localDownload = localStore.isRuntimeInstalled(localRuntime) && localStore.isInstalled(activeLocal)
+            ? .installed : .missing
         preset = Preset.resolve(saved)
         provider = saved
         stage = preferences.bool(forKey: "complete") ? .settings : .permission
@@ -331,15 +336,18 @@ final class AppModel {
         try await ProviderClient().correct($0, settings: $1, key: $2)
     }
 
-    /// Loads the built-in model before its sample is timed. Tests replace it so that nothing starts.
-    @ObservationIgnored var warmLocalModel: () async throws -> Void = {
-        try await LocalModelRuntime.shared.warmUp()
+    /// Loads the selected local model before its sample is timed. Tests replace it so that nothing starts.
+    @ObservationIgnored var warmLocalModel: (LocalModel?) async throws -> Void = {
+        try await LocalModelRuntime.shared.warmUp(model: $0)
     }
 
     func test(_ settings: ProviderSettings, preset choice: Preset, key: String) async throws -> ProviderTestResult {
         guard choice.matches(settings) else { throw ProviderError.invalidURL }
         // Time a fix, not the one-time load. A real fix loads the model on the first tap.
-        if settings.kind == .local { try await warmLocalModel() }
+        if settings.kind == .local {
+            let requested = settings.model.isEmpty ? nil : LocalModel.named(settings.model)
+            try await warmLocalModel(requested)
+        }
         let start = ContinuousClock.now
         let sample = "I recieved teh message."
         let text = try await sendSample(sample, settings, key)
@@ -356,6 +364,10 @@ final class AppModel {
         if settings.kind.usesServerSettings {
             // The key file stays the only copy. An empty key also removes one pasted earlier.
             try credentials.save(settings.keyFile == nil ? key : "", for: settings.identity)
+        }
+        if settings.kind == .local {
+            localModel = LocalModel.selected(for: settings.model, fallback: defaultLocalModel)
+            refreshLocalModel()
         }
         provider = settings
         preset = choice

@@ -521,4 +521,39 @@ private final class ProgressBox: @unchecked Sendable {
     try Data(LocalModel.compact.sha256.utf8).write(to: store.directory.appending(component: LocalModel.compact.file + ".sha256"))
     #expect(LocalModelRuntime(model: .standard, store: store).installed == .compact)
     #expect(LocalModelRuntime(model: .compact, store: store).installed == .compact)
+    // An explicit selection requires that exact model, rather than silently falling back to the other one.
+    let runtime = LocalModelRuntime(model: .compact, store: store)
+    #expect(runtime.resolvedFile(for: .compact) == file)
+    #expect(runtime.resolvedFile(for: .standard) == nil)
+    #expect(runtime.resolvedFile(for: nil) == file)
+}
+
+@Test func explicitLocalModelSelectionValidatesAndRoutesToClient() async throws {
+    #expect(LocalModel.all == [.compact, .standard])
+    #expect(LocalModel.named("qwen3.5-2b") == .compact)
+    #expect(LocalModel.named("qwen3.5-4b") == .standard)
+    #expect(LocalModel.named("unknown") == nil)
+    #expect(LocalModel.selected(for: "", fallback: .compact) == .compact)
+    #expect(LocalModel.selected(for: "qwen3.5-4b", fallback: .compact) == .standard)
+
+    var settings = local()
+    settings.model = "qwen3.5-4b"
+    try settings.validate(key: "")
+    #expect(settings.identity == "local:on-device")
+
+    var invalid = local()
+    invalid.model = "not-a-model"
+    #expect(throws: ProviderError.invalidModel) { try invalid.validate(key: "") }
+
+    final class ModelBox: @unchecked Sendable {
+        var value: LocalModel?
+    }
+    let requested = ModelBox()
+    let client = ProviderClient(localServerForModel: { model in
+        requested.value = model
+        return server
+    }) { _ in (stream("Hello world."), 200) }
+    let reply = try await client.correct("helo wrld", settings: settings, key: "") { _ in }
+    #expect(reply == "Hello world.")
+    #expect(requested.value == .standard)
 }

@@ -39,7 +39,7 @@ final class SetupWindow {
         // Return presses the main button, which would otherwise open System Settings on this Mac.
         model.askForAccess = { [weak self] _ in self?.accessRequests += 1 }
         model.sendSample = { _, _, _ in throw ProviderError.offline }
-        model.warmLocalModel = {}
+        model.warmLocalModel = { _ in }
         model.relaunch = nil
     }
 
@@ -188,6 +188,42 @@ struct SetupTests {
         #expect(setup.model.stage == .provider)
         #expect(await setup.press(setup.pressReturn) { setup.model.stage == .practice })
         #expect(setup.model.provider.kind == .local && samples == 1)
+    }
+
+    @Test func userCanChoose4BModelEvenWhenDefaultIs2B() throws {
+        let name = "Typeee.SetupTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let root = FileManager.default.temporaryDirectory.appending(component: "TypeeeModels-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalModelStore(root: root)
+
+        let model = AppModel(preferences: defaults, credentials: SetupKeys(), appleReady: false, localReady: true,
+                             localStore: store, localModel: .compact)
+        #expect(model.preset == .local && model.preset.rawValue == "Local Model")
+        #expect(model.localModel == .compact)
+
+        model.selectLocalModel(.standard)
+        #expect(model.localModel == .standard && model.localDownload == .missing)
+
+        var chosen = Preset.local.defaults
+        chosen.model = LocalModel.standard.id
+        try model.connect(chosen, preset: .local, key: "")
+        #expect(model.provider.model == "qwen3.5-4b")
+        #expect(model.localModel == .standard)
+
+        // Relaunching restores the explicitly selected 4B model even on a compact-default Mac.
+        let reloaded = AppModel(preferences: defaults, credentials: SetupKeys(), appleReady: false, localReady: true,
+                                localStore: store, localModel: .compact)
+        #expect(reloaded.preset == .local && reloaded.provider.model == "qwen3.5-4b")
+        #expect(reloaded.localModel == .standard)
+
+        // Old saved preset name "Built-in Model" still resolves to .local.
+        defaults.removeObject(forKey: "provider")
+        defaults.set("Built-in Model", forKey: "preset")
+        let migrated = AppModel(preferences: defaults, credentials: SetupKeys(), appleReady: false, localReady: false,
+                                localStore: store, localModel: .compact)
+        #expect(migrated.preset == .local)
     }
 
     @Test func eachStepTakesTheKeyboardAndChangeProviderKeepsTheKey() async throws {

@@ -1,13 +1,13 @@
 import CryptoKit
 import Foundation
 
-/// Why the built-in model can't run yet. Each case is something the user can see or act on.
+/// Why a local model can't run yet. Each case is something the user can see or act on.
 public enum LocalModelIssue: String, Sendable, Equatable {
-    case memory = "The built-in model needs a Mac with at least 16 GB of memory."
-    case processor = "The built-in model needs a Mac with Apple silicon."
-    case notInstalled = "Download the built-in model first."
-    case failedToStart = "The built-in model couldn’t start. Try again, or restart your Mac."
-    case diskSpace = "Not enough free space to download the built-in model."
+    case memory = "Running a local model needs a Mac with at least 16 GB of memory."
+    case processor = "Running a local model needs a Mac with Apple silicon."
+    case notInstalled = "Download a local model first."
+    case failedToStart = "The local model couldn’t start. Try again, or restart your Mac."
+    case diskSpace = "Not enough free space to download the local model."
     case downloadFailed = "The model download failed. Check your connection and try again."
     case damaged = "The downloaded model didn’t match. Download it again."
 }
@@ -45,8 +45,9 @@ public struct LocalRuntime: Sendable, Equatable {
     )
 }
 
-/// The one model Typeee runs on this Mac. The file is pinned by revision, size and SHA-256.
-public struct LocalModel: Sendable, Equatable {
+/// An open-weight model Typeee can download and run locally via llama.cpp. Pinned by revision, size and SHA-256.
+public struct LocalModel: Sendable, Equatable, Hashable, Identifiable {
+    public let id: String
     public let name: String
     public let file: String
     public let url: URL
@@ -55,7 +56,8 @@ public struct LocalModel: Sendable, Equatable {
     /// Total tokens for the system prompt, the text and the reply.
     public let context: Int
 
-    public init(name: String, file: String, url: URL, bytes: Int64, sha256: String, context: Int) {
+    public init(id: String = "", name: String, file: String, url: URL, bytes: Int64, sha256: String, context: Int) {
+        self.id = id.isEmpty ? file : id
         self.name = name
         self.file = file
         self.url = url
@@ -64,9 +66,10 @@ public struct LocalModel: Sendable, Equatable {
         self.context = context
     }
 
-    /// Qwen3.5 4B, Q4_K_M, Apache 2.0, for Pro, Max and Ultra chips. With 2–4× a base chip's memory
-    /// bandwidth they decode it fast enough, and it fixes slightly more (docs/local-model/eval.md).
+    /// Qwen3.5 4B, Q4_K_M, Apache 2.0. Recommended for Pro, Max and Ultra chips and available as a
+    /// higher-quality choice on any 16 GB+ Apple silicon Mac (docs/local-model/eval.md).
     public static let standard = LocalModel(
+        id: "qwen3.5-4b",
         name: "Qwen3.5 4B",
         file: "Qwen3.5-4B-Q4_K_M.gguf",
         url: URL(string: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf")!,
@@ -75,10 +78,10 @@ public struct LocalModel: Sendable, Equatable {
         context: 8_192
     )
 
-    /// Qwen3.5 2B, Q4_K_M, Apache 2.0, for base chips such as every MacBook Air. On a 153 GB/s M5 the
-    /// 4B is projected to miss the 1.5 s short-fix p95 and the 400 ms medium first-change gates. The 2B
-    /// meets both with room to spare, at the same safety and nearly the same quality.
+    /// Qwen3.5 2B, Q4_K_M, Apache 2.0. Recommended for base chips such as every MacBook Air for faster
+    /// decoding on 153 GB/s memory bandwidth, with lower memory usage.
     public static let compact = LocalModel(
+        id: "qwen3.5-2b",
         name: "Qwen3.5 2B",
         file: "Qwen3.5-2B-Q4_K_M.gguf",
         url: URL(string: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf")!,
@@ -87,8 +90,20 @@ public struct LocalModel: Sendable, Equatable {
         context: 8_192
     )
 
-    /// The model this Mac downloads: the 4B on Pro, Max and Ultra chips, the 2B everywhere else.
+    /// All open-weight models available to download and run locally, smallest first.
+    public static let all: [LocalModel] = [.compact, .standard]
+
+    /// The default model for this Mac: the 4B on Pro, Max and Ultra chips, the 2B everywhere else.
     public static let current = recommended()
+
+    public static func named(_ id: String) -> LocalModel? {
+        all.first { $0.id == id }
+    }
+
+    /// Resolves a saved model ID (`""` means this Mac's default recommendation).
+    public static func selected(for id: String, fallback: LocalModel = .current) -> LocalModel {
+        id.isEmpty ? fallback : (named(id) ?? fallback)
+    }
 
     public static func recommended(chip: String = chipName) -> LocalModel {
         chip.range(of: #"\b(Pro|Max|Ultra)\b"#, options: .regularExpression) != nil ? .standard : .compact

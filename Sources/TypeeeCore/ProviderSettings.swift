@@ -2,7 +2,7 @@ import Foundation
 
 public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case openAI, bedrock, foundationModels, codex, claudeCode
-    /// Typeee's built-in model, run by a bundled llama-server on this Mac.
+    /// An open-weight model (Qwen3.5) downloaded during setup and run locally via llama.cpp.
     case local
 
     public var usesServerSettings: Bool { self == .openAI || self == .bedrock }
@@ -18,7 +18,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     /// How long a fix waits for the reply. A CLI starts a new process for each fix, then signs
     /// in and runs whichever model the user picked, so a long passage on a slow model can take
     /// well past 15 seconds. The user can still cancel at any point by typing or clicking.
-    /// The built-in model may also start its server and read the model from disk first, and it
+    /// A local model may also start its server and read the model from disk first, and it
     /// streams every edit as it goes. A 4,000-character CJK passage took 19 seconds on an M5 Max,
     /// so allow for a MacBook Air at about a quarter of that speed.
     public var replyTimeout: Duration {
@@ -76,6 +76,9 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
             guard key.isEmpty else { throw ProviderError.invalidKey }
             guard extraJSON.isEmpty else { throw ProviderError.invalidExtraJSON }
             if kind.cli != nil, !model.isEmpty, !ProviderCLI.validModel(model) {
+                throw ProviderError.invalidModel
+            }
+            if kind == .local, !model.isEmpty, LocalModel.named(model) == nil {
                 throw ProviderError.invalidModel
             }
             guard instructions.count <= 2_000 else { throw ProviderError.instructionsTooLong }
@@ -295,7 +298,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
         """
     }
 
-    /// Evaluations compare the built-in model on the online rules. Never in a distributed build.
+    /// Evaluations compare the local model on the online rules. Never in a distributed build.
     private static var localPromptOverride: String? {
         #if TYPEEE_DISTRIBUTION
         nil
@@ -402,7 +405,7 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
         return (request, streaming)
     }
 
-    /// A request for the built-in model: greedy decoding, neutral penalties, thinking off and the
+    /// A request for a local model: greedy decoding, neutral penalties, thinking off and the
     /// cached system prompt. The fixed body keeps every fix on the path the evaluation measured.
     func localRequest(_ input: ProofreadingInput, server: LocalServer, model: LocalModel = .current,
                       stream: Bool) throws -> URLRequest {

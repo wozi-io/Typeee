@@ -56,7 +56,11 @@ struct ProviderForm: View {
         form
         .font(.system(size: 13, design: .rounded))
         .onAppear {
-            model.refreshLocalModel()
+            if preset == .local {
+                model.selectLocalModel(LocalModel.selected(for: draft.model, fallback: model.defaultLocalModel))
+            } else {
+                model.refreshLocalModel()
+            }
             focusFirstField()
             // A first setup has no key yet. Coming back from practice does.
             guard !setup || model.connected, model.provider.kind.usesServerSettings,
@@ -67,7 +71,14 @@ struct ProviderForm: View {
                 catch { problem = Problem(error) }
             }
         }
-        .onDisappear { loading?.cancel(); apiKey = ""; result = nil }
+        .onDisappear {
+            loading?.cancel()
+            apiKey = ""
+            result = nil
+            if !model.localDownload.busy, model.provider.kind == .local {
+                model.selectLocalModel(LocalModel.selected(for: model.provider.model, fallback: model.defaultLocalModel))
+            }
+        }
         .onChange(of: apiKey) { result = nil }
         .onChange(of: draft) { result = nil }
         .onChange(of: preset) {
@@ -79,11 +90,14 @@ struct ProviderForm: View {
             problem = nil
             draft = preset.defaults
             draft.instructions = model.provider.instructions
+            if preset == .local {
+                model.selectLocalModel(LocalModel.selected(for: draft.model, fallback: model.defaultLocalModel))
+            }
             focusFirstField()
         }
-        .onChange(of: model.localDownload) {
+        .onChange(of: model.localDownload) { previous, current in
             // Test as soon as the download is ready, so setup goes straight to Continue.
-            if model.localDownload == .installed, preset == .local, loading == nil, result == nil { submit() }
+            if previous.busy, current == .installed, preset == .local, loading == nil, result == nil { submit() }
         }
         .onChange(of: appleIssue) {
             if appleIssue != nil {
@@ -140,14 +154,14 @@ struct ProviderForm: View {
         VStack(alignment: .leading, spacing: 0) {
             SetupHeader(title: SetupHeader.title(for: .provider),
                         subtitle: model.localBlocker == nil
-                            ? "This AI corrects your text.\nThe built-in model needs no account or API key."
+                            ? "This AI corrects your text.\nA local model needs no account or API key."
                             : "This AI corrects your text.\nNo API key? Choose Apple Foundation Models.")
                 .frame(maxWidth: .infinity)
             VStack(spacing: 0) {
                 Row("Provider") { providerMenu }
                 fieldDivider
                 if preset == .local {
-                    LocalModelPanel(model: model, setup: true)
+                    LocalModelPanel(model: model, selectedModelID: $draft.model, setup: true)
                 } else if preset == .foundationModels {
                     HStack(alignment: .top, spacing: 9) {
                         Image(systemName: "lock.shield").accessibilityHidden(true)
@@ -258,7 +272,7 @@ struct ProviderForm: View {
             }.frame(height: 20)
             Text(destination).foregroundStyle(.settingsSecondary).padding(.top, 3)
             if preset == .local {
-                VStack(spacing: 0) { LocalModelPanel(model: model, setup: false) }
+                VStack(spacing: 0) { LocalModelPanel(model: model, selectedModelID: $draft.model, setup: false) }
                     .settingsWell().disabled(loading != nil).padding(.top, 17)
             } else if preset == .foundationModels {
                 Text("Built into macOS. No API key needed.").foregroundStyle(.secondary).padding(.top, 4)
@@ -555,7 +569,7 @@ private struct ProviderTestIndicator: View {
     }
 }
 
-private struct FieldDivider: View {
+struct FieldDivider: View {
     var body: some View { Color.clear.frame(height: 1).settingsDivider(inset: 10) }
 }
 

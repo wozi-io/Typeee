@@ -68,13 +68,13 @@ The first build fetches [Sparkle 2.10.1](https://github.com/sparkle-project/Spar
 
 **Keep rehearsal images local.** Ad hoc signatures have no Team ID, so the rehearsal main executable runs without Hardened Runtime to allow its embedded framework to load. Both signed channels require Hardened Runtime, secure timestamps and the v1 signing team for the app and every nested executable. A clean installation and a v1 upgrade still need testing with those signatures.
 
-### The built-in model downloads during setup
+### Local models download during setup
 
-The app ships without the llama.cpp runtime or a model, which keeps it at about 9 MB and the DMG at about 2.5 MB.
+The app ships without the llama.cpp runtime or any Qwen3.5 model, which keeps it at about 9 MB and the DMG at about 2.5 MB.
 
-When the user clicks **Download** in setup, Typeee fetches two files and checks each against its pinned SHA-256:
+When the user clicks **Download** in setup or Settings, Typeee fetches two files and checks each against its pinned SHA-256:
 - The official llama.cpp macOS arm64 archive (`LocalRuntime.pinned`, b11146, 11 MB) from GitHub. Typeee unpacks only `llama-server`, its 10 libraries and the MIT notice into `~/Library/Application Support/Typeee/Runtime/`.
-- The model, from Hugging Face.
+- The user's chosen open-weight Qwen3.5 model (2B or 4B), from Hugging Face.
 
 `verify_app` fails if `Contents/Helpers` reappears.
 

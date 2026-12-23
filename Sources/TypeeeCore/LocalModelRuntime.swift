@@ -8,16 +8,17 @@ struct LocalServer: Sendable, Equatable {
     let key: String
 }
 
-/// Runs Typeee's bundled llama-server: one process, one model and one request at a time, bound to
-/// the loopback interface and protected by a random key that never appears in the process list.
-/// The server unloads the model after five idle minutes and reloads it on the next fix. Typeee stops
-/// it when macOS reports critical memory pressure and when Typeee quits.
+/// Runs the downloaded llama.cpp server (`llama-server`): one process, one model and one request at a
+/// time, bound to the loopback interface and protected by a random key that never appears in the
+/// process list. The server unloads the model after five idle minutes and reloads it on the next fix.
+/// Typeee stops it when switching models, when macOS reports critical memory pressure, and on quit.
 public final class LocalModelRuntime: Sendable {
     public static let shared = LocalModelRuntime()
 
     private struct Running: @unchecked Sendable {
         let process: Process
         let server: LocalServer
+        let modelFile: URL
         let watchdog: Watchdog?
     }
 
@@ -49,7 +50,7 @@ public final class LocalModelRuntime: Sendable {
 
     private struct State: @unchecked Sendable {
         var running: Running?
-        var starting: Task<LocalServer, Error>?
+        var starting: (file: URL, task: Task<LocalServer, Error>)?
         var lastUse: ContinuousClock.Instant?
         var modelOverride: URL?
         var memoryWatch: DispatchSourceMemoryPressure?
@@ -79,12 +80,22 @@ public final class LocalModelRuntime: Sendable {
         return store.executable(for: runtime)
     }
 
-    /// What stops the built-in model from running now. Setup's Download fixes `.notInstalled`.
-    public func issue(memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> LocalModelIssue? {
+    /// What stops a local model from running now. Setup's Download fixes `.notInstalled`.
+    public func issue(model requested: LocalModel? = nil,
+                      memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> LocalModelIssue? {
         if let hardware = LocalModel.hardwareIssue(memory: memory) { return hardware }
         if executable == nil { return .notInstalled }
-        if state.withLock({ $0.modelOverride }) == nil, installed == nil { return .notInstalled }
+        if resolvedFile(for: requested) == nil { return .notInstalled }
         return nil
+    }
+
+    /// Resolves the verified GGUF file to launch for an optional explicit model selection.
+    func resolvedFile(for requested: LocalModel?) -> URL? {
+        if let override = state.withLock({ $0.modelOverride }) { return override }
+        if let requested {
+            return store.isInstalled(requested) ? store.url(for: requested) : nil
+        }
+        return installed.map(store.url(for:))
     }
 
     /// This Mac's model, or the other one when only that is installed, as after Migration Assistant
@@ -98,7 +109,7 @@ public final class LocalModelRuntime: Sendable {
         state.withLock { $0.modelOverride = url }
     }
 
-    func arguments(model file: URL, port: Int) -> [String] {
+    func arguments(model file: URL, port: Int, context: Int? = nil) -> [String] {
         var extra: [String] = []
         #if !TYPEEE_DISTRIBUTION
         // Evaluations of other models can add their own flags, such as --swa-full for Gemma.
@@ -107,43 +118,52 @@ public final class LocalModelRuntime: Sendable {
         return [
             "-m", file.path, "--alias", "typeee", "--host", "127.0.0.1", "--port", String(port),
             "--offline", "--no-webui", "--no-slots", "--no-mmproj", "--log-disable",
-            "-ngl", "all", "-fa", "on", "-np", "1", "-c", String(model.context), "--jinja",
+            "-ngl", "all", "-fa", "on", "-np", "1", "-c", String(context ?? model.context), "--jinja",
             "--cache-prompt", "--cache-ram", "128", "--ctx-checkpoints", "4",
             "--sleep-idle-seconds", String(Self.idleSeconds), "--reasoning", "off",
             "--temp", "0", "--repeat-penalty", "1", "--presence-penalty", "0", "--frequency-penalty", "0",
         ] + extra
     }
 
-    /// Starts the server if needed and waits until it accepts requests.
-    func endpoint() async throws -> LocalServer {
-        enum Next { case ready(LocalServer), wait(Task<LocalServer, Error>) }
-        let next: Next = state.withLock { state in
-            if let running = state.running, running.process.isRunning {
-                state.lastUse = .now
-                return .ready(running.server)
+    /// Starts the server if needed (or restarts it if switching models) and waits until it accepts requests.
+    func endpoint(model requested: LocalModel? = nil) async throws -> LocalServer {
+        guard let file = resolvedFile(for: requested) else { throw ProviderError.localModel(.notInstalled) }
+        let context = (requested ?? installed ?? model).context
+        enum Next { case ready(LocalServer), wait(Task<LocalServer, Error>), switchAndStart }
+        func begin() -> Next {
+            state.withLock { state in
+                if let running = state.running, running.process.isRunning {
+                    if running.modelFile == file {
+                        state.lastUse = .now
+                        return .ready(running.server)
+                    }
+                    return .switchAndStart
+                }
+                if let starting = state.starting {
+                    return starting.file == file ? .wait(starting.task) : .switchAndStart
+                }
+                let task = Task { try await self.launch(file: file, context: context) }
+                state.starting = (file, task)
+                return .wait(task)
             }
-            if let starting = state.starting { return .wait(starting) }
-            let task = Task { try await self.launch() }
-            state.starting = task
-            return .wait(task)
         }
-        switch next {
-        case .ready(let server): return server
-        case .wait(let task): return try await task.value
+        while true {
+            switch begin() {
+            case .ready(let server): return server
+            case .wait(let task): return try await task.value
+            case .switchAndStart: stop()
+            }
         }
     }
 
     @concurrent
-    private func launch() async throws -> LocalServer {
-        defer { state.withLock { $0.starting = nil } }
-        guard let executable else { throw ProviderError.localModel(.notInstalled) }
-        let file: URL
-        if let override = state.withLock({ $0.modelOverride }) {
-            file = override
-        } else {
-            guard let installed else { throw ProviderError.localModel(.notInstalled) }
-            file = store.url(for: installed)
+    private func launch(file: URL, context: Int) async throws -> LocalServer {
+        defer {
+            state.withLock {
+                if $0.starting?.file == file { $0.starting = nil }
+            }
         }
+        guard let executable else { throw ProviderError.localModel(.notInstalled) }
         Self.reapStale(executable)
         // Another process can take the chosen port before the server binds it. Try once more.
         for _ in 0..<2 {
@@ -152,7 +172,7 @@ public final class LocalModelRuntime: Sendable {
             let key = Self.randomKey()
             let process = Process()
             process.executableURL = executable
-            process.arguments = arguments(model: file, port: port)
+            process.arguments = arguments(model: file, port: port, context: context)
             process.environment = [
                 "LLAMA_API_KEY": key, "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(),
             ]
@@ -175,7 +195,7 @@ public final class LocalModelRuntime: Sendable {
             if !ready { watchdog?.dismiss() }
             if ready {
                 state.withLock {
-                    $0.running = Running(process: process, server: server, watchdog: watchdog)
+                    $0.running = Running(process: process, server: server, modelFile: file, watchdog: watchdog)
                     $0.lastUse = .now
                 }
                 watchMemory()
@@ -200,7 +220,7 @@ public final class LocalModelRuntime: Sendable {
     public func stop() {
         let (running, starting) = state.withLock { state in
             defer { state.running = nil; state.starting = nil }
-            return (state.running, state.starting)
+            return (state.running, state.starting?.task)
         }
         starting?.cancel()
         running?.watchdog?.dismiss()
@@ -214,22 +234,24 @@ public final class LocalModelRuntime: Sendable {
 
     /// Starts the server and waits until the model is loaded. Setup calls this before timing its
     /// sample, because real fixes load the model on the first tap of the shortcut.
-    public func warmUp() async throws {
-        _ = try await endpoint()
+    public func warmUp(model requested: LocalModel? = nil) async throws {
+        _ = try await endpoint(model: requested)
     }
 
     /// Loads the model and caches the system prompt between the two taps of the shortcut. Skips the
-    /// request when the server ran a fix recently, because one slot would make the real fix wait.
-    public func prewarm(rules: String) {
+    /// request when the server ran a fix recently for the same model, because one slot would make
+    /// the real fix wait.
+    public func prewarm(rules: String, model requested: LocalModel? = nil) {
+        guard let file = resolvedFile(for: requested), issue(model: requested) == nil else { return }
         let needed = state.withLock { state -> Bool in
-            if state.starting != nil { return false }
-            guard let running = state.running, running.process.isRunning else { return true }
+            if let starting = state.starting, starting.file == file { return false }
+            guard let running = state.running, running.process.isRunning, running.modelFile == file else { return true }
             guard let lastUse = state.lastUse else { return true }
             return lastUse.duration(to: .now) > .seconds(Self.idleSeconds - 30)
         }
-        guard needed, issue() == nil else { return }
+        guard needed else { return }
         Task.detached(priority: .userInitiated) { [self] in
-            guard let server = try? await endpoint() else { return }
+            guard let server = try? await endpoint(model: requested) else { return }
             let body: [String: Any] = [
                 "model": "typeee", "max_tokens": 1, "temperature": 0, "cache_prompt": true,
                 "chat_template_kwargs": ["enable_thinking": false],

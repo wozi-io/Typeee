@@ -93,16 +93,16 @@ public struct ProviderClient: Sendable {
     private let send: @Sendable (URLRequest, ProviderKind, ProviderStream.Preview?) async throws -> Reply
     private let apple: AppleProofreader
     private let cli: CLIProofreader
-    private let localServer: @Sendable () async throws -> LocalServer
+    private let localServer: @Sendable (LocalModel?) async throws -> LocalServer
 
     public static var appleModelIssue: AppleModelIssue? { AppleProofreader.issue }
 
     public init() {
         apple = AppleProofreader()
         cli = CLIProofreader()
-        localServer = { try await LocalModelRuntime.shared.endpoint() }
+        localServer = { try await LocalModelRuntime.shared.endpoint(model: $0) }
         send = { request, kind, preview in
-            // The built-in model can be loading or streaming a long passage well past 15 seconds.
+            // A local model can be loading or streaming a long passage well past 15 seconds.
             let session = kind == .local ? LocalModelRuntime.loopback : Self.session
             if let preview {
                 let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects())
@@ -125,9 +125,15 @@ public struct ProviderClient: Sendable {
              LocalServer(url: URL(string: "http://127.0.0.1:9/v1")!, key: "test")
          },
          send: @escaping @Sendable (URLRequest) async throws -> (Data, Int)) {
+        self.init(apple: apple, cli: cli, localServerForModel: { _ in try await localServer() }, send: send)
+    }
+
+    init(apple: AppleProofreader = AppleProofreader(), cli: CLIProofreader = CLIProofreader(),
+         localServerForModel: @escaping @Sendable (LocalModel?) async throws -> LocalServer,
+         send: @escaping @Sendable (URLRequest) async throws -> (Data, Int)) {
         self.apple = apple
         self.cli = cli
-        self.localServer = localServer
+        self.localServer = localServerForModel
         self.send = { request, kind, preview in
             let (body, status) = try await send(request)
             guard let preview else { return .data(body, status) }
@@ -161,7 +167,8 @@ public struct ProviderClient: Sendable {
     public func prewarm(settings: ProviderSettings, learning: Bool) {
         if settings.kind.cli != nil, cli.paths == nil { Task { await CLILocator.shared.warm() } }
         if settings.kind == .local {
-            LocalModelRuntime.shared.prewarm(rules: learning ? settings.learningPrompt : settings.prompt)
+            let requested = settings.model.isEmpty ? nil : LocalModel.named(settings.model)
+            LocalModelRuntime.shared.prewarm(rules: learning ? settings.learningPrompt : settings.prompt, model: requested)
             return
         }
         guard settings.kind == .foundationModels else { return }
@@ -203,7 +210,9 @@ public struct ProviderClient: Sendable {
             let request: URLRequest
             let streaming: Bool
             if settings.kind == .local {
-                request = try settings.localRequest(input, server: try await localServer(), stream: preview != nil)
+                let requested = settings.model.isEmpty ? nil : LocalModel.named(settings.model)
+                let server = try await localServer(requested)
+                request = try settings.localRequest(input, server: server, model: requested ?? .current, stream: preview != nil)
                 streaming = preview != nil
             } else {
                 (request, streaming) = try settings.preparedRequest(input, key: key, stream: preview != nil)
