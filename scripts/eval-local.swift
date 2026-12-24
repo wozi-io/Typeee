@@ -129,7 +129,7 @@ private enum EvalLocal {
         var settings = ProviderSettings()
         settings.kind = .openAI
         settings.baseURL = "http://127.0.0.1:8711/v1"
-        settings.model = "typeee-local"
+        var explicitModel = false
         var label = ""
         var suite = "all"
         var kitPath = "scripts/eval/kit/cases.jsonl"
@@ -148,7 +148,9 @@ private enum EvalLocal {
                     LocalModelRuntime.shared.overrideModel(URL(fileURLWithPath: args.removeFirst()))
                 }
             case "--url": settings.baseURL = args.removeFirst()
-            case "--model": settings.model = args.removeFirst()
+            case "--model":
+                settings.model = args.removeFirst()
+                explicitModel = true
             case "--extra": settings.extraJSON = args.removeFirst()
             case "--label": label = args.removeFirst()
             case "--suite": suite = args.removeFirst()
@@ -161,6 +163,9 @@ private enum EvalLocal {
                 fputs("Unknown arg: \(flag)\n", stderr)
                 exit(2)
             }
+        }
+        if !explicitModel && settings.kind.usesServerSettings {
+            settings.model = "typeee-local"
         }
         if label.isEmpty {
             label = switch settings.kind {
@@ -211,7 +216,7 @@ private enum EvalLocal {
                 }
                 if LocalModelRuntime.shared.issue() == .notInstalled {
                     guard store.needsVerification(.current) else {
-                        fputs("Download the built-in model in Typeee first, or pass a GGUF path after --local.\n", stderr)
+                        fputs("Download the local model in Typeee first, or pass a GGUF path after --local.\n", stderr)
                         exit(2)
                     }
                     print("Verifying \(store.url(for: .current).path)…")

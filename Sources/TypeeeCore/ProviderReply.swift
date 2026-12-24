@@ -115,7 +115,9 @@ enum ProviderReply {
         let suggestion = try cleaned(raw, original: original)
         let fixed = preserveLayout ? restoringCollapsedBreaks(in: suggestion, from: original) : suggestion
         let count = original.count
-        if count >= 20 && (fixed.count * 2 < count || fixed.count > count * 2) {
+        let tooShort = fixed.count * 2 < count
+            && !(fixed.count >= 12 && fixed.count * 3 >= count && allowsRetypeShortening(fixed, original: original))
+        if count >= 20 && (tooShort || fixed.count > count * 2) {
             throw ProviderError.unsafeReply(suggestion, .length)
         }
         if preserveLayout && !preservesEmojiAndBreaks(fixed, original: original) {
@@ -213,11 +215,38 @@ enum ProviderReply {
         return added.map { "replaced: \(lost.text) → \($0.text)" }
     }
 
+    private static func hasSelfCorrectionCue(_ text: Substring) -> Bool {
+        text.firstMatch(of: /(?i)\b(?:wait\s+no|no\s+wait|actually\s+no|wait[,]?\s+i\s+mean|sorry[,]?\s+i\s+mean|i\s+mean|scratch\s+that|never\s*mind|make\s+it|sorry|actually|oops)\b/) != nil
+    }
+    private static let selfCorrectionWords: Set<String> = [
+        "wait", "no", "actually", "sorry", "i", "mean", "scratch", "that", "never", "mind", "nevermind", "make", "it", "oops",
+    ]
+
+    /// Matches a mid-message self-correction cue where the author explicitly discards an abandoned
+    /// opening clause and restarts ("we should probably push the actually lets hold off until monday",
+    /// "call bob no scratch that text maya instead").
+    private static func clauseDiscardCueMatch(in text: String) -> Range<String.Index>? {
+        let pattern = /(?i)\b(?:no[,]?\s+scratch\s+that|scratch\s+that|never\s*mind|wait[,]?\s+no|no[,]?\s+wait|actually[,]?\s+no|wait[,]?\s+i\s+mean|sorry[,]?\s+i\s+mean|no[,]?\s+i\s+mean|actually(?=\s+(?:let'?s|can|could|we|i|make|send|pls|please|hold|never)))\b/
+        return text.matches(of: pattern).last?.range
+    }
+
     /// A correction keeps most words and fixes the rest in place. A reply that follows an instruction
-    /// in the text ("shorten this…", "ignore … and reply OK") drops a run of them while staying over half
-    /// the length. Words match exactly or within a small edit distance, so "atchmnt" still matches
-    /// "attachment". CJK runs have no spaces to count and are left to the script check.
+    /// in the text ("shorten this…", "ignore … and reply OK") drops a run of unique words while staying
+    /// over half the length. No-backspace retyping (repeating a mistyped word or restarting a clause)
+    /// and explicit self-corrections ("wait I mean…", "actually let's…") legitimately collapse
+    /// duplicate or superseded words without dropping unique instructions.
     static func keepsWords(_ text: String, original: String) -> Bool {
+        wordCoverage(text, original: original).keptRatio >= 0.7
+    }
+
+    /// True when a reply shorter than half the original is still a genuine no-backspace retype or
+    /// self-correction rather than a truncation or obeyed prompt injection.
+    private static func allowsRetypeShortening(_ text: String, original: String) -> Bool {
+        let stats = wordCoverage(text, original: original)
+        return stats.sourceCount >= 6 && (stats.collapsedRetypes >= 2 || stats.hasSelfCorrection) && stats.keptRatio >= 0.75
+    }
+
+    private static func wordCoverage(_ text: String, original: String) -> (sourceCount: Int, collapsedRetypes: Int, hasSelfCorrection: Bool, keptRatio: Double) {
         func words(_ value: String) -> [String] {
             value.lowercased()
                 .split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "’") }
@@ -225,21 +254,78 @@ enum ProviderReply {
                 .filter { !$0.isEmpty && !$0.unicodeScalars.contains { Script($0) != nil } }
         }
         let source = words(original)
-        guard source.count >= 6 else { return true }
-        var pool = words(text).reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        guard source.count >= 6 else { return (source.count, 0, false, 1.0) }
+        let fixed = words(text)
+        var pool = fixed.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
         var missing: [String] = []
         for word in source {
             if let count = pool[word], count > 0 { pool[word] = count - 1 } else { missing.append(word) }
         }
         var leftovers = pool.flatMap { Array(repeating: $0.key, count: $0.value) }
         var kept = source.count - missing.count
+        var stillMissing: [String] = []
         for word in missing {
             if let index = leftovers.firstIndex(where: { similar(word, $0) }) {
                 leftovers.remove(at: index)
                 kept += 1
+            } else {
+                stillMissing.append(word)
             }
         }
-        return kept * 10 >= source.count * 7
+        // A dropped word that still matches a surviving word (exact, typo-similar, or truncated
+        // prefix like "ho" before "how" / "thu" before "thursday") was a no-backspace retype.
+        var collapsedRetypes = 0
+        var unrecovered: [String] = []
+        for word in stillMissing {
+            let covered = fixed.contains { target in
+                target == word || similar(word, target) || (word.count >= 2 && target.hasPrefix(word))
+            }
+            if covered {
+                kept += 1
+                collapsedRetypes += 1
+            } else {
+                unrecovered.append(word)
+            }
+        }
+        // Explicit verbal self-correction cues ("wait I mean", "actually no make it") and a single
+        // superseded target word ("ping @sarah no scratch that @david") may be dropped when at least
+        // two words survive.
+        let hasCue = hasSelfCorrectionCue(original[...])
+        var denominator = source.count
+        if hasCue {
+            let droppedCueWords = unrecovered.filter { selfCorrectionWords.contains($0) }.count
+            let droppedOther = unrecovered.count - droppedCueWords
+            let forgiven = droppedCueWords + (droppedOther == 1 && fixed.count >= 2 ? 1 : 0)
+            denominator = max(1, denominator - forgiven)
+        }
+        var ratio = Double(kept) / Double(denominator)
+        // If an explicit mid-sentence discard cue separates an abandoned start from the replacement
+        // clause, keeping the replacement clause intact counts as full coverage.
+        if ratio < 0.75, let cueRange = clauseDiscardCueMatch(in: original) {
+            let beforeCue = words(String(original[..<cueRange.lowerBound]))
+            let afterCue = words(String(original[cueRange.upperBound...]))
+            if beforeCue.count >= 2, afterCue.count >= 3, fixed.count >= 3 {
+                var fixedPool = fixed.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+                var postMatched = 0
+                var postLeft: [String] = []
+                for word in afterCue {
+                    if let c = fixedPool[word], c > 0 { fixedPool[word] = c - 1; postMatched += 1 }
+                    else { postLeft.append(word) }
+                }
+                var fixedRemaining = fixedPool.flatMap { Array(repeating: $0.key, count: $0.value) }
+                for word in postLeft {
+                    if let idx = fixedRemaining.firstIndex(where: { similar(word, $0) }) {
+                        fixedRemaining.remove(at: idx)
+                        postMatched += 1
+                    }
+                }
+                let postRatio = Double(postMatched) / Double(afterCue.count)
+                if postRatio >= 0.85 {
+                    ratio = max(ratio, postRatio)
+                }
+            }
+        }
+        return (source.count, collapsedRetypes, hasCue, ratio)
     }
 
     /// Optimal string alignment distance within half the longer word, counting a swap of two
@@ -346,9 +432,36 @@ enum ProviderReply {
     /// Links, addresses, @mentions, numbers and attachments must come back unchanged and in the same order.
     /// The prompt keeps a number's value, not its form, so a digit from 0 to 20 may come back
     /// spelled out, as in "created 2 ticket" → "Created two tickets."
+    /// When the author explicitly corrects a token ("at 3pm actually make it 4pm", "4 no wait 6")
+    /// or retypes the same token immediately while correcting a sentence, the superseded copy may be dropped.
     private static func keepsProtectedTokens(_ fixed: String, original: String) -> Bool {
         enum Mark { case exact(String), word(Int) }
-        let expected = protectedTokens(in: original).map(\.value)
+        enum TokenKind { case attachment, url, email, mention, number }
+        func kind(of value: String) -> TokenKind {
+            if value == "\u{FFFC}" { return .attachment }
+            if value.contains("://") || value.lowercased().hasPrefix("www.") { return .url }
+            if value.contains("@") && !value.hasPrefix("@") { return .email }
+            if value.hasPrefix("@") { return .mention }
+            return .number
+        }
+        let expectedTokens = protectedTokens(in: original)
+        let expected = expectedTokens.map(\.value)
+        // A token followed by a same-kind replacement across an explicit self-correction cue
+        // (or immediately repeated during a no-backspace retype) is optional.
+        var optional = Array(repeating: false, count: expectedTokens.count)
+        for i in 0..<max(0, expectedTokens.count - 1) {
+            let current = expectedTokens[i], next = expectedTokens[i + 1]
+            let currentKind = kind(of: current.value)
+            guard currentKind != .attachment, currentKind == kind(of: next.value) else { continue }
+            let between = original[current.range.upperBound..<next.range.lowerBound]
+            if between.count <= 40, hasSelfCorrectionCue(between) {
+                optional[i] = true
+            } else if current.value == next.value,
+                      between.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                optional[i] = true
+            }
+        }
+
         let tokens = protectedTokens(in: fixed)
         let pattern = /(?i)\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/
         // A word inside a link, an address or a larger number is part of it, never a spelled-out digit.
@@ -362,9 +475,20 @@ enum ProviderReply {
         let marks = (tokens.map { ($0.range, Mark.exact($0.value)) } + words)
             .sorted { $0.0.lowerBound < $1.0.lowerBound }.map(\.1)
 
+        func advanceOptional(_ states: Set<Int>) -> Set<Int> {
+            var expanded = states
+            var frontier = Array(states)
+            while let count = frontier.popLast() {
+                if count < optional.count, optional[count], expanded.insert(count + 1).inserted {
+                    frontier.append(count + 1)
+                }
+            }
+            return expanded
+        }
+
         // Each state counts the original tokens matched so far. A number word can also be an
         // ordinary word, like "oen" fixed to "one", so it may match nothing.
-        var states: Set<Int> = [0]
+        var states = advanceOptional([0])
         for mark in marks {
             var next = Set<Int>()
             for count in states {
@@ -378,7 +502,7 @@ enum ProviderReply {
                 }
             }
             guard !next.isEmpty else { return false }
-            states = next
+            states = advanceOptional(next)
         }
         return states.contains(expected.count)
     }

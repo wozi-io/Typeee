@@ -12,12 +12,12 @@ On a Mac with 8 GB of memory, Typeee starts with Apple Foundation Models instead
 ## Set it up
 
 1. In setup, or in **Settings → AI provider**, choose **Local Model**. New installs on a supported Mac start with it selected.
-2. Choose **Qwen3.5 2B** or **Qwen3.5 4B** in the **Model** menu. Typeee preselects a recommended default for your chip, and you can switch models at any time:
+2. Choose **Qwen3.5 4B** or **Qwen3.5 2B** in the **Model** menu. Typeee preselects **Qwen3.5 4B** on all 16 GB+ Apple silicon Macs, including MacBook Air, and you can switch models at any time:
 
    | Model | Download | Notes |
    |---|---|---|
-   | **Qwen3.5 2B** (Q4_K_M, Apache 2.0) | 1.3 GB | Faster, lower memory. Recommended on base M-series chips (MacBook Air, base Mac mini and iMac). |
-   | **Qwen3.5 4B** (Q4_K_M, Apache 2.0) | 2.7 GB | Higher correction quality on heavy typos and garbled text. Recommended on Pro, Max and Ultra chips, and available as an option on any 16 GB+ Apple silicon Mac. |
+   | **Qwen3.5 4B** (Q4_K_M, Apache 2.0) | 2.7 GB | Higher correction quality on keyboard typos, no-backspace retyping and garbled text. Recommended default on all 16 GB+ Apple silicon Macs. |
+   | **Qwen3.5 2B** (Q4_K_M, Apache 2.0) | 1.3 GB | Smaller download, faster decoding and lower memory usage. Optional choice on any 16 GB+ Apple silicon Mac. |
 
 3. Click **Download**. Typeee fetches two things:
    - The [llama.cpp](https://github.com/ggml-org/llama.cpp) runtime (11 MB, MIT license) from GitHub.

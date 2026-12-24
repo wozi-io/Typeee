@@ -66,8 +66,8 @@ public struct LocalModel: Sendable, Equatable, Hashable, Identifiable {
         self.context = context
     }
 
-    /// Qwen3.5 4B, Q4_K_M, Apache 2.0. Recommended for Pro, Max and Ultra chips and available as a
-    /// higher-quality choice on any 16 GB+ Apple silicon Mac (docs/local-model/eval.md).
+    /// Qwen3.5 4B, Q4_K_M, Apache 2.0. Recommended default for all 16 GB+ Apple silicon Macs,
+    /// including MacBook Air, for higher correction quality (docs/local-model/eval.md).
     public static let standard = LocalModel(
         id: "qwen3.5-4b",
         name: "Qwen3.5 4B",
@@ -78,8 +78,8 @@ public struct LocalModel: Sendable, Equatable, Hashable, Identifiable {
         context: 8_192
     )
 
-    /// Qwen3.5 2B, Q4_K_M, Apache 2.0. Recommended for base chips such as every MacBook Air for faster
-    /// decoding on 153 GB/s memory bandwidth, with lower memory usage.
+    /// Qwen3.5 2B, Q4_K_M, Apache 2.0. Optional smaller, faster model with lower memory usage on
+    /// any 16 GB+ Apple silicon Mac.
     public static let compact = LocalModel(
         id: "qwen3.5-2b",
         name: "Qwen3.5 2B",
@@ -93,7 +93,7 @@ public struct LocalModel: Sendable, Equatable, Hashable, Identifiable {
     /// All open-weight models available to download and run locally, smallest first.
     public static let all: [LocalModel] = [.compact, .standard]
 
-    /// The default model for this Mac: the 4B on Pro, Max and Ultra chips, the 2B everywhere else.
+    /// The default model for this Mac: Qwen3.5 4B across all 16 GB+ Apple silicon chips.
     public static let current = recommended()
 
     public static func named(_ id: String) -> LocalModel? {
@@ -106,7 +106,8 @@ public struct LocalModel: Sendable, Equatable, Hashable, Identifiable {
     }
 
     public static func recommended(chip: String = chipName) -> LocalModel {
-        chip.range(of: #"\b(Pro|Max|Ultra)\b"#, options: .regularExpression) != nil ? .standard : .compact
+        _ = chip
+        return .standard
     }
 
     /// For example "Apple M5" on a MacBook Air or "Apple M5 Max".
