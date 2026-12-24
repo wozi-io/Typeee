@@ -18,9 +18,8 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     /// How long a fix waits for the reply. A CLI starts a new process for each fix, then signs
     /// in and runs whichever model the user picked, so a long passage on a slow model can take
     /// well past 15 seconds. The user can still cancel at any point by typing or clicking.
-    /// A local model may also start its server and read the model from disk first, and it
-    /// streams every edit as it goes. A 4,000-character CJK passage took 19 seconds on an M5 Max,
-    /// so allow for a MacBook Air at about a quarter of that speed.
+    /// A local model may also start its server and read the model from disk first, and it needs
+    /// longer for a long passage. Use `replyTimeout(for:)` when there is a text.
     public var replyTimeout: Duration {
         switch self {
         case .local: .seconds(120)
@@ -28,6 +27,21 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
         default: .seconds(15)
         }
     }
+
+    /// A local model writes the whole passage back at the speed of this Mac, so its limit grows by
+    /// a second for every 60 bytes. 3,900 Chinese characters took 112 to 123 seconds on an M4
+    /// MacBook Air, which has no fan and slows down further when hot. That passage now gets about
+    /// 5 minutes, while a short fix still gives up on a stuck server after 2.
+    public func replyTimeout(for text: String) -> Duration {
+        guard self == .local else { return replyTimeout }
+        return replyTimeout + .seconds(min(text.utf8.count, Self.longestLocalText) / 60)
+    }
+
+    /// 4,000 characters of three bytes each. Emoji can take more, but the reply's token limit caps them.
+    private static let longestLocalText = 12_000
+
+    /// The most that `replyTimeout(for:)` allows a local model.
+    static let longestLocalReply = ProviderKind.local.replyTimeout + .seconds(longestLocalText / 60)
 }
 
 struct ProofreadingInput: Sendable {
@@ -472,8 +486,10 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
                 ["role": "user", "content": input.content],
             ],
         ]
+        // A little longer than the fix itself waits, so the fix reports the timeout.
+        let limit = ProviderKind.local.replyTimeout(for: input.text) + .seconds(10)
         var request = URLRequest(url: server.url.appending(path: "chat/completions"),
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 130)
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: limit / .seconds(1))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(server.key)", forHTTPHeaderField: "Authorization")

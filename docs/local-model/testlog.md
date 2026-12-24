@@ -2,6 +2,17 @@
 
 Newest first. Each entry gives the date, the machine, the commit or working state, the command, the result, and what it changed. All runs are on the development Mac (Apple M5 Max, 64 GB, macOS 27.0, llama.cpp b11146) unless noted. Raw outputs are in `docs/local-model/runs/`.
 
+## 2026-12-24
+
+### The reply limit grows with the text (T-20)
+- The flat 120 s limit was too short on the M4 MacBook Air, where 3,900 Chinese characters took 112 to 123 s. The limit is now 120 s plus 1 s for every 60 bytes, up to 320 s. A short text keeps 120 s.
+- The app's own fix flow, with the 4B on this Mac: 114.0 s, fixed, first change after 28.1 s including the server start.
+- A stand-in server that takes 132 s to stream the correct reply: fixed with the new limit, "Timed out" and unchanged with the old one.
+- A stand-in server that never finishes, with a short text: stopped after 132 s.
+- A fix that ran out of time while words were changing put the text back but said "Cancelled". It now says "Timed out".
+- Typeee keeps the display on during a local fix. On battery, macOS turns it off after 2 minutes, and the sleep or lock that follows cancels a fix. `pmset -g assertions` showed the hold during the 4B run. Leaving the Mac alone until its display would turn off was not tested.
+- `swift test --no-parallel`, with `TYPEEE_LOCAL_DIAGNOSTICS` and warnings as errors: 122 core and 215 app tests pass.
+
 ## 2026-12-23
 
 ### Speed baseline for the 4B on a MacBook Air (M4, 16 GB)

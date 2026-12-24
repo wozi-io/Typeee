@@ -105,11 +105,14 @@ public struct ProviderClient: Sendable {
             // A local model can be loading or streaming a long passage well past 15 seconds.
             let session = kind == .local ? LocalModelRuntime.loopback : Self.session
             if let preview {
+                // URLSession restarts a request's timeout with every byte, so check the total here.
+                let deadline = ContinuousClock.now + .seconds(request.timeoutInterval)
                 let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects())
                 defer { bytes.task.cancel() }
                 guard let http = response as? HTTPURLResponse else { throw ProviderError.network }
                 var parser = try ProviderStream(status: http.statusCode, kind: kind, preview: preview)
                 for try await byte in bytes {
+                    guard ContinuousClock.now < deadline else { throw ProviderError.timeout }
                     try parser.append(byte)
                 }
                 return .content(try parser.finish())

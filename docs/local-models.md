@@ -43,7 +43,7 @@ The model file lives in `~/Library/Application Support/Typeee/Models` and is exc
 
 ## Speed
 
-Short messages take a fraction of a second on recent Macs. A long passage streams into the field as it goes, and you can cancel at any time by typing or clicking. The first fix after you log in takes a second or two longer while the model loads.
+Short messages take a fraction of a second on recent Macs. A long passage streams into the field as it goes, and you can cancel at any time by typing or clicking. With the 4B model on a MacBook Air, the longest texts can take about two minutes. Typeee keeps the display on until the fix finishes. The first fix after you log in takes a second or two longer while the model loads.
 
 ## If a fix looks wrong
 

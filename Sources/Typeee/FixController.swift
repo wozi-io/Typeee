@@ -30,6 +30,8 @@ final class FixController {
     private let hud: any FixHUD
     private let request: Request
     private let prewarm: @MainActor (ProviderSettings, Bool) -> Void
+    /// How long a fix waits for its reply. Tests shorten it.
+    var replyLimit: (ProviderKind, String) -> Duration = { $0.replyTimeout(for: $1) }
     #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
     var activityLog = ReplacementLog.shared
     #endif
@@ -150,8 +152,11 @@ final class FixController {
             var record: ((String, ReplacementLog.Outcome) -> Void)?
             #endif
             var transaction: InlineCorrection?
+            var expires: ContinuousClock.Instant?
+            var awake: NSObjectProtocol?
             defer {
                 if activeStream === transaction { activeStream = nil }
+                if let awake { ProcessInfo.processInfo.endActivity(awake) }
             }
             do {
                 let target: Target
@@ -187,7 +192,14 @@ final class FixController {
                     statusChanged?()
                 }
                 let settings = model.provider
-                let requestDeadline = ContinuousClock.now + settings.kind.replyTimeout
+                let requestDeadline = ContinuousClock.now + replyLimit(settings.kind, target.text)
+                expires = requestDeadline
+                if settings.kind == .local {
+                    // A long passage can outlast the 2 minutes before a MacBook on battery turns off
+                    // its display. The sleep or lock that follows would cancel the fix.
+                    awake = ProcessInfo.processInfo.beginActivity(
+                        options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Fixing text")
+                }
                 let key: String
                 if !settings.kind.usesServerSettings {
                     key = ""
@@ -327,6 +339,9 @@ final class FixController {
                     }
                 }
                 guard !Task.isCancelled else { return }
+                // A passed deadline stops the live edits the way a cancellation does. Say which it was.
+                let late = expires.map { ContinuousClock.now > $0 } ?? false
+                let error = late && error as? EditorError == .cancelled ? ProviderError.timeout : error
                 if let provider = error as? ProviderError {
                     #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
                     if case .unsafeReply(let text, _) = provider { record?(text, .rejected) }
