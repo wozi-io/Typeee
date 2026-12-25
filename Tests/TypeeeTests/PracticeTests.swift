@@ -289,6 +289,61 @@ struct PracticeTests {
     }
     #endif
 
+    /// Running out of time while words are already changing puts the text back and says so.
+    /// It used to say "Cancelled", as if the user had stopped it.
+    @Test func timingOutPartwayRestoresTheTextAndSaysSo() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.preset = .foundationModels
+        model.provider = Preset.foundationModels.defaults
+        model.stage = .practice
+        model.access = .working
+        let window = PracticeWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh example with teh typo"
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+
+        let hud = TestHUD()
+        let limit = Duration.milliseconds(600)
+        var partial = ""
+        let flow = FixController(model: model, hud: hud) { _, _, _, _, _, preview in
+            preview?("the example wi")
+            try await Task.sleep(for: limit / 2)
+            partial = field.string
+            try await Task.sleep(for: limit)
+            // The model is still writing after the deadline, so the next live edit is refused.
+            preview?("the example with the ty")
+            try await Task.sleep(for: .milliseconds(200))
+            return ("the example with the typo", [])
+        }
+        flow.replyLimit = { _, text in
+            #expect(text == "teh example with teh typo")
+            return limit
+        }
+        defer { flow.interrupt(silent: true) }
+        #if TYPEEE_LOCAL_DIAGNOSTICS || TYPEEE_DISTRIBUTION
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        flow.activityLog = ReplacementLog(directory: directory)
+        #endif
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(5)
+        while model.working && .now < until { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(!model.working)
+        #expect(partial == "the example with teh typo")
+        #expect(field.string == "teh example with teh typo")
+        guard case .failed("Timed out", _, _) = hud.state else {
+            Issue.record("Expected a timeout, got \(hud.state)")
+            return
+        }
+    }
+
     @Test func firstTapPreparesOnlyWhenASecondWouldStartAFix() async throws {
         _ = NSApplication.shared
         let name = "TypeeeTests." + UUID().uuidString

@@ -23,7 +23,7 @@ Status: **done**, **in progress**, **todo**, **blocked**. The phases are in [pla
 | T-17 | P3 | Default to `.local` for new installs on capable Macs | done | `AppModel.init(localReady:)` |
 | T-18 | P3 | Setup and Settings: Built-in Model panel, Download/progress/verify/failure, auto-test after download | done | `LocalModelPanel` |
 | T-19 | P3 | Prewarm on first tap, stop on quit, `protocol=local-llama` in the activity log | done | |
-| T-20 | P3 | Reply timeout of 120 s for the built-in model | done | The CJK limit case takes 19 s on M5 Max, so expect about 4× on the Air |
+| T-20 | P3 | Reply timeout for the built-in model: 120 s, plus 1 s per 60 bytes of text | done | The CJK limit case takes 19 s on M5 Max but 112–123 s on an M4 Air, so a flat 120 s was too short |
 | T-21 | P4 | Runtime downloads during setup, not bundled; `verify_app` rejects helpers in the app | done | The app went from 33 MB to 9 MB and the DMG from 14.6 MB to 2.5 MB. `LocalModelStore.installRuntime` was tested with a stub archive and live from GitHub. |
 | T-22 | P4 | Manual setup pass in the built app on this Mac | blocked | The screen is locked, and new local builds have no Accessibility permission, so setup can't get past its first step. Covered instead by: the bundled-runtime evals through the built app's server, the verified-install path, and `SetupTests.builtInModelVerifiesItsFileThenTestsThenContinues`. |
 | T-23 | P4 | Rehearsal distribution build passes `verify_app` | done | It also passes the new runtime and notice checks. The DMG verified. |

@@ -284,7 +284,8 @@ public final class LocalModelRuntime: Sendable {
         configuration.httpCookieStorage = nil
         configuration.connectionProxyDictionary = [:]
         configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 130
+        // Room for the longest text. Each request carries its own, usually shorter, limit.
+        configuration.timeoutIntervalForResource = (ProviderKind.longestLocalReply + .seconds(10)) / .seconds(1)
         return URLSession(configuration: configuration)
     }()
 

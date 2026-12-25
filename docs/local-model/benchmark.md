@@ -30,7 +30,7 @@ MacBook Air (Mac16,12), Apple M4 with an 8-core GPU, 16 GB, macOS 27.0.1, on bat
 | **First fix, server not running** | **3,247 ms** | 3,442 ms |
 | First fix after the idle unload | 3,443 ms | 3,625 ms |
 | Long text (736 words), one run | 3.4 s | 35.5 s |
-| 4,000 Chinese characters, one run | 10.1 s | 111.8 s |
+| 3,900 Chinese characters, one run | 10.1 s | 111.8 s |
 
 | Measure | Value |
 |---|---:|
@@ -72,7 +72,7 @@ This supports the 2B as the default on base chips. The 2B has not been measured 
 - **Reading a short text costs about 245 ms** for some 33 new tokens, even with the system prompt cached. That is about 7 ms per token, against 4 ms in bulk.
 - **First fix and wake: about 0.8 s to launch the server, then about 2.8 s to read the 710-token prompt.** The prewarm on the first tap saves only the 0.3 s between the taps.
 - **A prompt change costs about 2.2 s.** Learning mode and a typed `<text>` tag each change the system prompt (T-31, T-32).
-- **The longest texts come close to the app's 120 s reply limit.** 4,000 Chinese characters took 111.8 s here, and 122.9 s on a warmer Mac in a trial run. The second would have timed out in the app.
+- **The longest texts take about two minutes.** 3,900 Chinese characters took 111.8 s here, and 122.9 s on a warmer Mac in a trial run. The app gave up at 120 s then. Its limit now grows with the text, to 308 s for this one.
 
 ## What counts as faster
 

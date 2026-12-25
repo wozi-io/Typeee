@@ -73,6 +73,26 @@ private func stream(_ text: String) -> Data {
     #expect(online.prompt != settings.prompt)
 }
 
+/// 3,900 Chinese characters took up to 123 seconds on an M4 MacBook Air, past the old limit of 120.
+@Test func longTextsGetLongerOnlyOnALocalModel() throws {
+    let longest = String(repeating: "字", count: 4_000)
+    #expect(ProviderKind.local.replyTimeout(for: "helo wrld") == .seconds(120))
+    #expect(ProviderKind.local.replyTimeout(for: String(repeating: "a", count: 3_000)) == .seconds(170))
+    #expect(ProviderKind.local.replyTimeout(for: longest) == .seconds(320))
+    // Emoji made of many bytes don't stretch it further.
+    #expect(ProviderKind.local.replyTimeout(for: String(repeating: "👨‍👩‍👧‍👦", count: 4_000)) == .seconds(320))
+    for kind in ProviderKind.allCases where kind != .local {
+        #expect(kind.replyTimeout(for: longest) == kind.replyTimeout)
+    }
+    // The request and its session both outlast the fix, so neither cuts it off first.
+    let server = LocalServer(url: URL(string: "http://127.0.0.1:9/v1")!, key: "test")
+    let settings = local()
+    let request = try settings.localRequest(
+        settings.input(longest, knownWords: [], learning: false), server: server, stream: true)
+    #expect(request.timeoutInterval == 330)
+    #expect(LocalModelRuntime.loopback.configuration.timeoutIntervalForResource == 330)
+}
+
 @Test func outputLimitCoversTheTextWithoutFillingTheContext() {
     let model = LocalModel.standard
     #expect(model.outputLimit(for: "hi") == 128)
