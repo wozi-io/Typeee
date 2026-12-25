@@ -190,6 +190,64 @@ struct SetupTests {
         #expect(setup.model.provider.kind == .local && samples == 1)
     }
 
+    @Test func localModelPanelKeepsOneHeightAndSupportsDeletingDownload() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(component: "TypeeeModels-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalModelStore(root: root)
+        let setup = try SetupWindow(localReady: true, localStore: store, localModel: SetupDownloads.model,
+                                    localRuntime: SetupDownloads.runtime, localDownloads: SetupDownloads.configuration)
+        defer { setup.close() }
+        var notified = 0
+        setup.model.notifyLocalReady = { _ in notified += 1 }
+        setup.model.sendSample = { _, _, _ in "I received the message." }
+
+        // Measure LocalModelPanel across every state — height must never jump.
+        let states: [LocalDownload] = [
+            .missing,
+            .downloading(DownloadProgress(written: 1_200_000_000, total: 2_750_000_000, secondsLeft: 360)),
+            .verifying,
+            .preparing,
+            .installed,
+            .failed("Couldn’t start the local model. Try again."),
+        ]
+        var heights: [CGFloat] = []
+        for state in states {
+            setup.model.localDownload = state
+            let host = NSHostingView(rootView: LocalModelPanel(
+                model: setup.model, selectedModelID: .constant(SetupDownloads.model.id), setup: false
+            ).frame(width: 400))
+            heights.append(host.fittingSize.height)
+        }
+        #expect(Set(heights).count == 1, "LocalModelPanel changed height across states: \(heights)")
+
+        // Progress text uses plain GB + ETA formatting.
+        let progress = DownloadProgress(written: 1_200_000_000, total: 2_750_000_000, secondsLeft: 360)
+        #expect(progress.detail == "1.2 of 2.75 GB · about 6 min left")
+        #expect(progress.summary == "Downloading 44% · 6 min left")
+
+        // Downloading fires notifyLocalReady, and Delete Download removes the model cleanly.
+        setup.model.localDownload = .missing
+        setup.model.downloadLocalModel()
+        #expect(await setup.wait { setup.model.localDownload == .installed })
+        #expect(notified == 1 && setup.model.localInstalled)
+        setup.model.deleteLocalModel()
+        #expect(!setup.model.localInstalled && setup.model.localDownload == .missing)
+    }
+
+    @Test func threeSlowPracticeTapsTrackMissesAndChangingKeyResetsThem() async throws {
+        let setup = try SetupWindow()
+        defer { setup.close() }
+        setup.model.practiceTapGap = { 30_000_000 }
+        setup.model.stage = .practice
+        #expect(await setup.wait { setup.model.practiceView?.window != nil })
+        for expected in 1...3 {
+            setup.model.practiceKey = KeyFeedback(down: false, taps: 1, used: true, misses: setup.model.practiceKey.misses)
+            #expect(await setup.wait { setup.model.practiceKey.taps == 0 && setup.model.practiceKey.misses == expected })
+        }
+        setup.model.trigger = .leftOption
+        #expect(setup.model.practiceKey.misses == 0)
+    }
+
     @Test func userCanChoose4BModelEvenWhenDefaultIs2B() throws {
         let name = "Typeee.SetupTests." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))

@@ -265,6 +265,83 @@ struct SettingsTests {
         #expect(try reopened.key(for: reopened.provider) == renewed)
     }
 
+    @MainActor @Test func writingStyleResetCanBeUndoneWithoutCrashing() async throws {
+        _ = NSApplication.shared
+        var draft = "Use British spelling."
+        let control = StyleEditor.Control()
+        let host = NSHostingView(rootView: StyleEditor(
+            text: Binding(get: { draft }, set: { draft = $0 }), control: control
+        ).frame(width: 400, height: 118))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 118),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+
+        let view = try #require(control.view)
+        #expect(view.string == "Use British spelling.")
+        #expect(window.makeFirstResponder(view))
+        // Insert an edit on one event turn, then Reset on the next turn, then Undo (⌘Z).
+        let end = NSRange(location: view.string.utf16.count, length: 0)
+        #expect(view.shouldChangeText(in: end, replacementString: " Keep i lowercase."))
+        view.replaceCharacters(in: end, with: " Keep i lowercase.")
+        view.didChangeText()
+        #expect(draft == "Use British spelling. Keep i lowercase.")
+        try await Task.sleep(for: .milliseconds(20))
+
+        #expect(control.clear())
+        #expect(draft.isEmpty && view.string.isEmpty)
+        try await Task.sleep(for: .milliseconds(20))
+
+        view.undoManager?.undo()
+        #expect(view.string == "Use British spelling. Keep i lowercase.")
+        #expect(draft == "Use British spelling. Keep i lowercase.")
+        view.undoManager?.redo()
+        #expect(view.string.isEmpty && draft.isEmpty)
+    }
+
+    @MainActor @Test func providerSheetPreservesDraftsShowsDownloadProgressAndTryAgain() throws {
+        // Switching providers keeps unsaved entries per preset, and closing clears them.
+        var drafts = ProviderDrafts()
+        var openAI = Preset.openAI.defaults
+        openAI.model = "gpt-4.1-mini"
+        drafts.save(.init(settings: openAI, apiKey: "sk-typed", keyIdentity: openAI.identity, advanced: true), for: .openAI)
+        var bedrock = Preset.bedrock.defaults
+        bedrock.model = "anthropic.claude"
+        drafts.save(.init(settings: bedrock, apiKey: "ABSK-typed", keyIdentity: bedrock.identity, advanced: false), for: .bedrock)
+        #expect(drafts.entry(for: .openAI)?.apiKey == "sk-typed")
+        #expect(drafts.entry(for: .openAI)?.settings.model == "gpt-4.1-mini")
+        #expect(drafts.entry(for: .bedrock)?.apiKey == "ABSK-typed")
+        drafts.clear()
+        #expect(drafts.entry(for: .openAI) == nil && drafts.entry(for: .bedrock) == nil)
+
+        // Button title shows Download <size> when missing, and Try Again if already downloaded but first start failed.
+        #expect(ProviderForm.actionTitle(
+            loading: false, preset: .local, download: .missing, localInstalled: false,
+            downloadBytes: 2_750_000_000, downloadSize: "2.75 GB", appleIssue: nil, hasResult: false, setup: true
+        ) == "Download 2.75 GB")
+        #expect(ProviderForm.actionTitle(
+            loading: false, preset: .local, download: .failed("Start failed"), localInstalled: true,
+            downloadBytes: 0, downloadSize: "Zero KB", appleIssue: nil, hasResult: false, setup: false
+        ) == "Try Again")
+
+        // Settings AI provider row surfaces active local-model downloads even when another provider is active.
+        let name = "Typeee.SettingsTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: defaults, credentials: SavedKeys(), appleReady: false, localReady: true)
+        model.preset = .openAI
+        model.localDownload = .downloading(DownloadProgress(written: 1_200_000_000, total: 2_750_000_000, secondsLeft: 360))
+        #expect(SettingsPage.providerSummary(for: model) == "Downloading 44% · 6 min left")
+        model.localDownload = .verifying
+        #expect(SettingsPage.providerSummary(for: model) == "Checking download…")
+        model.localDownload = .preparing
+        #expect(SettingsPage.providerSummary(for: model) == "Preparing local model…")
+        model.localDownload = .installed
+        #expect(SettingsPage.providerSummary(for: model) == "OpenAI")
+    }
+
     private final class SavedKeys: CredentialStore {
         var keys: [String: String] = [:]
         var locked = false

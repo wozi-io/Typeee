@@ -45,3 +45,21 @@ private func fires(_ samples: [(DoubleTap.Input, UInt64)]) -> [Int] {
     #expect(fires([(.down, 0), (.interrupt, 1), (.up, 3), (.down, 10), (.interrupt, 11), (.up, 13)]).isEmpty)
 }
 
+@Test func clampedGapFollowsSystemDoubleClickIntervalWithinSafeBounds() {
+    #expect(DoubleTap.clampedGap(seconds: 0.15) == 300_000_000)
+    #expect(DoubleTap.clampedGap(seconds: 0.5) == 500_000_000)
+    #expect(DoubleTap.clampedGap(seconds: 1.5) == 1_000_000_000)
+    #expect(DoubleTap.clampedGap(seconds: .nan) == 300_000_000)
+    #expect(DoubleTap.clampedGap(seconds: .infinity) == 300_000_000)
+
+    func firesWithGap(_ seconds: Double, _ samples: [(DoubleTap.Input, UInt64)]) -> [Int] {
+        var recognizer = DoubleTap(maxGap: DoubleTap.clampedGap(seconds: seconds))
+        return samples.enumerated().compactMap {
+            recognizer.receive($0.element.0, at: $0.element.1 * 1_000_000) ? $0.offset : nil
+        }
+    }
+    // 470 ms gap succeeds when macOS double-click interval is 0.5 s; 520 ms gap does not.
+    #expect(firesWithGap(0.5, [(.down, 0), (.up, 80), (.down, 550), (.up, 630)]) == [3])
+    #expect(firesWithGap(0.5, [(.down, 0), (.up, 80), (.down, 600), (.up, 680)]).isEmpty)
+}
+

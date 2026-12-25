@@ -26,10 +26,28 @@ public struct DoubleTap: Sendable {
         case released(UInt64)
     }
     public enum Input: Sendable { case down, up, interrupt }
-    /// The second tap must start within this many nanoseconds of the first one ending.
+    /// Default maximum gap between taps in nanoseconds (300 ms).
     public static let longestGap: UInt64 = 300_000_000
+    /// Default maximum single-tap press duration in nanoseconds (250 ms).
+    public static let longestPress: UInt64 = 250_000_000
+    /// Allowed range when adapting to macOS’s system double-click interval (300 ms to 1 s).
+    public static let gapRange: ClosedRange<UInt64> = 300_000_000...1_000_000_000
+
+    public let maxGap: UInt64
+    public let maxPress: UInt64
     private var phase: Phase = .idle
-    public init() {}
+
+    public init(maxGap: UInt64 = DoubleTap.longestGap, maxPress: UInt64? = nil) {
+        self.maxGap = maxGap
+        self.maxPress = maxPress ?? min(max(Self.longestPress, maxGap / 2), 400_000_000)
+    }
+
+    /// Clamps macOS’s system double-click interval (in seconds) to a reliable double-tap window.
+    public static func clampedGap(seconds: Double) -> UInt64 {
+        guard seconds.isFinite else { return longestGap }
+        let nanos = seconds <= 0 ? 0 : UInt64((seconds * 1_000_000_000).rounded())
+        return min(max(nanos, gapRange.lowerBound), gapRange.upperBound)
+    }
 
     /// Taps in the current attempt, including one still held down.
     public var count: Int {
@@ -51,8 +69,8 @@ public struct DoubleTap: Sendable {
         case (.down, .idle):
             phase = .pressed(now, second: false)
         case (.down, .released(let end)) where now >= end:
-            phase = .pressed(now, second: now - end <= Self.longestGap)
-        case (.up, .pressed(let start, let second)) where now >= start && now - start <= 250_000_000:
+            phase = .pressed(now, second: now - end <= maxGap)
+        case (.up, .pressed(let start, let second)) where now >= start && now - start <= maxPress:
             phase = second ? .idle : .released(now)
             return second
         default:

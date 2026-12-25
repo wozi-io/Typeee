@@ -90,6 +90,8 @@ struct KeyFeedback: Equatable {
     var taps = 0
     /// The first real key press ends the demonstration.
     var used = false
+    /// Consecutive slow or over-held attempts on Setup’s practice step.
+    var misses = 0
 }
 
 /// One explicit sample, held only while the provider form displays it.
@@ -202,6 +204,7 @@ final class AppModel {
     var trigger: TriggerKey {
         didSet {
             preferences.set(trigger.rawValue, forKey: "trigger")
+            if stage == .practice { practiceKey = KeyFeedback() }
             onChange?()
         }
     }
@@ -269,6 +272,10 @@ final class AppModel {
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored var close: (() -> Void)?
     @ObservationIgnored weak var practiceView: NSTextView?
+    /// How long Setup keeps the first tap dot lit. Matches macOS’s double-click pace; tests shorten it.
+    @ObservationIgnored var practiceTapGap: () -> UInt64 = { KeyListener.tapGap }
+    /// Notifies when a background local-model download finishes. Tests replace it so nothing posts.
+    @ObservationIgnored var notifyLocalReady: (LocalModel) -> Void = { LocalModelNotification.postReady(for: $0) }
     /// Setup saved a provider since launch, so its key can be read again without surprising anyone.
     @ObservationIgnored private(set) var connected = false
 

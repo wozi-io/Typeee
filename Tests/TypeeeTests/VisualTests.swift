@@ -55,14 +55,9 @@ import TypeeeCore
         if button.isHidden {
             #expect(panel.frame.width == 50 + ceil(title.intrinsicContentSize.width) + 16)
         } else {
-            if title.isHidden {
-                #expect(button.toolTip?.isEmpty == false)
-                #expect(button.accessibilityHelp() == button.toolTip)
-                #expect(button.frame.minX == 38)
-                let font = try #require(button.font)
-                let labelWidth = ceil((button.title as NSString).size(withAttributes: [.font: font]).width)
-                #expect(button.frame.width == labelWidth + 48)
-            }
+            // Every action HUD keeps a visible reason before its button.
+            #expect(!title.isHidden && !title.stringValue.isEmpty)
+            #expect(button.frame.minX > title.frame.minX)
             #expect(button.frame.maxX == panel.frame.width)
             let hit = NSPoint(x: button.frame.midX, y: button.frame.midY)
             #expect(material.hitTest(content.convert(hit, to: material.superview)) === button)
@@ -84,7 +79,7 @@ import TypeeeCore
     #expect(content.bounds.size == material.bounds.size)
     #expect(content.bounds.height == workingSize.height)
     #expect(content.bounds.width > workingSize.width)
-    #expect(content.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixed"])
+    #expect(content.subviews.compactMap { ($0 as? NSTextField)?.stringValue } == ["Fixed · Saving Typeee"])
     #expect(!button.isHidden && button.title == "Undo")
     #expect(button.accessibilityHelp() == "Double-tap Left Option to undo")
     #expect(title.toolTip == "Saving Typeee")
@@ -200,6 +195,40 @@ import TypeeeCore
     #expect(moved.frame.minY == laptop.minY + 8)
 }
 
+@MainActor
+@Test func hudAnchorsBelowSetupAndAnnouncesStatesToVoiceOver() throws {
+    _ = NSApplication.shared
+    let name = "TypeeeTests." + UUID().uuidString
+    let preferences = try #require(UserDefaults(suiteName: name))
+    defer { preferences.removePersistentDomain(forName: name) }
+    let screen = NSRect(x: 0, y: 0, width: 1470, height: 956)
+    let setupWindow = NSRect(x: 495, y: 248, width: 480, height: 460)
+    let hud = HUD(preferences: preferences)
+
+    // Sits 26 pt below the Setup window without changing the saved user hudOffset.
+    let anchored = try #require(hud.preview(.working, screen: screen, below: setupWindow).window)
+    #expect(anchored.frame.maxY == setupWindow.minY - 26)
+    #expect(abs(anchored.frame.midX - setupWindow.midX) <= 0.5)
+    #expect(preferences.object(forKey: "hudOffset") == nil)
+
+    // Falls back above the window when there isn't room below it.
+    let lowWindow = NSRect(x: 495, y: 20, width: 480, height: 460)
+    let above = try #require(hud.preview(.working, screen: screen, below: lowWindow).window)
+    #expect(above.frame.minY == lowWindow.maxY + 26)
+
+    // Live show posts clear VoiceOver announcements.
+    var spoken: [(String, NSAccessibilityPriorityLevel)] = []
+    hud.announce = { spoken.append(($0, $1)) }
+    hud.triggerName = "Left Option"
+    hud.learned = "Typeee"
+    hud.show(.fixed, near: screen)
+    hud.show(.notApplied("Stopped partway", "Copy Original", detail: "The fix stopped partway. Check your text."), near: screen)
+    hud.hide()
+    #expect(spoken.count == 2)
+    #expect(spoken[0].0 == "Fixed · Saving Typeee. Double-tap Left Option to undo." && spoken[0].1 == .high)
+    #expect(spoken[1].0 == "The fix stopped partway. Check your text. Copy Original." && spoken[1].1 == .high)
+}
+
 /// Run with TYPEEE_RENDER_UI=1 swift test --filter VisualTests.
 /// Renders only in-process views in hidden windows. No screen capture or credentials required.
 @MainActor
@@ -215,7 +244,10 @@ struct VisualTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let directory = output.appending(path: "Words")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = AppModel(preferences: defaults, credentials: PreviewCredentials(), wordsDirectory: directory)
+        let models = output.appending(path: "Models")
+        defer { try? FileManager.default.removeItem(at: models) }
+        let model = AppModel(preferences: defaults, credentials: PreviewCredentials(), wordsDirectory: directory,
+                             localReady: true, localStore: LocalModelStore(root: models))
         model.launchAtLogin = true
         let names = ["Aadhya", "Aarav", "Aditya", "Aiko", "Ainsley", "Akari", "Alina", "Amara", "Anika", "Anushka", "Arjun"]
         let vocabulary = try #require(Vocabulary(spellings: names))
@@ -232,6 +264,7 @@ struct VisualTests {
             ("permission-shortcut", .permission, .shortcutUnavailable, .openAI, 460),
             ("permission-shortcut-waiting", .permission, .shortcutUnavailable, .openAI, 460),
             ("provider", .provider, .working, .openAI, 460),
+            ("provider-local", .provider, .working, .local, 460),
             ("provider-apple", .provider, .working, .foundationModels, 460),
             ("provider-codex", .provider, .working, .codex, 460),
             ("provider-claude", .provider, .working, .claudeCode, 460),
@@ -239,6 +272,7 @@ struct VisualTests {
             ("bedrock-file", .provider, .working, .bedrock, 460),
             ("custom", .provider, .working, .custom, 460),
             ("practice", .practice, .working, .openAI, 460),
+            ("practice-misses", .practice, .working, .openAI, 460),
             ("finished", .finished, .working, .openAI, 460),
             ("settings", .settings, .working, .openAI, settingsHeight),
             ("settings-apple", .settings, .working, .foundationModels, settingsHeight),
@@ -256,6 +290,8 @@ struct VisualTests {
                 model.preset = preset
                 model.provider = preset.defaults
                 if name == "bedrock-file" { model.provider.keyFile = NSHomeDirectory() + "/.config/example/providers.yaml" }
+                if name == "practice-misses" { model.practiceKey = KeyFeedback(down: false, taps: 0, used: true, misses: 3) }
+                if name == "provider-local" { model.localDownload = .missing }
                 model.provider.instructions = "Use British spelling. Keep my lowercase “i” in casual messages."
                 if stage == .settings { #expect(SettingsPage.height(for: access) == height) }
                 let size = NSSize(width: 480, height: height)
@@ -334,6 +370,13 @@ struct VisualTests {
                     try model.saveDictionary(vocabulary)
                 }
                 try await renderSheet("sheet-" + preset.rawValue, ProviderForm(model: model, setup: false))
+                if preset == .local {
+                    model.localDownload = .downloading(DownloadProgress(written: 1_200_000_000, total: 2_750_000_000, secondsLeft: 360))
+                    try await renderSheet("sheet-local-downloading", ProviderForm(model: model, setup: false))
+                    model.localDownload = .installed
+                    try await renderSheet("sheet-local-installed", ProviderForm(model: model, setup: false))
+                    model.localDownload = .missing
+                }
                 if preset == .bedrock {
                     model.provider.keyFile = NSHomeDirectory() + "/.config/example/providers.yaml"
                     try await renderSheet("sheet-bedrock-file", ProviderForm(model: model, setup: false))
@@ -372,7 +415,7 @@ struct VisualTests {
                 #expect(view.bounds.width == view.window?.frame.width)
                 #expect(hud.learned == nil)
                 if case .working = state { #expect(labels == "Fixing…") }
-                if case .unchanged = state { #expect(labels == "No changes") }
+                if case .unchanged = state { #expect(labels == (saving ? "No changes · Saving Typeee" : "No changes")) }
                 let material = try #require(view.window?.contentView)
                 try snapshot(material, to: output.appending(path: "hud-\(name)-\(theme).png"))
             }

@@ -32,22 +32,31 @@ extension TriggerKey {
 
 @MainActor
 final class KeyListener {
-    var key: TriggerKey = .rightShift { didSet { taps = DoubleTap() } }
+    var key: TriggerKey = .rightShift { didSet { taps = makeTaps() } }
     var onTrigger: (() -> Void)?
     /// A clean tap that may become a trigger. Never read or send anything here.
     var onFirstTap: (() -> Void)?
     var onInterrupt: ((_ mouse: Bool) -> Void)?
     /// Whether the trigger key is down and how many taps count so far. Any other key reports neither.
     var onKey: ((_ down: Bool, _ taps: Int) -> Void)?
+    /// Trigger key was held too long to count as a tap, without any other key pressed.
+    var onMiss: (() -> Void)?
+    /// System double-click interval in seconds. Tests override it for deterministic timing checks.
+    var doubleClickInterval: () -> TimeInterval = { NSEvent.doubleClickInterval }
     /// Whether the keyboard still reports any ordinary key down. Never says which one.
     var keyHeld: () -> Bool = {
         // Codes 54 to 63 are the modifiers, Caps Lock and Fn.
         (0..<128).contains { !(54...63).contains($0) && CGEventSource.keyState(.hidSystemState, key: $0) }
     }
-    private var taps = DoubleTap()
+    private var taps = DoubleTap(maxGap: KeyListener.tapGap)
     private var otherKeysHeld = 0
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
+
+    static var tapGap: UInt64 { DoubleTap.clampedGap(seconds: NSEvent.doubleClickInterval) }
+    private func makeTaps() -> DoubleTap {
+        DoubleTap(maxGap: DoubleTap.clampedGap(seconds: doubleClickInterval()))
+    }
 
     static var secure: Bool { IsSecureEventInputEnabled() }
     var running: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
@@ -101,7 +110,7 @@ final class KeyListener {
     }
 
     func stop() {
-        taps = DoubleTap()
+        taps = makeTaps()
         otherKeysHeld = 0
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
@@ -111,7 +120,7 @@ final class KeyListener {
 
     func observe(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            taps = DoubleTap()
+            taps = makeTaps()
             otherKeysHeld = 0
             onInterrupt?(false)
             return
@@ -135,17 +144,20 @@ final class KeyListener {
               event.getIntegerValueField(.keyboardEventKeycode) == key.code,
               event.flags.rawValue & otherKeys == 0, !event.flags.contains(.maskSecondaryFn),
               NSEvent.pressedMouseButtons == 0 else {
-            taps = DoubleTap()
+            taps = makeTaps()
             let mouse = type != .flagsChanged && type != .keyDown
             if !mouse { onKey?(false, 0) }
             onInterrupt?(mouse)
             return
         }
         let down = event.flags.rawValue & key.deviceMask != 0
+        if down, taps.count == 0 { taps = makeTaps() }
+        let wasDown = taps.count > 0 && !taps.awaitsSecondTap
         let fired = taps.receive(down ? .down : .up, at: event.timestamp)
         onKey?(down, fired ? 2 : taps.count)
         if fired { onTrigger?() }
         else if taps.awaitsSecondTap { onFirstTap?() }
+        else if !down && wasDown && taps.count == 0 { onMiss?() }
     }
 }
 

@@ -105,13 +105,21 @@ struct SettingsPage: View {
         }
     }
 
-    private var providerSummary: String {
+    static func providerSummary(for model: AppModel) -> String {
+        switch model.localDownload {
+        case .downloading(let progress): return progress.summary
+        case .verifying: return "Checking download…"
+        case .preparing: return "Preparing local model…"
+        default: break
+        }
         switch model.preset {
-        case .custom: "Other"
-        case .local: "Local · \(model.localModel.name)"
-        default: model.preset.rawValue
+        case .custom: return "Other"
+        case .local: return "Local · \(model.localModel.name)"
+        default: return model.preset.rawValue
         }
     }
+
+    private var providerSummary: String { Self.providerSummary(for: model) }
 
     private var dictionarySummary: String {
         guard model.dictionaryEnabled else { return "Off" }
@@ -134,7 +142,7 @@ struct SettingsPage: View {
             detail = destination
         } label: {
             row(title) {
-                Text(value).foregroundStyle(.settingsSecondary)
+                Text(value).monospacedDigit().foregroundStyle(.settingsSecondary)
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary).accessibilityHidden(true)
             }
@@ -247,43 +255,180 @@ extension View {
 }
 
 struct WritingStyleSheet: View {
-    @Bindable var model: AppModel
+    static let characterLimit = 2_000
+    static let warningThreshold = 1_800
+
+    let model: AppModel
+    @State private var draft: String
     @State private var showPrompt = false
+    @State private var editor = StyleEditor.Control()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(model: AppModel) {
+        self.model = model
+        _draft = State(initialValue: model.provider.instructions)
+    }
+
+    private var dirty: Bool { draft != model.provider.instructions }
+    private var overLimit: Bool { draft.count > Self.characterLimit }
+    private var nearLimit: Bool { draft.count >= Self.warningThreshold }
+
+    private var counterColor: Color {
+        if overLimit { return .red }
+        if nearLimit { return colorScheme == .dark ? .orange : Color(red: 0.72, green: 0.32, blue: 0) }
+        return .settingsSecondary
+    }
+
+    private var previewPrompt: String {
+        var preview = model.provider
+        preview.instructions = draft
+        return model.learning ? preview.learningPrompt : preview.prompt
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Writing style").bold()
                 Spacer()
-                Button("Reset") { model.provider.instructions = "" }
-                    .buttonStyle(.link).disabled(model.provider.instructions.isEmpty)
+                Button("Reset") {
+                    if !editor.clear() { draft = "" }
+                }
+                .buttonStyle(.link).disabled(draft.isEmpty)
             }
             .frame(height: 16).padding(.bottom, 16)
             ZStack(alignment: .topLeading) {
-                if model.provider.instructions.isEmpty {
+                if draft.isEmpty {
                     Text("Use British spelling. Keep my lowercase “i” in casual messages.")
                         .foregroundStyle(.secondary).padding(12).allowsHitTesting(false)
                 }
-                TextEditor(text: Binding(get: { model.provider.instructions },
-                                         set: { model.provider.instructions = String($0.prefix(2_000)) }))
-                    .scrollContentBackground(.hidden).padding(.horizontal, 7).padding(.vertical, 10)
-                    .accessibilityLabel("Writing style")
+                StyleEditor(text: $draft, control: editor)
             }.frame(height: 118).settingsWell()
             HStack {
+                if overLimit {
+                    Text("Keep instructions under 2,001 characters.")
+                        .foregroundStyle(.red)
+                }
+                Spacer(minLength: 0)
+                Text("\(draft.count.formatted()) / \(Self.characterLimit.formatted())")
+                    .monospacedDigit().foregroundStyle(counterColor)
+            }
+            .font(.system(size: 11, design: .rounded))
+            .frame(height: 14).padding(.top, 8)
+            HStack(spacing: 8) {
                 Button("View Full Prompt") { showPrompt = true }
                     .buttonStyle(.link)
                     .popover(isPresented: $showPrompt) {
                         ScrollView {
-                            Text(model.learning ? model.provider.learningPrompt : model.provider.prompt)
+                            Text(previewPrompt)
                                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         }.frame(width: 380, height: 320).padding(16)
                     }
-                Spacer()
-                Button("Done") { dismiss() }.sheetAction().keyboardShortcut(.defaultAction)
-            }.frame(height: 28).padding(.top, 24)
+                Spacer(minLength: 0)
+                Button("Cancel") { dismiss() }
+                    .controlSize(.large).keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    model.provider.instructions = draft
+                    dismiss()
+                }
+                .sheetAction().keyboardShortcut(.return, modifiers: .command)
+                .disabled(overLimit)
+            }.frame(height: 28).padding(.top, 16)
         }
         .settingsSheet()
+        .interactiveDismissDisabled(dirty)
+    }
+}
+
+/// Plain wrapped text editor whose programmatic Reset goes through NSTextView’s undo stack
+/// so ⌘Z restores the previous text instead of crashing on a stale undo range.
+struct StyleEditor: NSViewRepresentable {
+    @Binding var text: String
+    var control: Control?
+
+    @MainActor
+    final class Control {
+        fileprivate(set) weak var view: NSTextView?
+
+        /// Clears the text through NSTextView’s editing pipeline so ⌘Z cleanly undoes Reset.
+        @discardableResult
+        func clear() -> Bool {
+            guard let view else { return false }
+            let full = NSRange(location: 0, length: view.string.utf16.count)
+            guard full.length > 0 else { return true }
+            view.breakUndoCoalescing()
+            guard view.shouldChangeText(in: full, replacementString: "") else { return false }
+            view.replaceCharacters(in: full, with: "")
+            view.didChangeText()
+            view.breakUndoCoalescing()
+            return true
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+        weak var view: NSTextView?
+        init(_ text: Binding<String>) { self.text = text }
+
+        func textDidChange(_ notification: Notification) { sync() }
+
+        @objc func undoStateChanged(_ notification: Notification) {
+            guard let view, notification.object as AnyObject? === view.undoManager else { return }
+            sync()
+        }
+
+        private func sync() {
+            guard let view, text.wrappedValue != view.string else { return }
+            text.wrappedValue = view.string
+        }
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        let view = NSTextView(frame: scroll.contentView.bounds)
+        view.isRichText = false
+        view.drawsBackground = false
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.textContainerInset = NSSize(width: 7, height: 10)
+        view.allowsUndo = true
+        let font = NSFont.systemFont(ofSize: 13)
+        view.font = NSFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 13)
+        view.textColor = .labelColor
+        view.string = text
+        view.delegate = context.coordinator
+        context.coordinator.view = view
+        let center = NotificationCenter.default
+        center.addObserver(context.coordinator, selector: #selector(Coordinator.undoStateChanged(_:)),
+                           name: .NSUndoManagerDidUndoChange, object: nil)
+        center.addObserver(context.coordinator, selector: #selector(Coordinator.undoStateChanged(_:)),
+                           name: .NSUndoManagerDidRedoChange, object: nil)
+        view.setAccessibilityLabel("Writing style")
+        scroll.documentView = view
+        control?.view = view
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? NSTextView else { return }
+        context.coordinator.text = $text
+        view.isEditable = context.environment.isEnabled
+        if view.string != text {
+            view.undoManager?.removeAllActions(withTarget: view)
+            view.string = text
+        }
     }
 }
 

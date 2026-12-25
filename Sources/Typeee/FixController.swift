@@ -8,8 +8,12 @@ protocol FixHUD: AnyObject {
     var containsMouse: Bool { get }
     var triggerName: String { get set }
     var learned: String? { get set }
-    func show(_ state: HUD.State, near: NSRect?)
+    func show(_ state: HUD.State, near: NSRect?, below: NSRect?)
     func hide()
+}
+
+extension FixHUD {
+    func show(_ state: HUD.State, near: NSRect?) { show(state, near: near, below: nil) }
 }
 
 extension HUD: FixHUD {}
@@ -40,13 +44,22 @@ final class FixController {
     private var expiry: Task<Void, Never>?
     private var deadline: ContinuousClock.Instant?
     private var remaining: Duration = .zero
+    /// Kept in the menu bar even after the 8-second HUD closes so text can still be recovered.
+    struct Recovery {
+        let reason: String
+        let detail: String
+        let button: String
+        let perform: () -> Void
+    }
     private var hovered = false
     private var undo: Undo?
     private var frame: NSRect?
+    private var anchorBelow: NSRect?
     private var pendingWords: Vocabulary?
     private var action: (() -> Void)?
     var showSettings: (() -> Void)?
     private(set) var menuStatus: HUD.State?
+    private(set) var recovery: Recovery?
     var statusChanged: (() -> Void)?
 
     private var usesDictionary: Bool { model.dictionaryEnabled && model.stage != .practice }
@@ -74,7 +87,10 @@ final class FixController {
     }
 
     func interrupt(mouse: Bool = false, silent: Bool = false, focusChanged: Bool = false) {
-        if silent { pendingWords = nil }
+        if silent {
+            pendingWords = nil
+            recovery = nil
+        }
         // Pressing or dragging the HUD doesn't touch the app being edited.
         if mouse && hud.containsMouse { return }
         if model.working {
@@ -113,6 +129,7 @@ final class FixController {
         if let undo { restore(undo); return }
         let front = NSWorkspace.shared.frontmostApplication
         let host = EditorHost(front?.bundleIdentifier ?? "")
+        recovery = nil
         clear()
         guard model.access == .working else {
             WriteTrace.event(.permissionMissing)
@@ -165,30 +182,32 @@ final class FixController {
                     guard let practice = model.practiceView else { throw EditorError.unfocused }
                     WriteTrace.note(.internalPractice)
                     target = try Target.practice(practice)
-            } else {
-                guard let front else {
-                    WriteTrace.note(.focusMissingApp)
-                    throw EditorError.unfocused
+                    anchorBelow = target.frame
+                } else {
+                    anchorBelow = nil
+                    guard let front else {
+                        WriteTrace.note(.focusMissingApp)
+                        throw EditorError.unfocused
+                    }
+                    guard let triggerPID = ForegroundApplication.pid(of: front, trace: true) else {
+                        WriteTrace.note(.focusMismatch)
+                        throw EditorError.cancelled
+                    }
+                    guard triggerPID != ProcessInfo.processInfo.processIdentifier else {
+                        WriteTrace.note(.focusSelf)
+                        throw EditorError.unfocused
+                    }
+                    let captured = try await editor.capture(in: triggerPID, until: readDeadline, requestText: { [self] in
+                        guard let ready = ElectronText.request(from: front, pid: triggerPID) else { return nil }
+                        waited = true
+                        if !model.menuBarOnly { hud.show(.working, near: frame, below: anchorBelow) }
+                        return ready
+                    })
+                    target = .external(captured, editor: editor)
                 }
-                guard let triggerPID = ForegroundApplication.pid(of: front, trace: true) else {
-                    WriteTrace.note(.focusMismatch)
-                    throw EditorError.cancelled
-                }
-                guard triggerPID != ProcessInfo.processInfo.processIdentifier else {
-                    WriteTrace.note(.focusSelf)
-                    throw EditorError.unfocused
-                }
-                let captured = try await editor.capture(in: triggerPID, until: readDeadline, requestText: { [self] in
-                    guard let ready = ElectronText.request(from: front, pid: triggerPID) else { return nil }
-                    waited = true
-                    if !model.menuBarOnly { hud.show(.working, near: frame) }
-                    return ready
-                })
-                target = .external(captured, editor: editor)
-            }
                 frame = target.frame ?? frame
                 if !model.menuBarOnly {
-                    if !waited { hud.show(.working, near: frame) }
+                    if !waited { hud.show(.working, near: frame, below: anchorBelow) }
                     statusChanged?()
                 }
                 let settings = model.provider
@@ -272,6 +291,7 @@ final class FixController {
                         pendingWords = updated
                         hud.learned = proof.learned.first
                     }
+                    if model.stage == .practice { model.acceptPractice() }
                     WriteTrace.note(.unchangedReply)
                     show(.unchanged, for: .milliseconds(1500))
                     return
@@ -296,12 +316,14 @@ final class FixController {
                     // Nothing was written, unlike an unconfirmed edit that may have landed.
                     outcome = .failed
                     #endif
-                    offerCopy(issue.localizedDescription, text: proof.text, original: false)
+                    offerCopy(issue.hudTitle, detail: issue.localizedDescription, text: proof.text, original: false)
                     return
                 } catch EditorError.unexpectedResult {
                     WriteTrace.note(.uncertain)
                     if stream.needsRecovery || Task.isCancelled { throw EditorError.unexpectedResult }
-                    offerCopy(EditorError.unexpectedResult.localizedDescription, text: target.text, original: true)
+                    offerCopy(EditorError.unexpectedResult.hudTitle,
+                              detail: EditorError.unexpectedResult.localizedDescription,
+                              text: target.text, original: true)
                     return
                 }
                 if let updated = proof.vocabulary, updated != words {
@@ -330,7 +352,8 @@ final class FixController {
                     if stream.silent { clear(); return }
                     if !recovered {
                         WriteTrace.note(.recoveryNeeded)
-                        offerCopy("The fix stopped partway. Check your text.", text: stream.original.text, original: true)
+                        offerCopy("Stopped partway", detail: "The fix stopped partway. Check your text.",
+                                  text: stream.original.text, original: true)
                         return
                     }
                     if stream.interrupted || Task.isCancelled {
@@ -367,10 +390,12 @@ final class FixController {
 
     private func handle(_ error: Error, app: String?) {
         if case let ChangedTarget.fixed(text) = error {
-            offerCopy(EditorError.changed.localizedDescription, text: text, original: false)
+            offerCopy(EditorError.changed.hudTitle, detail: EditorError.changed.localizedDescription,
+                      text: text, original: false)
         } else if let issue = error as? EditorError {
             if issue == .appNotAllowed {
-                show(.notApplied(Self.appAccessHelp(app), "Allow in Settings"), for: .seconds(8)) { [weak self] in
+                let reason = app.flatMap { !$0.isEmpty && $0.count <= 20 ? "Blocked in \($0)" : nil } ?? issue.hudTitle
+                show(.notApplied(reason, "Allow in Settings", detail: Self.appAccessHelp(app)), for: .seconds(8)) { [weak self] in
                     self?.clear()
                     Access.openSettings()
                 }
@@ -380,15 +405,17 @@ final class FixController {
                 show(.notApplied(issue.hudTitle, detail: issue.localizedDescription), for: .seconds(8))
             }
         } else if case let ProviderError.unsafeReply(text, _) = error {
-            offerCopy(error.localizedDescription, text: text, original: false)
+            offerCopy("Not applied", detail: error.localizedDescription, text: text, original: false)
         } else {
             let detail = error is ProviderError || error is CredentialError ? error.localizedDescription : "Couldn’t open your saved words."
+            let reason: String
             let settings: String
             if let issue = error as? ProviderError {
                 if let status = issue.hudStatus {
                     show(.failed(status, nil, detail: detail), for: .seconds(8))
                     return
                 }
+                reason = issue.hudReason
                 switch issue {
                 case .missingKey, .invalidKey, .unauthorized, .keyExpired, .keyFileUnreadable, .keyNotInFile:
                     settings = "Check API Key"
@@ -396,8 +423,14 @@ final class FixController {
                 case .invalidRegion, .invalidURL, .redirect: settings = "Check Server"
                 default: settings = "Settings"
                 }
-            } else { settings = "Settings" }
-            show(.failed(detail, settings), for: .seconds(8)) { [weak self] in
+            } else if error is CredentialError {
+                reason = "Can’t read key"
+                settings = "Settings"
+            } else {
+                reason = "Saved words error"
+                settings = "Settings"
+            }
+            show(.failed(reason, settings, detail: detail), for: .seconds(8)) { [weak self] in
                 self?.clear()
                 self?.showSettings?()
             }
@@ -418,6 +451,8 @@ final class FixController {
         action = nil
         undo = nil
         pendingWords = nil
+        anchorBelow = offer.destination.application == "practice"
+            ? (model.practiceView?.window?.frame ?? offer.destination.frame) : nil
         model.working = true
         if model.menuBarOnly { menuStatus = .working }
         statusChanged?()
@@ -436,19 +471,24 @@ final class FixController {
                 } catch {
                     guard !Task.isCancelled else { return }
                     WriteTrace.failure(error)
-                    offerCopy("Undo may not have worked. Check your text.", text: offer.original, original: true)
+                    offerCopy("Undo failed", detail: "Undo may not have worked. Check your text.",
+                              text: offer.original, original: true)
                 }
             }
         }
     }
 
-    private func offerCopy(_ message: String, text: String, original: Bool) {
-        show(.notApplied(message, original ? "Copy Original" : "Copy Fix"), for: .seconds(8)) { [weak self] in
+    private func offerCopy(_ reason: String, detail: String, text: String, original: Bool) {
+        let button = original ? "Copy Original" : "Copy Fix"
+        let perform: () -> Void = { [weak self] in
             let board = NSPasteboard.general
             board.clearContents()
             let copied = board.setString(text, forType: .string)
+            if copied { self?.recovery = nil }
             self?.show(.notice(copied ? "Copied" : "Couldn’t copy"), for: .milliseconds(1500))
         }
+        recovery = Recovery(reason: reason, detail: detail, button: button, perform: perform)
+        show(.notApplied(reason, button, detail: detail), for: .seconds(8), action: perform)
     }
 
     private func show(_ state: HUD.State, for duration: Duration, action: (() -> Void)? = nil) {
@@ -461,17 +501,17 @@ final class FixController {
         if model.menuBarOnly {
             menuStatus = state
         } else {
-            hud.show(state, near: frame)
+            hud.show(state, near: frame, below: anchorBelow)
         }
         statusChanged?()
-        if !hovered || undo == nil { schedule() }
+        if !hovered || action == nil { schedule() }
     }
 
     /// The status can expire while its menu is open, so the item keeps its own action.
-    func recoveryItem(_ title: String) -> NSMenuItem {
+    func recoveryItem(_ title: String, perform: (() -> Void)? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(recover), keyEquivalent: "")
         item.target = self
-        item.representedObject = action
+        item.representedObject = perform ?? action
         return item
     }
 
@@ -482,9 +522,9 @@ final class FixController {
 
     private func hover(_ over: Bool) {
         hovered = over
-        guard undo != nil else { return }
+        guard action != nil else { return }
         if over, let deadline {
-            remaining = ContinuousClock.now.duration(to: deadline)
+            remaining = max(.milliseconds(200), ContinuousClock.now.duration(to: deadline))
             expiry?.cancel()
             self.deadline = nil
         } else if !over, deadline == nil { schedule() }
@@ -580,6 +620,36 @@ private extension ProviderError {
         case .emptyText: "Nothing to fix"
         case .tooLong: "Select less text"
         default: nil
+        }
+    }
+
+    var hudReason: String {
+        switch self {
+        case .missingKey: "No API key"
+        case .invalidKey: "Invalid API key"
+        case .unauthorized: "Key rejected"
+        case .keyExpired: "Key expired"
+        case .keyFileUnreadable, .keyNotInFile: "Key file error"
+        case .unknownModel: "Model unavailable"
+        case .invalidModel: "Invalid model"
+        case .onDevice(.notReady): "Model not ready"
+        case .onDevice(.disabled): "Apple Intelligence off"
+        case .onDevice(.unsupported): "Model unsupported"
+        case .localModel(.notInstalled): "Model not downloaded"
+        case .localModel(.failedToStart): "Local model failed"
+        case .localModel(.damaged): "Download damaged"
+        case .localModel(.downloadFailed): "Download failed"
+        case .localModel(.diskSpace): "Not enough space"
+        case .localModel(.memory), .localModel(.processor): "Local model unsupported"
+        case .invalidRegion: "Invalid region"
+        case .invalidURL, .redirect: "Invalid server"
+        case .badRequest: "Request rejected"
+        case .invalidExtraJSON: "Invalid options"
+        case .instructionsTooLong: "Style too long"
+        case .cliMissing: "CLI not found"
+        case .cliSignIn: "Sign in required"
+        case .cliFailed(let cli): "\(cli.name) failed"
+        default: hudStatus ?? "Fix failed"
         }
     }
 }
