@@ -39,7 +39,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         listener.onInterrupt = { [weak self] mouse in self?.fixes.interrupt(mouse: mouse) }
         listener.onKey = { [weak self] down, taps in
             guard let self, !self.locked, self.model.stage == .practice else { return }
-            self.model.practiceKey = KeyFeedback(down: down, taps: taps, used: true)
+            let misses = taps == 2 ? 0 : self.model.practiceKey.misses
+            self.model.practiceKey = KeyFeedback(down: down, taps: taps, used: true, misses: misses)
+        }
+        listener.onMiss = { [weak self] in
+            guard let self, !self.locked, self.model.stage == .practice, !self.model.working else { return }
+            self.model.practiceKey.misses += 1
         }
         fixes.showSettings = { [weak self] in self?.present() }
         fixes.statusChanged = { [weak self] in self?.refreshMenu() }
@@ -215,9 +220,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let attention = model.access != .working
         let icon = model.paused ? "Paused" : attention ? "NeedsAttention" : model.working ? "Working" : "Ready"
         let feedback = model.menuBarOnly && !attention && !model.paused ? fixes.menuStatus : nil
-        // Transient results can share the same base icon but have different actions.
-        if feedback == nil && lastIcon == icon { return }
-        lastIcon = feedback == nil ? icon : nil
+        let savedRecovery = feedback == nil && !attention && !model.paused ? fixes.recovery : nil
+        // Transient results and saved recovery offers can share the same base icon.
+        if feedback == nil && savedRecovery == nil && lastIcon == icon { return }
+        lastIcon = feedback == nil && savedRecovery == nil ? icon : nil
         let label: String
         var symbol: String?
         var recovery: String?
@@ -257,6 +263,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let item = menu.addItem(withTitle: String(label.prefix(60)), action: nil, keyEquivalent: "")
             item.toolTip = label
             if let recovery { menu.addItem(fixes.recoveryItem(recovery)) }
+            menu.addItem(.separator())
+        } else if let savedRecovery {
+            let item = menu.addItem(withTitle: String(savedRecovery.reason.prefix(60)), action: nil, keyEquivalent: "")
+            item.toolTip = savedRecovery.detail
+            menu.addItem(fixes.recoveryItem(savedRecovery.button, perform: savedRecovery.perform))
             menu.addItem(.separator())
         }
         if attention {

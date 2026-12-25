@@ -27,9 +27,11 @@ private final class TestHUD: FixHUD {
     var learned: String?
     var state: HUD.State?
     var near: NSRect?
-    func show(_ state: HUD.State, near: NSRect?) {
+    var below: NSRect?
+    func show(_ state: HUD.State, near: NSRect?, below: NSRect?) {
         self.state = state
         self.near = near
+        self.below = below
     }
     func hide() { state = nil }
 }
@@ -546,6 +548,95 @@ struct PracticeTests {
         #endif
         flow.interrupt(silent: true)
         #expect(flow.menuStatus == nil)
+    }
+
+    @Test func unchangedPracticeReplyCompletesSetupAndAnchorsHUDBelowWindow() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.preset = .foundationModels
+        model.provider = Preset.foundationModels.defaults
+        model.stage = .practice
+        model.access = .working
+        let window = PracticeWindow(contentRect: NSRect(x: 200, y: 300, width: 480, height: 460),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "Already clean sentence."
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+        let hud = TestHUD()
+        let flow = FixController(model: model, hud: hud) { text, _, _, _, _, _ in (text, []) }
+        defer { flow.interrupt(silent: true) }
+        flow.trigger()
+        let until = ContinuousClock.now + .seconds(3)
+        while model.working && .now < until { await Task.yield() }
+        try #require(!model.working)
+        #expect(model.complete)
+        #expect(model.stage == .finished)
+        #expect(hud.below == window.frame)
+        guard case .unchanged = hud.state else { Issue.record("Expected unchanged HUD, got \(String(describing: hud.state))"); return }
+    }
+
+    @Test func failureShowsShortReasonAndKeepsCopyRecoveryForMenuBar() async throws {
+        _ = NSApplication.shared
+        let name = "TypeeeTests." + UUID().uuidString
+        let preferences = try #require(UserDefaults(suiteName: name))
+        defer { preferences.removePersistentDomain(forName: name) }
+        let model = AppModel(preferences: preferences, credentials: TestCredentials())
+        model.preset = .openAI
+        model.provider = Preset.openAI.defaults
+        model.stage = .practice
+        model.access = .working
+        let window = PracticeWindow(contentRect: NSRect(x: 100, y: 200, width: 350, height: 80),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        let field = NSTextView(frame: window.contentView!.bounds)
+        window.contentView = field
+        field.string = "teh example"
+        #expect(window.makeFirstResponder(field))
+        model.practiceView = field
+
+        // Auth failure reports short visible reason + full detail.
+        let authHUD = TestHUD()
+        let authFlow = FixController(model: model, hud: authHUD) { _, _, _, _, _, _ in
+            throw ProviderError.unauthorized
+        }
+        defer { authFlow.interrupt(silent: true) }
+        authFlow.trigger()
+        let until = ContinuousClock.now + .seconds(3)
+        while model.working && .now < until { await Task.yield() }
+        guard case .failed("Key rejected", "Check API Key", detail: "The API key was rejected.") = authHUD.state else {
+            Issue.record("Unexpected auth HUD state: \(String(describing: authHUD.state))")
+            return
+        }
+
+        // Unsafe reply keeps a menu bar Copy Fix recovery even when HUD is enabled,
+        // and hovering pauses expiry for non-undo action HUDs.
+        let copyHUD = TestHUD()
+        let copyFlow = FixController(model: model, hud: copyHUD) { _, _, _, _, _, _ in
+            throw ProviderError.unsafeReply("The example", .words)
+        }
+        defer { copyFlow.interrupt(silent: true) }
+        copyFlow.trigger()
+        let untilCopy = ContinuousClock.now + .seconds(3)
+        while model.working && .now < untilCopy { await Task.yield() }
+        guard case .notApplied("Not applied", "Copy Fix", detail: let detail?) = copyHUD.state else {
+            Issue.record("Unexpected copy HUD state: \(String(describing: copyHUD.state))")
+            return
+        }
+        #expect(detail.contains("looked wrong"))
+        let saved = try #require(copyFlow.recovery)
+        #expect(saved.reason == "Not applied" && saved.button == "Copy Fix")
+        // Hovering an action HUD pauses dismissal; leaving resumes without dropping recovery.
+        copyHUD.onHover?(true)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(copyHUD.state != nil)
+        copyHUD.onHover?(false)
+        // Silent interrupt (pause/lock/quit) clears stored recovery text for privacy.
+        copyFlow.interrupt(silent: true)
+        #expect(copyFlow.recovery == nil)
     }
 }
 

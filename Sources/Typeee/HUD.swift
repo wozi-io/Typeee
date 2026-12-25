@@ -18,6 +18,14 @@ final class HUD {
     var triggerName = "Right Shift"
     /// A single eligible spelling proposed for the next result. Saving is deferred until dismissal.
     var learned: String?
+    /// Announces HUD states to VoiceOver. Tests override it to verify announcements without VoiceOver.
+    var announce: (String, NSAccessibilityPriorityLevel) -> Void = { text, priority in
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: priority.rawValue]
+        )
+    }
     var containsMouse: Bool {
         // The pointer can drift off sideways during a drag.
         grab != nil || panel.isVisible && !panel.ignoresMouseEvents && panel.frame.contains(NSEvent.mouseLocation)
@@ -27,6 +35,10 @@ final class HUD {
 
     private static let height: CGFloat = 48
     private static let margin: CGFloat = 8
+    /// Gap between the Setup window and the HUD placed below it.
+    private static let anchorGap: CGFloat = 26
+    /// Maximum label width so long app names or errors never stretch across the screen.
+    private static let maxLabelWidth: CGFloat = 320
     /// Where the top edge sits: points below the top of the screen or, when negative, above
     /// the bottom. Measuring from the nearer edge keeps a low HUD low on a taller screen.
     private static let defaultOffset: CGFloat = 200
@@ -37,6 +49,8 @@ final class HUD {
     private let preferences: UserDefaults
     private var offset: CGFloat
     private var area = Area(frame: .zero, visible: .zero)
+    /// Optional window frame to sit below (used during Setup so the HUD never covers the practice card).
+    private var anchor: NSRect?
     /// From the pointer up to the panel's top edge, while the user drags it.
     private var grab: CGFloat?
     private var hideAfterDrag = false
@@ -75,22 +89,30 @@ final class HUD {
         surface.addSubview(action)
     }
 
-    func show(_ state: State, near rect: NSRect?) {
+    func show(_ state: State, near rect: NSRect?, below anchor: NSRect? = nil) {
         // In a background app, NSScreen.main can lag behind the window in front.
         // Without a window to go by, the pointer is the better sign of the active screen.
-        let screen = rect.flatMap { target in
+        let reference = anchor ?? rect
+        let screen = reference.flatMap { target in
             NSScreen.screens.filter { $0.frame.intersects(target) }
                 .max { $0.frame.intersection(target).area < $1.frame.intersection(target).area }
         } ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else { hide(); return }
         // Never pull the HUD to another screen while the user is holding it.
-        if grab == nil { area = Area(frame: screen.frame, visible: screen.visibleFrame) }
+        if grab == nil {
+            area = Area(frame: screen.frame, visible: screen.visibleFrame)
+            self.anchor = anchor
+        }
 
         hideAfterDrag = false
         animation?.cancel()
         let first = !panel.isVisible
         let initialAlpha = first ? 0.35 : panel.alphaValue
-        let text = configure(state)
+        let configured = configure(state)
+        let text = configured.text
+        if let spoken = configured.announcement {
+            announce(spoken.0, spoken.1)
+        }
         let target = frame(width: layout())
         let previous = panel.frame
         let moving = !reduceMotion
@@ -158,6 +180,7 @@ final class HUD {
     func hide() {
         learned = nil
         guard grab == nil else { hideAfterDrag = true; return }
+        anchor = nil
         animation?.cancel()
         guard panel.isVisible else { return }
         panel.ignoresMouseEvents = true
@@ -192,6 +215,7 @@ final class HUD {
 
     func drag(to y: CGFloat) {
         guard let grab else { return }
+        anchor = nil
         let top = clamped((y + grab).rounded())
         let fromTop = area.frame.maxY - top
         let fromBottom = top - area.frame.minY
@@ -213,7 +237,22 @@ final class HUD {
     }
 
     /// Centred to within half a point, because macOS places windows on whole points.
+    /// During Setup, sits 26 pt below the Setup window without changing the saved `hudOffset`.
     private func frame(width: CGFloat) -> NSRect {
+        if let anchor, grab == nil {
+            let belowTop = anchor.minY - Self.anchorGap
+            let minTop = area.visible.minY + Self.margin + Self.height
+            let maxTop = area.visible.maxY - Self.margin
+            let top: CGFloat
+            if belowTop >= minTop {
+                top = min(belowTop, maxTop)
+            } else {
+                top = clamped(anchor.maxY + Self.anchorGap + Self.height)
+            }
+            let idealX = floor(anchor.midX - width / 2)
+            let x = min(max(idealX, area.visible.minX + Self.margin), area.visible.maxX - Self.margin - width)
+            return NSRect(x: x, y: top - Self.height, width: width, height: Self.height)
+        }
         let top = offset < 0 ? area.frame.minY - offset : area.frame.maxY - offset
         return NSRect(x: floor(area.visible.midX - width / 2), y: clamped(top) - Self.height,
                       width: width, height: Self.height)
@@ -236,64 +275,97 @@ final class HUD {
         onHover?(inside)
     }
 
-    private func configure(_ state: State) -> String {
+    private func configure(_ state: State) -> (text: String, announcement: (String, NSAccessibilityPriorityLevel)?) {
         defer { learned = nil }
         let message: String
+        var suffix: String?
         var button: String?
         var detail: String?
         var actionHelp: String?
+        let spoken: (String, NSAccessibilityPriorityLevel)?
         switch state {
         case .working:
             face.name = "FaceFixing"
             message = "Fixing…"
+            spoken = ("Fixing", .low)
         case .fixed, .unchanged:
+            let base: String
             if case .fixed = state {
                 face.name = "FaceFixed"
-                message = "Fixed"
+                base = "Fixed"
                 button = "Undo"
                 actionHelp = "Double-tap \(triggerName) to undo"
             } else {
                 face.name = "FaceNoChanges"
-                message = "No changes"
+                base = "No changes"
             }
-            if let learned, !learned.isEmpty { detail = "Saving \(learned)" }
+            if let learned, !learned.isEmpty {
+                let note = "Saving \(learned)"
+                message = "\(base) · \(note)"
+                suffix = " · \(note)"
+                detail = note
+            } else {
+                message = base
+            }
+            if case .fixed = state {
+                spoken = ("\(message). Double-tap \(triggerName) to undo.", .high)
+            } else {
+                spoken = (message, .high)
+            }
         case .notice(let value):
             face.name = "FaceNeutral"
             message = value
+            spoken = (value, .high)
         case .failed(let value, let label, let explanation):
             face.name = "FaceError"
-            message = label == nil ? value : ""
+            message = value
             button = label
             detail = explanation ?? (label == nil ? nil : value)
+            let cause = detail ?? value
+            spoken = (label.map { "\(cause) \($0)." } ?? cause, .high)
         case .notApplied(let value, let label, let explanation):
             face.name = "FaceNotApplied"
-            message = label == nil ? value : ""
+            message = value
             button = label
             detail = explanation ?? (label == nil ? nil : value)
+            let cause = detail ?? value
+            spoken = (label.map { "\(cause) \($0)." } ?? cause, .high)
         }
-        // A recovery action replaces the label. Retain the cause for hover and VoiceOver.
         title.toolTip = detail
         title.setAccessibilityHelp(detail)
         title.isHidden = message.isEmpty
         action.toolTip = actionHelp ?? detail
         action.setAccessibilityHelp(actionHelp ?? detail)
-        title.stringValue = message
-        title.font = .hudFont(13, .medium)
+        let font = NSFont.hudFont(13, .medium)
+        title.font = font
         title.textColor = .labelColor
+        if let suffix, message.hasSuffix(suffix) {
+            let styled = NSMutableAttributedString(string: message, attributes: [
+                .font: font, .foregroundColor: NSColor.labelColor,
+            ])
+            let suffixRange = NSRange(location: (message as NSString).length - (suffix as NSString).length,
+                                      length: (suffix as NSString).length)
+            styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: suffixRange)
+            title.attributedStringValue = styled
+        } else {
+            title.stringValue = message
+        }
         title.alphaValue = 1
         action.title = button ?? ""
         action.alphaValue = 1
         action.isHidden = button == nil
-        return message
+        return (message, spoken)
     }
 
     #if DEBUG
     /// Render the same panel content offscreen, without ordering a window or starting a timer.
     func preview(_ state: State, phase: Double = 0.35, appearance: NSAppearance? = nil,
-                 screen: NSRect = NSRect(x: 0, y: 0, width: 1440, height: 900)) -> NSView {
+                 screen: NSRect = NSRect(x: 0, y: 0, width: 1440, height: 900),
+                 below anchor: NSRect? = nil) -> NSView {
         panel.appearance = appearance
         area = Area(frame: screen, visible: screen)
-        let text = configure(state)
+        self.anchor = anchor
+        let text = configure(state).text
         panel.setFrame(frame(width: layout()), display: false)
         if case .working = state {
             face.phase = phase
@@ -307,7 +379,7 @@ final class HUD {
     private func layout() -> CGFloat {
         face.frame = NSRect(x: 2, y: 2, width: 44, height: 44)
         // NSTextField draws two points inside its frame. Measure once before the colour wave starts.
-        let labelWidth = title.isHidden ? 0 : ceil(title.intrinsicContentSize.width)
+        let labelWidth = title.isHidden ? 0 : min(ceil(title.intrinsicContentSize.width), Self.maxLabelWidth)
         // Allow for the cell's internal insets and pixel rounding without widening the panel.
         title.frame = NSRect(x: 48, y: 16, width: labelWidth + 6, height: 17)
         guard !action.isHidden else { return 50 + labelWidth + 16 }

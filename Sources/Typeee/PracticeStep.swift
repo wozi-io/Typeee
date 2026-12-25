@@ -22,8 +22,29 @@ struct PracticeStep: View {
                 .padding(.top, 396).setupFade(0.2, delay: 0.18, rise: 8)
         } else {
             PracticeKeyboard(model: model).padding(.top, 282).setupStep(model)
-            Button("Change Provider", action: model.changeProvider).settingsButton()
-                .padding(.top, 408).setupStep(model)
+            HStack(spacing: 10) {
+                Menu {
+                    Picker("Double-tap to fix", selection: Binding(
+                        get: { model.trigger },
+                        set: { chosen in
+                            model.trigger = chosen
+                            if let view = model.practiceView {
+                                view.window?.makeFirstResponder(view)
+                            }
+                        }
+                    )) {
+                        ForEach(TriggerKey.allCases, id: \.self) { key in
+                            Text("\(key.glyph)  \(key.rawValue)").tag(key)
+                        }
+                    }.labelsHidden().pickerStyle(.inline)
+                } label: {
+                    Text("Change Key")
+                }
+                .menuStyle(.button).settingsButton().fixedSize()
+                .accessibilityLabel("Change Key").accessibilityValue(model.trigger.rawValue)
+                Button("Change Provider", action: model.changeProvider).settingsButton()
+            }
+            .padding(.top, 408).setupStep(model)
         }
     }
 
@@ -47,8 +68,12 @@ private struct PracticeKeyboard: View {
     @State private var demonstrating = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appearsActive) private var active
+    @Environment(\.colorScheme) private var colorScheme
 
     private var feedback: KeyFeedback { model.practiceKey }
+    private var hintColor: Color {
+        colorScheme == .dark ? .orange : Color(red: 0.72, green: 0.32, blue: 0)
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -72,15 +97,26 @@ private struct PracticeKeyboard: View {
                 }
                 .animation(.setup(feedback.taps == 0 ? 0.15 : 0.06), value: feedback.taps)
                 .accessibilityHidden(true)
-                Text("Two quick taps on the same key")
-                    .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
+                if feedback.misses >= 3 {
+                    Text("Tap twice at your Mac’s double-click pace, or choose another key.")
+                        .font(.system(size: 11, design: .rounded)).foregroundStyle(hintColor)
+                        .fixedSize()
+                } else {
+                    Text("Two quick taps on the same key")
+                        .font(.system(size: 11, design: .rounded)).foregroundStyle(.settingsSecondary)
+                }
             }.frame(height: 14)
         }
-        .task(id: Attempt(feedback: feedback, working: model.working)) {
+        .onChange(of: model.working) { _, working in
+            if working { model.practiceKey.misses = 0 }
+        }
+        .task(id: Attempt(down: feedback.down, taps: feedback.taps, misses: feedback.misses, working: model.working)) {
             // Too slow, or the fix failed. Empty both dots, ready for another try.
             guard feedback.taps > 0, !feedback.down, !model.working else { return }
-            do { try await Task.sleep(for: .nanoseconds(Int64(DoubleTap.longestGap))) } catch { return }
+            let timedOutTap = feedback.taps == 1
+            do { try await Task.sleep(for: .nanoseconds(Int64(model.practiceTapGap()))) } catch { return }
             model.practiceKey.taps = 0
+            if timedOutTap { model.practiceKey.misses += 1 }
         }
         .task(id: active && !reduceMotion && !feedback.used) {
             demonstrating = false
@@ -100,7 +136,7 @@ private struct PracticeKeyboard: View {
         }
     }
 
-    private struct Attempt: Equatable { let feedback: KeyFeedback; let working: Bool }
+    private struct Attempt: Equatable { let down: Bool; let taps: Int; let misses: Int; let working: Bool }
 
     private var neighbours: some View {
         ZStack(alignment: .topLeading) {

@@ -15,6 +15,7 @@ struct ProviderForm: View {
     @State private var showAppleHelp = false
     @State private var keyIdentity = ""
     @State private var choosingFile = false
+    @State private var savedDrafts = ProviderDrafts()
     @FocusState private var focus: Field?
 
     private enum Field { case server, key }
@@ -74,6 +75,8 @@ struct ProviderForm: View {
         .onDisappear {
             loading?.cancel()
             apiKey = ""
+            keyIdentity = ""
+            savedDrafts.clear()
             result = nil
             if !model.localDownload.busy, model.provider.kind == .local {
                 model.selectLocalModel(LocalModel.selected(for: model.provider.model, fallback: model.defaultLocalModel))
@@ -81,21 +84,50 @@ struct ProviderForm: View {
         }
         .onChange(of: apiKey) { result = nil }
         .onChange(of: draft) { result = nil }
-        .onChange(of: preset) {
-            apiKey = ""
-            keyIdentity = ""
-            advanced = false
+        .onChange(of: preset) { oldPreset, newPreset in
+            savedDrafts.save(
+                ProviderDrafts.Entry(settings: draft, apiKey: apiKey, keyIdentity: keyIdentity, advanced: advanced),
+                for: oldPreset
+            )
             showAppleHelp = false
             result = nil
             problem = nil
-            draft = preset.defaults
-            draft.instructions = model.provider.instructions
-            if preset == .local {
+            if let cached = savedDrafts.entry(for: newPreset) {
+                draft = cached.settings
+                apiKey = cached.apiKey
+                keyIdentity = cached.keyIdentity
+                advanced = cached.advanced
+            } else if newPreset == model.preset, !setup || model.connected {
+                draft = model.provider
+                advanced = !setup && !model.provider.extraJSON.isEmpty
+                if model.provider.kind.usesServerSettings, model.provider.keyFile == nil {
+                    let identity = model.provider.identity
+                    keyIdentity = identity
+                    if !identity.isEmpty {
+                        do { apiKey = try model.credentials.read(identity) }
+                        catch { apiKey = ""; problem = Problem(error) }
+                    } else {
+                        apiKey = ""
+                    }
+                } else {
+                    apiKey = ""
+                    keyIdentity = ""
+                }
+            } else {
+                var fresh = newPreset.defaults
+                fresh.instructions = model.provider.instructions
+                draft = fresh
+                apiKey = ""
+                keyIdentity = ""
+                advanced = false
+            }
+            if newPreset == .local {
                 model.selectLocalModel(LocalModel.selected(for: draft.model, fallback: model.defaultLocalModel))
             }
             focusFirstField()
         }
         .onChange(of: model.localDownload) { previous, current in
+            if current != .installed, preset == .local { result = nil }
             // Test as soon as the download is ready, so setup goes straight to Continue.
             if previous.busy, current == .installed, preset == .local, loading == nil, result == nil { submit() }
         }
@@ -108,7 +140,10 @@ struct ProviderForm: View {
         }
         .onChange(of: draft.identity) {
             // A key typed for one endpoint must never follow an edit to the URL or region.
-            apiKey = ""
+            if keyIdentity != draft.identity {
+                apiKey = ""
+                keyIdentity = ""
+            }
             problem = nil
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { choice in
@@ -150,12 +185,29 @@ struct ProviderForm: View {
         }
     }
 
+    private var setupSubtitle: String {
+        switch preset {
+        case .local:
+            if model.localBlocker == nil {
+                return "This AI corrects your text.\nRuns on your Mac — free, with no account or API key."
+            }
+            return "This AI corrects your text.\nNo API key? Choose Apple Foundation Models."
+        case .foundationModels:
+            return "This AI corrects your text.\nBuilt into macOS — no account or API key needed."
+        case .codex, .claudeCode:
+            return "This AI corrects your text.\nUses your local \(preset.rawValue) sign-in."
+        case .bedrock:
+            return "This AI corrects your text.\nEnter your AWS region, API key and model ID."
+        case .custom:
+            return "This AI corrects your text.\nEnter your server address and model."
+        case .openAI, .openRouter:
+            return "This AI corrects your text.\nEnter your \(preset.rawValue) API key to connect."
+        }
+    }
+
     private var setupForm: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SetupHeader(title: SetupHeader.title(for: .provider),
-                        subtitle: model.localBlocker == nil
-                            ? "This AI corrects your text.\nA local model needs no account or API key."
-                            : "This AI corrects your text.\nNo API key? Choose Apple Foundation Models.")
+            SetupHeader(title: SetupHeader.title(for: .provider), subtitle: setupSubtitle)
                 .frame(maxWidth: .infinity)
             VStack(spacing: 0) {
                 Row("Provider") { providerMenu }
@@ -213,7 +265,10 @@ struct ProviderForm: View {
                         .fixedSize(horizontal: false, vertical: true)
                     cliTimingHint
                 }
-            } else if preset != .foundationModels || problem != nil || loading != nil || result != nil {
+            } else if preset == .local, model.localDownload.busy {
+                Text("You can close this window. The download keeps going.")
+                    .foregroundStyle(.secondary).frame(minHeight: 24, alignment: .leading)
+            } else if (preset != .foundationModels && preset != .local) || problem != nil || loading != nil || result != nil {
                 HStack(spacing: 10) {
                     setupStatus
                     Spacer(minLength: 0)
@@ -274,6 +329,11 @@ struct ProviderForm: View {
             if preset == .local {
                 VStack(spacing: 0) { LocalModelPanel(model: model, selectedModelID: $draft.model, setup: false) }
                     .settingsWell().disabled(loading != nil).padding(.top, 17)
+                if model.localDownload.busy {
+                    Text("You can close this window. The download keeps going.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                }
             } else if preset == .foundationModels {
                 Text("Built into macOS. No API key needed.").foregroundStyle(.secondary).padding(.top, 4)
                 if let issue = appleIssue {
@@ -346,7 +406,10 @@ struct ProviderForm: View {
                     testStatus
                 }
                 Spacer(minLength: 0)
-                Button("Cancel") { loading?.cancel(); dismiss() }
+                Button(preset == .local && model.localDownload.busy ? "Close" : "Cancel") {
+                    loading?.cancel()
+                    dismiss()
+                }
                     .controlSize(.large).keyboardShortcut(.cancelAction)
                 Button(buttonLabel) { submit() }
                     .sheetAction().keyboardShortcut(.defaultAction).disabled(!canTest)
@@ -382,17 +445,31 @@ struct ProviderForm: View {
         }
     }
 
-    private var buttonLabel: String {
-        if loading != nil { return "Testing…" }
-        if preset == .local, model.localDownload != .installed {
-            switch model.localDownload {
+    static func actionTitle(
+        loading: Bool, preset: Preset, download: LocalDownload, localInstalled: Bool,
+        downloadBytes: Int64, downloadSize: String, appleIssue: AppleModelIssue?, hasResult: Bool, setup: Bool
+    ) -> String {
+        if loading { return "Testing…" }
+        if preset == .local, download != .installed {
+            switch download {
             case .downloading: return "Downloading…"
             case .verifying, .preparing: return "Preparing…"
-            default: return "Download"
+            case .failed where localInstalled: return "Try Again"
+            default:
+                return downloadBytes > 0 ? "Download \(downloadSize)" : "Verify Download"
             }
         }
         if appleIssue != nil { return "Check Again" }
-        return result == nil ? "Test" : setup ? "Continue" : "Connect"
+        return !hasResult ? "Test" : setup ? "Continue" : "Connect"
+    }
+
+    private var buttonLabel: String {
+        Self.actionTitle(
+            loading: loading != nil, preset: preset, download: model.localDownload,
+            localInstalled: model.localInstalled, downloadBytes: model.localDownloadBytes,
+            downloadSize: model.localDownloadSize, appleIssue: appleIssue,
+            hasResult: result != nil, setup: setup
+        )
     }
 
     private var canTest: Bool {
@@ -692,6 +769,30 @@ struct AppleModelHelp: View {
         .font(.system(size: 13, design: .rounded))
         .fixedSize(horizontal: false, vertical: true)
         .padding(16).frame(width: 340)
+    }
+}
+
+/// Holds unsaved per-provider edits while the user switches providers inside one form session.
+struct ProviderDrafts {
+    struct Entry: Equatable {
+        let settings: ProviderSettings
+        let apiKey: String
+        let keyIdentity: String
+        let advanced: Bool
+    }
+
+    private var storage: [Preset: Entry] = [:]
+
+    mutating func save(_ entry: Entry, for preset: Preset) {
+        storage[preset] = entry
+    }
+
+    func entry(for preset: Preset) -> Entry? {
+        storage[preset]
+    }
+
+    mutating func clear() {
+        storage.removeAll()
     }
 }
 
