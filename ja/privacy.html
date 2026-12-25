@@ -2,7 +2,7 @@
 <html lang="ja" dir="ltr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f9ff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071139">
   <title>Typeeeのプライバシー</title>
@@ -28,7 +28,7 @@
   <link rel="apple-touch-icon" href="../assets/icon.png">
   <link rel="preload" href="../assets/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="../language.js?h=fb945b7e" data-page="privacy.html" data-mode="explicit" data-languages="en zh hi es ar fr ko ja"></script>
-  <link rel="stylesheet" href="../styles.css?h=895de137">
+  <link rel="stylesheet" href="../styles.css?h=5f5e57d3">
 </head>
 <body class="interior">
   <a href="#main" class="skip">本文へ移動</a>
@@ -74,7 +74,7 @@
       <h2>校正を依頼したとき</h2>
       <p>Typeeeは、選択した部分を校正します。何も選択していない場合は、入力欄の全文が対象です。リクエストには、校正用のプロンプト、ご自身で設定した指示、モデルのオプションが含まれます。辞書がオンの場合は、関連する表記のヒントも最大20件含まれます。接続テストには、あらかじめ用意した例文を使います。</p>
       <p>リクエストは設定した接続先に直接送信されます。外部との通信にはHTTPSを使います。Codex CLIやClaude Codeを使う場合は、TypeeeがMac上のそのツールに文章を渡し、ツールが提供元のサービスに送信します。送信したデータには、ご利用のサービスのプライバシーポリシーとデータ保持方針が適用されます。文章の置き換えを取り消しても、すでに送信先に届いたリクエストは撤回できません。</p>
-      <p>Apple Foundation Modelsを使う場合、文章はMacの外に送信されません。ローカルサーバーに接続し、リクエストの処理をMac内で完結させるよう設定することもできます。</p>
+      <p>ローカルモデルやApple Foundation Modelsを使う場合、文章はMacの外に送信されずオフラインで動作します。ローカルモデルは初回のみGitHubとHugging Faceからモデルファイルをダウンロードし、実行前に検証します。ローカルサーバーに接続し、リクエストの処理をMac内で完結させることもできます。</p>
 
       <h2>アップデートを確認するとき</h2>
       <p>Typeeeは、初期設定ではGitHubでアップデートを自動的に確認します。その際、GitHubにはIPアドレスとアプリのバージョンが伝わります。書いた文章は送信しません。自動確認は設定でオフにできます。</p>

@@ -141,7 +141,13 @@ def page(name, route, lang, strings, auto=False):
         choices.append(f'        <a lang="{alt}" dir="auto" hreflang="{alt}" data-language="{code}"'
                        f' href="{dest}"{current}>{label}</a>')
     is_home = name == 'home'
-    scripts = [('demo.js', ''), *([('download.js', f' data-feed="{FEED}"')] if FEED else [])] if is_home else []
+    download_attrs = (
+        f' data-feed="{FEED}"'
+        f' data-mobile-cta="{strings["ctaMobile"]}"'
+        f' data-copied="{strings["ctaCopied"]}"'
+        f' data-share-text="{strings["shareText"]}"'
+    )
+    scripts = [('demo.js', ''), *([('download.js', download_attrs)] if FEED else [])] if is_home else []
     data = dict(tag=tag, dir='rtl' if lang == 'ar' else 'ltr', languages=' '.join(LANGUAGES),
                 backArrow='→' if lang == 'ar' else '←', root=root, linkBase=local,
                 short=short, route=route, mode=mode, choices='\n'.join(choices),

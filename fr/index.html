@@ -2,7 +2,7 @@
 <html lang="fr" dir="ltr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f9ff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071139">
   <title>Typeee · Deux appuis, c’est corrigé</title>
@@ -28,9 +28,9 @@
   <link rel="apple-touch-icon" href="../assets/icon.png">
   <link rel="preload" href="../assets/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="../language.js?h=fb945b7e" data-page="" data-mode="explicit" data-languages="en zh hi es ar fr ko ja"></script>
-  <link rel="stylesheet" href="../styles.css?h=895de137">
+  <link rel="stylesheet" href="../styles.css?h=5f5e57d3">
   <script src="../demo.js?h=9c5cbe76" defer></script>
-  <script src="../download.js?h=d939e2b0" data-feed="v2/test/appcast.xml" defer></script>
+  <script src="../download.js?h=d5815a94" data-feed="v2/test/appcast.xml" data-mobile-cta="Envoyer sur mon Mac" data-copied="Lien copié" data-share-text="Typeee — deux appuis, c’est corrigé sur Mac" defer></script>
 </head>
 <body class="home">
   <a href="#main" class="skip">Aller au contenu</a>
@@ -72,7 +72,7 @@
       </svg></span></h1>
         <p class="intro"><span>Écrivez d’une traite, sans revenir en arrière à chaque faute.</span> <span>Une app Mac open source qui corrige sur place l’orthographe, les accords et les mots oubliés.</span></p>
         <div class="cta">
-          <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.34/Typeee-2.0.0-beta.34.dmg">Télécharger la dernière bêta</a>
+          <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.55/Typeee-2.0.0-beta.55.dmg">Télécharger la dernière bêta</a>
           <p>Gratuit. Nécessite une puce Apple et macOS 26 ou une version ultérieure.</p>
         </div>
       </div>
@@ -163,7 +163,7 @@ On peut la tester en page d’accueil pour voir ce que les gens en pensent ?">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="10" width="18" height="13" rx="4" fill="currentColor"/><path d="M6.5 11V8a5.5 5.5 0 1 1 11 0v3" stroke="currentColor" stroke-width="2.7"/><path d="M12 15v3" stroke="white" stroke-width="2.4" stroke-linecap="round"/></svg>
         <h2 id="privacy-heading">Priorité à la vie privée</h2>
         <p>Vous décidez où va votre texte. Si vous passez par un fournisseur d’IA, Typeee lui envoie directement votre texte quand vous demandez une correction. Avec Codex CLI ou Claude Code, c’est cet outil qui l’envoie. Aucun serveur de Typeee ne sert d’intermédiaire.</p>
-        <p>Vous préférez tout garder sur votre Mac ? Choisissez Apple Foundation Models. Le modèle est intégré à macOS : rien à installer en plus, ni clé d’API ni compte. Une fois le modèle prêt, il fonctionne hors ligne. Vous pouvez aussi connecter un modèle local via un serveur compatible avec OpenAI.</p>
+        <p>Vous préférez tout garder sur votre Mac ? Utilisez le modèle local de Typeee : gratuit, téléchargé une seule fois lors de la configuration, il fonctionne hors ligne sans compte ni clé d’API (16 Go de mémoire requis). Vous pouvez aussi utiliser Apple Foundation Models intégré à macOS, ou connecter votre propre serveur local.</p>
         <a class="text-link" href="./privacy.html">Comment Typeee traite vos données <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12 12 4m-8 0h8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
       </section>
       <section aria-labelledby="open-heading">
@@ -179,7 +179,7 @@ On peut la tester en page d’accueil pour voir ce que les gens en pensent ?">
       <h2 id="questions">Questions fréquentes</h2>
       <details>
         <summary>Où télécharger Typeee ?</summary>
-        <p>Typeee est en bêta. <a href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.34/Typeee-2.0.0-beta.34.dmg">Téléchargez la dernière bêta</a> gratuitement. Vous trouverez les notes de version et tous les téléchargements sur <a href="https://github.com/wozi-io/Typeee/releases">GitHub Releases</a>.</p>
+        <p>Typeee est en bêta. <a href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.55/Typeee-2.0.0-beta.55.dmg">Téléchargez la dernière bêta</a> gratuitement. Vous trouverez les notes de version et tous les téléchargements sur <a href="https://github.com/wozi-io/Typeee/releases">GitHub Releases</a>.</p>
       </details>
       <details>
         <summary>Quels Mac et quelles apps sont compatibles ?</summary>
@@ -188,7 +188,7 @@ On peut la tester en page d’accueil pour voir ce que les gens en pensent ?">
       </details>
       <details>
         <summary>Quels fournisseurs d’IA puis-je utiliser ?</summary>
-        <p>Utilisez Apple Foundation Models sur votre Mac, ou choisissez OpenAI, OpenRouter, Amazon Bedrock ou un autre serveur compatible avec OpenAI. Pour un fournisseur externe, saisissez vos propres identifiants et choisissez votre modèle. Si vous utilisez déjà Codex CLI ou Claude Code, Typeee peut passer par cet outil et le compte que vous y avez connecté.</p>
+        <p>Commencez sur votre Mac avec le modèle local gratuit de Typeee (16 Go de mémoire ou plus) ou Apple Foundation Models, sans compte ni clé d’API. Vous pouvez aussi choisir OpenAI, OpenRouter, Amazon Bedrock ou un autre serveur compatible avec OpenAI avec vos propres identifiants, ou passer par Codex CLI ou Claude Code avec votre compte connecté.</p>
       </details>
       <details>
         <summary>Typeee lit-il tout ce que je tape ?</summary>
@@ -208,7 +208,7 @@ On peut la tester en page d’accueil pour voir ce que les gens en pensent ?">
     <div class="closing">
       <img class="face" src="../assets/fixed.svg" alt="" width="84" height="84">
       <div class="cta">
-        <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.34/Typeee-2.0.0-beta.34.dmg">Télécharger la dernière bêta</a>
+        <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.55/Typeee-2.0.0-beta.55.dmg">Télécharger la dernière bêta</a>
         <p>Gratuit. Nécessite une puce Apple et macOS 26 ou une version ultérieure.</p>
       </div>
     </div>

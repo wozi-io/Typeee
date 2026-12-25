@@ -2,7 +2,7 @@
 <html lang="zh-Hans" dir="ltr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f9ff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071139">
   <title>Typeee 的隐私保护</title>
@@ -28,7 +28,7 @@
   <link rel="apple-touch-icon" href="../assets/icon.png">
   <link rel="preload" href="../assets/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="../language.js?h=fb945b7e" data-page="privacy.html" data-mode="explicit" data-languages="en zh hi es ar fr ko ja"></script>
-  <link rel="stylesheet" href="../styles.css?h=895de137">
+  <link rel="stylesheet" href="../styles.css?h=5f5e57d3">
 </head>
 <body class="interior">
   <a href="#main" class="skip">跳到正文</a>
@@ -74,7 +74,7 @@
       <h2>请求校对时</h2>
       <p>如果你选中了文字，Typeee 只校对选中的部分。否则，它会检查当前输入框中的全部文字。请求还包含校对提示、你的指令和模型选项。开启词典时，最多还会附上 20 条相关拼写提示。测试连接时使用内置例句。</p>
       <p>请求直接发往你设置的服务地址。远程连接使用 HTTPS。使用 Codex CLI 或 Claude Code 时，Typeee 会把文字交给 Mac 上的这个工具，再由它发给相应的服务商。服务商的隐私和数据保留规则适用于这些请求。取消替换无法撤回服务商已收到的请求。</p>
-      <p>使用 Apple Foundation Models 时，文字会留在你的 Mac 上。你也可以连接本地服务器，并将其配置为仅在本机处理请求。</p>
+      <p>使用本地模型或 Apple Foundation Models 时，文字会留在你的 Mac 上，离线也能使用。本地模型会在初次使用时从 GitHub 和 Hugging Face 下载模型文件，并在运行前完成校验。你也可以连接本地服务器，并将其配置为仅在本机处理请求。</p>
 
       <h2>检查更新时</h2>
       <p>Typeee 默认会自动通过 GitHub 检查更新。GitHub 可以看到你的 IP 地址和应用版本。检查更新时，Typeee 不会发送你写的内容。你可以在设置中关闭自动检查。</p>

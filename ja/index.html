@@ -2,7 +2,7 @@
 <html lang="ja" dir="ltr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f9ff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071139">
   <title>Typeee · 2回押せば、誤字が直る。</title>
@@ -28,9 +28,9 @@
   <link rel="apple-touch-icon" href="../assets/icon.png">
   <link rel="preload" href="../assets/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="../language.js?h=fb945b7e" data-page="" data-mode="explicit" data-languages="en zh hi es ar fr ko ja"></script>
-  <link rel="stylesheet" href="../styles.css?h=895de137">
+  <link rel="stylesheet" href="../styles.css?h=5f5e57d3">
   <script src="../demo.js?h=9c5cbe76" defer></script>
-  <script src="../download.js?h=d939e2b0" data-feed="v2/test/appcast.xml" defer></script>
+  <script src="../download.js?h=d5815a94" data-feed="v2/test/appcast.xml" data-mobile-cta="Macに送る" data-copied="リンクをコピーしました" data-share-text="Typeee — 2回押せば誤字が直るMacアプリ" defer></script>
 </head>
 <body class="home">
   <a href="#main" class="skip">本文へ移動</a>
@@ -74,7 +74,7 @@
 思いつくまま、気持ちよく書ける。</span> <span>誤変換や脱字、文法ミスをその場で直す、
 オープンソースのMacアプリ。</span></p>
         <div class="cta">
-          <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.34/Typeee-2.0.0-beta.34.dmg">最新ベータ版をダウンロード</a>
+          <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.55/Typeee-2.0.0-beta.55.dmg">最新ベータ版をダウンロード</a>
           <p>無料。AppleシリコンとmacOS 26以降が必要です。</p>
         </div>
       </div>
@@ -165,7 +165,7 @@
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="10" width="18" height="13" rx="4" fill="currentColor"/><path d="M6.5 11V8a5.5 5.5 0 1 1 11 0v3" stroke="currentColor" stroke-width="2.7"/><path d="M12 15v3" stroke="white" stroke-width="2.4" stroke-linecap="round"/></svg>
         <h2 id="privacy-heading">プライバシーを最優先に</h2>
         <p>文章の送信先は自分で選べます。AIサービスを使う場合、Typeeeは校正を依頼したときだけ、選んだサービスに文章を直接送信します。Codex CLIやClaude Codeを使う場合は、そのツールが送信します。Typeeeのサーバーは経由しません。</p>
-        <p>Macの中だけで校正したいときは、Apple Foundation Modelsを選んでください。モデルはmacOSに組み込まれているので、追加のインストールもAPIキーやアカウントも必要ありません。モデルの準備ができれば、オフラインでも使えます。OpenAI互換サーバーを通じてローカルモデルに接続することもできます。</p>
+        <p>Macの中だけで校正したいときは、Typeeeのローカルモデルが使えます。無料で、初期設定時に一度ダウンロードすれば、APIキーやアカウントなしでオフラインでも動作します（16 GB以上のメモリが必要）。macOS組み込みのApple Foundation Modelsや、ご自身のローカルサーバーに接続することもできます。</p>
         <a class="text-link" href="./privacy.html">データの取り扱いについて <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12 12 4m-8 0h8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
       </section>
       <section aria-labelledby="open-heading">
@@ -181,7 +181,7 @@
       <h2 id="questions">よくある質問</h2>
       <details>
         <summary>Typeeeはどこでダウンロードできますか？</summary>
-        <p>Typeeeは現在ベータ版です。<a href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.34/Typeee-2.0.0-beta.34.dmg">最新ベータ版</a>は無料でダウンロードできます。リリースノートとすべてのバージョンは<a href="https://github.com/wozi-io/Typeee/releases">GitHub Releases</a>にあります。</p>
+        <p>Typeeeは現在ベータ版です。<a href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.55/Typeee-2.0.0-beta.55.dmg">最新ベータ版</a>は無料でダウンロードできます。リリースノートとすべてのバージョンは<a href="https://github.com/wozi-io/Typeee/releases">GitHub Releases</a>にあります。</p>
       </details>
       <details>
         <summary>どのMacやアプリで使えますか？</summary>
@@ -190,7 +190,7 @@
       </details>
       <details>
         <summary>どのAIサービスを使えますか？</summary>
-        <p>Mac上で動作するApple Foundation Modelsのほか、OpenAI、OpenRouter、Amazon Bedrock、その他のOpenAI互換サーバーを利用できます。外部サービスを使う場合は、ご自身の認証情報を入力し、モデルを選んでください。Codex CLIやClaude Codeをすでにお使いなら、サインイン済みのアカウントで校正することもできます。</p>
+        <p>まずはMac上で動く無料のローカルモデル（16 GB以上のメモリが必要）やApple Foundation Modelsを、アカウントやAPIキーなしで使えます。OpenAI、OpenRouter、Amazon Bedrock、その他のOpenAI互換サーバーにご自身の認証情報で接続したり、サインイン済みのCodex CLIやClaude Codeを通して校正したりすることもできます。</p>
       </details>
       <details>
         <summary>入力した内容がすべて読み取られますか？</summary>
@@ -210,7 +210,7 @@
     <div class="closing">
       <img class="face" src="../assets/fixed.svg" alt="" width="84" height="84">
       <div class="cta">
-        <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.34/Typeee-2.0.0-beta.34.dmg">最新ベータ版をダウンロード</a>
+        <a class="button" href="https://github.com/wozi-io/Typeee/releases/download/v2.0.0-beta.55/Typeee-2.0.0-beta.55.dmg">最新ベータ版をダウンロード</a>
         <p>無料。AppleシリコンとmacOS 26以降が必要です。</p>
       </div>
     </div>

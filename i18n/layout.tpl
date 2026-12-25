@@ -2,7 +2,7 @@
 <html lang="$tag" dir="$dir">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f9ff">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071139">
   <title>$title</title>

@@ -12,6 +12,7 @@
   --rule: #e3e8f0;
   --out: cubic-bezier(.23, 1, .32, 1);
   --wide: min(1100px, 88%);
+  background-color: #f1f9ff;
   font: 560 17px/1.55 Nunito, ui-rounded, system-ui, sans-serif;
   font-synthesis: none;
   -moz-osx-font-smoothing: grayscale;
@@ -23,7 +24,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body, p, h1, h2, h3, ol { margin: 0; }
-body { min-width: 280px; }
+body { min-width: 280px; background-color: #fff; }
 h1, h2, h3 { line-height: 1.12; text-wrap: balance; }
 h1, h2 { font-weight: 830; letter-spacing: -.026em; }
 h2 { font-size: clamp(32px, 3.4vw, 42px); }
@@ -41,10 +42,11 @@ nav a, .github, .text-link { transition: color 160ms ease; }
 .button:active, .hud button:active { transform: scale(.96); }
 .button, .brand, .github, .text-link, nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .button { white-space: nowrap; line-height: 1.25; border-radius: 100px; color: white; justify-content: center; gap: 9px; font-size: 16px; font-weight: 750; }
+.button svg { flex-shrink: 0; }
 .brand { font-weight: 870; font-size: 28px; line-height: 1; letter-spacing: -.018em; color: var(--ink); gap: 9px; }
 .brand span { width: 3.5px; background: #4674ff; height: 1em; border-radius: 2px; margin-left: -6px; }
 .topbar, footer { width: var(--wide); margin: 0 auto; display: flex; align-items: center; }
-.topbar { height: 98px; gap: 36px; position: relative; z-index: 1; }
+.topbar { height: calc(98px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); gap: 36px; position: relative; z-index: 1; }
 nav { display: flex; align-items: center; gap: 32px; font-size: 16px; }
 nav a { color: inherit; }
 .topbar nav { margin-inline-start: auto; font-weight: 700; }
@@ -100,11 +102,11 @@ nav a { color: inherit; }
 }
 
 .hero {
-  margin-top: -98px;
+  margin-top: calc(-98px - env(safe-area-inset-top));
   min-height: clamp(794px, 94svh, 940px);
-  padding: clamp(132px, 16svh, 178px) 0 90px;
+  padding: calc(clamp(132px, 16svh, 178px) + env(safe-area-inset-top)) 0 90px;
   background:
-    linear-gradient(#f9fcffe8, #f3fbff98 34%, #ecf8ff15 65%, transparent 80%),
+    linear-gradient(#f1f9ff, #f3fbff98 34%, #ecf8ff15 65%, transparent 80%),
     #ccedff url("assets/meadow.webp") center bottom / 100% 100% no-repeat;
   text-align: center;
 }
@@ -364,11 +366,11 @@ details p { padding-inline-end: 26px; }
 details p:first-of-type { margin-top: -4px; }
 details p:last-child { margin-bottom: 24px; }
 code { padding: 1px 5px; background: #eef4fe; border-radius: 4px; font-size: .93em; }
-footer { justify-content: space-between; gap: 28px; padding: 40px 0; color: var(--muted); }
+footer { justify-content: space-between; gap: 28px; padding: 40px 0 calc(40px + env(safe-area-inset-bottom)); color: var(--muted); }
 .footer-brand { display: flex; align-items: center; gap: 20px; font-size: 14px; }
 footer .brand { font-size: 22px; }
 footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 15px; }
-.interior { background: linear-gradient(#eaf6ff, transparent 440px) no-repeat; }
+.interior { background: linear-gradient(#eaf6ff, transparent 440px) no-repeat, #fff; }
 .interior footer { border-top: 1px solid var(--rule); }
 .interior main { width: min(670px, 88%); margin: 70px auto 110px; min-height: 50svh; }
 .interior h1 { font-size: clamp(40px, 5vw, 60px); margin: 25px 0; }
@@ -402,20 +404,29 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
   .principles { column-gap: 6%; }
 }
 @media (max-width: 700px) {
-  .topbar { height: 78px; gap: 15px; width: 90%; }
+  .topbar { height: calc(78px + env(safe-area-inset-top)); gap: 15px; width: 90%; }
   .topbar nav { gap: 15px; font-size: 15px; }
   .topbar .brand { font-size: 24px; }
   .github { font-size: 15px; gap: 7px; }
-  .hero { margin-top: -78px; padding: 113px 0 82px; min-height: 0; background-size: 100% 100%, 155% 100%; }
-  .hero h1 { font-size: 8.6vw; }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: calc(-78px - env(safe-area-inset-top));
+    padding: calc(100px + env(safe-area-inset-top)) 0 72px;
+    min-height: 0;
+    background-size: 100% 100%, 155% 100%;
+  }
+  .pitch { display: contents; }
+  .hero h1 { order: 1; font-size: 8.6vw; }
   .hero-art { inset-inline-end: 34px; }
   .hero-art .face { width: 62px; height: 62px; }
   .hero-art svg:last-child { width: 28px; }
-  .intro { width: 90%; margin-top: 28px; font-size: 18px; }
-  .cta { margin-top: 24px; }
+  .intro { order: 2; width: 90%; margin-top: 20px; font-size: 18px; }
+  .demo { order: 3; margin-top: 64px; }
+  .cta { order: 4; margin-top: 28px; }
   .cta .button { min-height: 52px; font-size: 17px; }
   .cta p { font-size: 14px; }
-  .demo { margin-top: 70px; }
   .principles { grid-template-columns: 1fr; row-gap: 50px; }
   .closing { padding: 56px 0 150px; }
   .faq summary { font-size: 18px; }
@@ -424,10 +435,11 @@ footer nav { gap: 0 22px; flex-wrap: wrap; justify-content: center; font-size: 1
 
 @media (max-width: 550px) {
   .topbar nav a:first-child { display: none; }
-  .hero { padding-top: 110px; background-size: 100% 100%, 190% 100%; }
+  .hero { padding-top: calc(96px + env(safe-area-inset-top)); background-size: 100% 100%, 190% 100%; }
   .hero h1 { font-size: clamp(44px, 12.8vw, 62px); max-width: 7em; line-height: 1.07; }
   .hero h1 span { display: table; margin: auto; }
-  .intro { text-wrap: balance; max-width: 374px; font-size: 17px; margin-top: 28px; }
+  .intro { text-wrap: balance; max-width: 374px; font-size: 16px; margin-top: 16px; }
+  .demo { margin-top: 68px; }
   .message { font-size: clamp(12px, 3.45vw, 14px); padding-bottom: 78px; }
   .actions { margin-top: 18px; padding: 7px; gap: 6px; border-radius: 15px; }
   .key { height: 50px; border-radius: 9px; font-size: 14px; }
@@ -544,10 +556,11 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   .demo { width: 100%; margin: 56px 0 0; }
 }
 @media (max-width: 550px) and (max-height: 770px) {
-  .hero { padding-top: 92px; }
+  .hero { padding-top: calc(84px + env(safe-area-inset-top)); }
   .hero h1 { font-size: 44px; }
-  .intro { font-size: 16px; margin-top: 22px; }
-  .cta { margin-top: 20px; }
+  .intro { font-size: 16px; margin-top: 14px; }
+  .demo { margin-top: 52px; }
+  .cta { margin-top: 22px; }
 }
 
 @media (max-width: 550px) and (max-height: 715px) {
@@ -556,13 +569,13 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   .demo .hud { bottom: 9px; }
 }
 @media (max-width: 550px) and (max-height: 645px) {
-  .topbar { height: 64px; }
-  .hero { margin-top: -64px; padding: 68px 0 60px; }
+  .topbar { height: calc(64px + env(safe-area-inset-top)); }
+  .hero { margin-top: calc(-64px - env(safe-area-inset-top)); padding: calc(68px + env(safe-area-inset-top)) 0 60px; }
   .hero-art .face { width: 50px; height: 50px; }
   .hero-art svg:last-child { width: 24px; height: 24px; }
   .hero h1 { font-size: 36px; }
-  .intro { margin-top: 18px; }
-  .demo { margin-top: 60px; }
+  .intro { margin-top: 12px; }
+  .demo { margin-top: 48px; }
   .message { font-size: 12px; line-height: 1.24; padding-bottom: 64px; }
   .actions { margin-top: 12px; }
   .demo .hud { bottom: 8px; }
@@ -574,11 +587,12 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
     --muted: #b8c3d8;
     --blue: #90baff;
     --rule: #303b4f;
-    background-color: #0e1423;
+    background-color: #071139;
   }
+  body { background-color: #0e1423; }
   .hero {
-    background-color: #051036;
-    background-image: linear-gradient(#101d4836, transparent 80%), url("assets/meadow-night.webp");
+    background-color: #071139;
+    background-image: linear-gradient(#071139, transparent 80%), url("assets/meadow-night.webp");
   }
   .hero h1 svg { color: oklch(.55 .20 264); }
   .hero-art svg:last-child { color: #689aff; }
@@ -624,7 +638,7 @@ html:is(:lang(zh), :lang(ja), :lang(ko)) .hero h1 svg { bottom: -.21em; }
   .selection span { background-color: #234778; border-color: #8bb8ff; }
   .selection span::after { border-color: #8bb8ff; }
   code { background-color: #24314a; }
-  .interior { background: linear-gradient(#0b1c42, transparent 450px) no-repeat; }
+  .interior { background: linear-gradient(#0b1c42, transparent 450px) no-repeat, #0e1423; }
   .interior p, .interior li { color: #c2cee5; }
   @media (hover: hover) and (pointer: fine) {
     .cta .button:hover { background: #447ef8; }
